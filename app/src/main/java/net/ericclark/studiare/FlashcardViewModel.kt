@@ -653,6 +653,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val disableCardFlipAnimations: StateFlow<Boolean> = preferenceManager.disableCardFlipAnimationsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    // Read in MainActivity's always-composing top-level content (like reduceMotion above) to
+    // drive LocalSideSheetOnLeft, so WhileSubscribed never actually unsubscribes in practice.
+    val sideSheetOnLeft: StateFlow<Boolean> = preferenceManager.sideSheetOnLeftFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     // Eagerly (not WhileSubscribed): these are read almost nowhere but Settings, so with
     // WhileSubscribed they'd all start their first real DataStore subscription together the
     // moment Settings first composes — ~10 flows launching their first collection at once was
@@ -1806,6 +1810,7 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     fun setReduceMotion(enabled: Boolean) { viewModelScope.launch { preferenceManager.setReduceMotion(enabled) } }
     fun setDisableCardFlipAnimations(enabled: Boolean) { viewModelScope.launch { preferenceManager.setDisableCardFlipAnimations(enabled) } }
     fun setAlwaysOpenBulkEditor(enabled: Boolean) { viewModelScope.launch { preferenceManager.setAlwaysOpenBulkEditor(enabled) } }
+    fun setSideSheetOnLeft(enabled: Boolean) { viewModelScope.launch { preferenceManager.setSideSheetOnLeft(enabled) } }
     private fun markTutorialSeen() { viewModelScope.launch { preferenceManager.setHasSeenTutorial(true) } }
     fun setLastStudyCategory(category: StudyCategory) { viewModelScope.launch { preferenceManager.setLastStudyCategory(category.name) } }
     fun setSortTagsByDateCreated(enabled: Boolean) { viewModelScope.launch { preferenceManager.setSortTagsByDateCreated(enabled) } }

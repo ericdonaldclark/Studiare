@@ -1935,6 +1935,7 @@ private fun CustomizationCategoryContent(
     val reduceMotion by viewModel.reduceMotion.collectAsState()
     val disableCardFlipAnimations by viewModel.disableCardFlipAnimations.collectAsState()
     val alwaysOpenBulkEditor by viewModel.alwaysOpenBulkEditor.collectAsState()
+    val sideSheetOnLeft by viewModel.sideSheetOnLeft.collectAsState()
 
     // Wide/two-pane settings layout only — the single-column phone accordion below
     // keeps its original stacked (label above, control below) rows unchanged.
@@ -2012,6 +2013,22 @@ private fun CustomizationCategoryContent(
                 selected = deckSetsDisplayMode,
                 onSelected = { viewModel.setDeckSetsDisplayMode(it) },
                 labelFor = { it.asString() },
+                modifier = segmentedModifier,
+                equalWidth = false
+            )
+        }
+
+        Spacer(Modifier.height(dimensions.spacingMedium))
+        SettingsSegmentedSetting(
+            isWideScreen = isWideSettingsLayout,
+            description = getText(R.string.side_sheet_position_desc),
+            title = { Text(getText(R.string.side_sheet_position), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
+        ) { segmentedModifier ->
+            ConnectedButtonGroup(
+                items = listOf(true, false),
+                selected = sideSheetOnLeft,
+                onSelected = { viewModel.setSideSheetOnLeft(it) },
+                labelFor = { if (it) getText(R.string.left) else getText(R.string.right) },
                 modifier = segmentedModifier,
                 equalWidth = false
             )

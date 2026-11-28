@@ -180,6 +180,12 @@ val LocalWindowHeightSizeClass = compositionLocalOf<WindowHeightSizeClass> { err
 // Deliberately a custom threshold (DESKTOP_MIN_WIDTH_DP, above WindowWidthSizeClass.Expanded's
 // own 840dp) rather than reusing a stock size class, so it needs its own CompositionLocal.
 val LocalIsDesktopWidth = compositionLocalOf<Boolean> { error("No desktop-width flag provided") }
+// Whether the app's side sheets (SessionSheetHost/SortShortcutsSheetHost/ShortcutsSheetHost/
+// DeckEditorSheetHost) and their opening icon should sit on the screen's leading (left, in LTR)
+// edge instead of the trailing (right) edge - a user setting, default false, under
+// Settings > Customization. Defaults to false (rather than erroring) so a context that never
+// provides it - e.g. a @Preview - just gets the default trailing placement.
+val LocalSideSheetOnLeft = compositionLocalOf { false }
 // Lets AnimatedDialog (CommonDialogs.kt) draw the debug WindowSizeOverlay inside its own Dialog
 // window too — a Compose Dialog opens a separate Android Window that paints above the activity's,
 // so the overlay's original single top-level placement in this file was invisible behind any
@@ -268,6 +274,7 @@ class MainActivity : ComponentActivity() {
             val appReduceMotion by viewModel.reduceMotion.collectAsState()
             val reducedMotionActive = systemReducedMotion || appReduceMotion
             val disableCardFlip by viewModel.disableCardFlipAnimations.collectAsState()
+            val sideSheetOnLeft by viewModel.sideSheetOnLeft.collectAsState()
 
             val content = @Composable {
                 // Initialize our Shortcut Engine States
@@ -290,6 +297,7 @@ class MainActivity : ComponentActivity() {
                     LocalWindowWidthSizeClass provides widthSizeClass,
                     LocalWindowHeightSizeClass provides heightSizeClass,
                     LocalIsDesktopWidth provides isDesktopWidth,
+                    LocalSideSheetOnLeft provides sideSheetOnLeft,
                     LocalHintMode provides isHintMode,
                     LocalShortcutRegistry provides shortcutRegistry,
                     LocalHintOverlay provides hintOverlay,

@@ -565,7 +565,8 @@ fun DeckListScreen(
                             }
                         },
                         actions = activePaneChrome.actions,
-                        suppressShortcutsButton = activePaneChrome.suppressShortcutsButton
+                        suppressShortcutsButton = activePaneChrome.suppressShortcutsButton,
+                        sheetButton = activePaneChrome.sheetButton
                     )
                 } else {
                     CustomTopAppBar(
@@ -639,10 +640,10 @@ fun DeckListScreen(
                                 }
                             }
                         },
-                        actions = {
-                            // Import/Export moved into the Add Deck FAB's menu; the combined
-                            // Sort + Shortcuts side sheet button stays directly in the app bar on
-                            // every layout (no more overflow menu).
+                        // Import/Export moved into the Add Deck FAB's menu; the combined
+                        // Sort + Shortcuts side sheet button stays directly in the app bar on
+                        // every layout (no more overflow menu).
+                        sheetButton = {
                             net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
                                 onClick = { sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT },
                                 modifier = Modifier.withShortcut(Key.A, "A", id = "decks.sort") {
@@ -663,7 +664,8 @@ fun DeckListScreen(
             onTabChange = { sortShortcutsSheetTab = it },
             onDismiss = { sortShortcutsSheetTab = null },
             padding = padding,
-            sortContent = deckSortContent
+            sortContent = deckSortContent,
+            title = getText(R.string.decks)
         ) { padding ->
         val createDeckKey = resolveShortcutKey(LocalShortcutRemaps.current, "decks.create_new", Key.N)
         Column(
@@ -945,7 +947,7 @@ fun DeckListScreen(
                                                     val canMerge = selection.selected.size >= 2 &&
                                                         resolvedSelectedDecks.map { it.deck.parentDeckId }.distinct().size == 1
                                                     val cloneMerge = listOfNotNull(clone, merge.takeIf { canMerge })
-                                                    val others = listOf(
+                                                    val pinAction = if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(resolvedSelectedDecks) { it.deck.isPinned }) {
                                                         net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                                             id = "unpin",
                                                             icon = Icons.Outlined.PushPin,
@@ -953,7 +955,8 @@ fun DeckListScreen(
                                                             onClick = {
                                                                 resolvedSelectedDecks.forEach { viewModel.setDeckPinned(it.deck, false) }
                                                             }
-                                                        ),
+                                                        )
+                                                    } else {
                                                         net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                                             id = "pin",
                                                             icon = Icons.Filled.PushPin,
@@ -961,7 +964,10 @@ fun DeckListScreen(
                                                             onClick = {
                                                                 resolvedSelectedDecks.forEach { viewModel.setDeckPinned(it.deck, true) }
                                                             }
-                                                        ),
+                                                        )
+                                                    }
+                                                    val others = listOf(
+                                                        pinAction,
                                                         net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                                             id = "edit",
                                                             icon = Icons.Default.Edit,

@@ -115,6 +115,16 @@ data class SelectionAction(
 )
 
 /**
+ * Decides which one of a toggle-pair action (Pin/Unpin, Mark Known/Unknown, Hide/Unhide, ...) a
+ * selection's action row should show for the current selection: the "off"/negative action only
+ * when every selected item already has the attribute, the "on"/positive action otherwise -
+ * including when nothing is selected yet, since [Collection.all] is vacuously true on an empty
+ * collection and would otherwise show the negative action with nothing selected.
+ */
+fun <T> allSelectedHaveAttribute(selectedItems: Collection<T>, hasAttribute: (T) -> Boolean): Boolean =
+    selectedItems.isNotEmpty() && selectedItems.all(hasAttribute)
+
+/**
  * A horizontally-scrollable, always-expanded row of [ExtendedFloatingActionButton]s for a
  * multi-select screen's current selection — deliberately not a collapsible FAB menu (see the
  * roadmap plan file): multi-select is already a multi-step interaction, and a toggle-FAB that

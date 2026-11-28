@@ -82,7 +82,14 @@ fun FloatingFilterOverlay(
     selectedDifficulty: Int? = null,
     onDifficultySelected: (Int?) -> Unit = {},
     selectedKnownStates: Set<Boolean> = emptySet(),
-    onToggleKnown: (Boolean) -> Unit = {}
+    onToggleKnown: (Boolean) -> Unit = {},
+    // Added to the base 96.dp bottom offset that clears the bottom floating toolbar. The base
+    // value leaves the quick-filter row's BadgedBox (its badge sits slightly outside the
+    // Difficulty icon's own bounds) almost no slack above that toolbar, so callers whose toolbar
+    // the quick-filter row would otherwise crowd (e.g. the Bulk Editor's, [showQuickFilters] = true)
+    // pass extra clearance here; callers without that row (the plain text-only field) leave this at
+    // its default and keep their existing spacing unchanged.
+    extraBottomSpacing: androidx.compose.ui.unit.Dp = 0.dp
 ) {
     // Kept mounted through the exit animation instead of an early `if (!visible) return` —
     // targetState flips immediately but currentState trails behind until shrinkVertically/fadeOut
@@ -121,7 +128,7 @@ fun FloatingFilterOverlay(
             Column(
                 modifier = Modifier
                     .padding(horizontal = dimensions.paddingMedium)
-                    .padding(bottom = 96.dp)
+                    .padding(bottom = 96.dp + extraBottomSpacing)
                     .widthIn(max = 480.dp)
                     .fillMaxWidth()
             ) {
@@ -186,10 +193,10 @@ fun FloatingFilterOverlay(
                                     modifier = Modifier.padding(end = dimensions.spacingSmall)
                                 ) {
                                     net.ericclark.studiare.components.MaterialSymbol(
-                                        codepoint = net.ericclark.studiare.components.MaterialSymbols.PRELIMINARY,
+                                        codepoint = net.ericclark.studiare.components.MaterialSymbols.PENDING,
                                         contentDescription = getText(R.string.mark_as_not_known),
                                         fill = 0f,
-                                        size = 30.dp
+                                        size = 24.dp
                                     )
                                 }
                             }

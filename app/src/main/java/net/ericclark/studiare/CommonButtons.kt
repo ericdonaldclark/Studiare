@@ -219,7 +219,11 @@ fun StudyCardNavButton(
 }
 
 /**
- * A circular button with a checkmark to mark a card as "known".
+ * A button to mark a card as "known" — no outer circular chrome of its own (just the glyph plus
+ * a ripple): [Icons.Filled.CheckCircle] and the outlined "pending" Material Symbol are each
+ * already a self-contained circular glyph, so an outer border/background around them on top of
+ * that doubled up visually and, for the unknown state, made a plain dash-in-a-circle read as the
+ * OS's "Do Not Disturb" icon rather than this toggle's own thing.
  * @param isKnown The current known status of the card.
  * @param onClick The action to perform when the button is clicked.
  */
@@ -231,41 +235,32 @@ fun MarkKnownButton(
     val dimensions = LocalStudiareDimensions.current
     val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
 
-    OutlinedIconToggleButton(
+    IconToggleButton(
         checked = isKnown,
         onCheckedChange = { onClick() },
         interactionSource = interactionSource,
         modifier = Modifier
             .size(56.dp) // Increased to Expressive 56dp touch target
             .pressSquish(interactionSource, 0.85f),
-        shape = CircleShape, // Explicitly enforce expressive circular shape
-        colors = IconButtonDefaults.outlinedIconToggleButtonColors(
-            containerColor = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.primary,
-            checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-        ),
-        border = IconButtonDefaults.outlinedIconToggleButtonBorder(
-            enabled = true,
-            checked = isKnown
+        colors = IconButtonDefaults.iconToggleButtonColors(
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            checkedContentColor = MaterialTheme.colorScheme.primary
         )
     ) {
         if (isKnown) {
-            // The "check_circle" Material Symbol isn't in this app's subsetted
-            // material_symbols_outlined.ttf (only PRELIMINARY's codepoint was added to it) — the
-            // classic bundled vector icon stands in for it rather than requiring a font rebuild.
+            // Classic bundled vector icon rather than the MaterialSymbol check_circle glyph —
+            // kept as-is; not part of the unknown-icon swap below.
             Icon(
                 imageVector = Icons.Filled.CheckCircle,
-                contentDescription = getText(R.string.mark_as_not_known)
+                contentDescription = getText(R.string.mark_as_not_known),
+                modifier = Modifier.size(32.dp)
             )
         } else {
             net.ericclark.studiare.components.MaterialSymbol(
-                codepoint = net.ericclark.studiare.components.MaterialSymbols.PRELIMINARY,
+                codepoint = net.ericclark.studiare.components.MaterialSymbols.PENDING,
                 contentDescription = getText(R.string.mark_as_known),
                 fill = 0f,
-                // Sized up slightly from CheckCircle's 24dp — same measured height, but its thinner
-                // outline strokes read as visually smaller next to CheckCircle's solid fill.
-                size = 30.dp
+                size = 32.dp
             )
         }
     }

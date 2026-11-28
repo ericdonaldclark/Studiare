@@ -197,6 +197,11 @@ fun SimpleEditorScreen(
     var showTemplateEditor by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showFilterOverlay by remember { mutableStateOf(false) }
+    // Tags/difficulty/known-state quick filters - same shape and OR-within/AND-across-categories
+    // rule as the Bulk Editor's own filterTags/filterDifficulty/filterKnownStates.
+    var filterTags by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var filterDifficulty by remember { mutableStateOf<Int?>(null) }
+    var filterKnownStates by remember { mutableStateOf<Set<Boolean>>(emptySet()) }
     // Not open by default - only study sessions and the Bulk Editor default-open their side
     // sheet; Simple Editor's always starts closed regardless of width.
     var deckEditorSheetTab by remember { mutableStateOf<net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab?>(null) }
@@ -218,6 +223,9 @@ fun SimpleEditorScreen(
     val currentDeckTags = remember(deckWithCards?.cards) {
         deckWithCards?.cards?.flatMap { it.tags }?.toSet() ?: emptySet()
     }
+    val currentDeckTagDefinitions = remember(currentDeckTags, allTags) {
+        allTags.filter { it.name in currentDeckTags }
+    }
 
     val sortedCards = remember(deckWithCards?.cards, deckWithCards?.deck?.deckSortMode, deckWithCards?.deck?.sortPinnedCardsFirst) {
         val cards = deckWithCards?.cards ?: emptyList()
@@ -235,15 +243,19 @@ fun SimpleEditorScreen(
         if (deckWithCards?.deck?.sortPinnedCardsFirst != false) byMode.sortedByDescending { it.isPinned } else byMode
     }
 
-    val displayedCards = remember(sortedCards, filterQuery) {
+    val displayedCards = remember(sortedCards, filterQuery, filterTags, filterDifficulty, filterKnownStates) {
         val trimmed = filterQuery.trim()
-        if (trimmed.isBlank()) {
+        val textFiltered = if (trimmed.isBlank()) {
             sortedCards
         } else {
             sortedCards.filter {
                 it.front.contains(trimmed, ignoreCase = true) || it.back.contains(trimmed, ignoreCase = true)
             }
         }
+        // Same OR-within/AND-across-categories rule as the Bulk Editor's own filteredCards.
+        val tagFiltered = if (filterTags.isEmpty()) textFiltered else textFiltered.filter { it.tags.any { tag -> tag in filterTags } }
+        val difficultyFiltered = if (filterDifficulty == null) tagFiltered else tagFiltered.filter { it.difficulty.value == filterDifficulty }
+        if (filterKnownStates.isEmpty()) difficultyFiltered else difficultyFiltered.filter { it.isKnown in filterKnownStates }
     }
 
     fun blankEditorState(): CardEditorState {
@@ -377,7 +389,7 @@ fun SimpleEditorScreen(
     // The Statistics/Settings tabs' content for the side sheet below - built here since both close
     // over this screen's own deck/template/linkage state.
     val deckEditorStatisticsContent: @Composable () -> Unit = {
-        deckWithCards?.let { deck -> net.ericclark.studiare.screens.UI_Components.DeckStats(deckWithCards = deck) }
+        deckWithCards?.let { deck -> net.ericclark.studiare.screens.UI_Components.DeckStats(deckWithCards = deck, showTitle = false) }
     }
     val deckEditorSortContent: @Composable () -> Unit = {
         deckWithCards?.let { deck ->
@@ -468,6 +480,8 @@ fun SimpleEditorScreen(
                     ) {
                         Text(getText(R.string.bulk_editor))
                     }
+                },
+                sheetButton = {
                     net.ericclark.studiare.screens.UI_Components.DeckEditorSheetButton(
                         onClick = {
                             deckEditorSheetTab = if (deckEditorSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.STATISTICS
@@ -492,40 +506,49 @@ fun SimpleEditorScreen(
                     if (selection.selected.isEmpty()) {
                         listOf(selectAll)
                     } else {
-                        val others = listOf(
+                        val selectedCards = displayedCards.filter { it.id in selection.selected }
+                        val pinAction = if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedCards) { it.isPinned }) {
                             SelectionAction(
                                 id = "unpin",
                                 icon = Icons.Outlined.PushPin,
                                 label = getText(context, R.string.mark_as_not_pinned),
                                 onClick = { setPinnedForSelection(selection.selected, false) }
-                            ),
+                            )
+                        } else {
                             SelectionAction(
                                 id = "pin",
                                 icon = Icons.Default.PushPin,
                                 label = getText(context, R.string.mark_as_pinned),
                                 onClick = { setPinnedForSelection(selection.selected, true) }
-                            ),
+                            )
+                        }
+                        val knownAction = if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedCards) { it.isKnown }) {
                             SelectionAction(
                                 id = "unknown",
                                 icon = Icons.Default.Close,
                                 label = getText(context, R.string.mark_as_not_known),
                                 iconContent = {
                                     net.ericclark.studiare.components.MaterialSymbol(
-                                        codepoint = net.ericclark.studiare.components.MaterialSymbols.PRELIMINARY,
+                                        codepoint = net.ericclark.studiare.components.MaterialSymbols.PENDING,
                                         contentDescription = null,
                                         fill = 0f,
-                                        size = 30.dp
+                                        size = 24.dp
                                     )
                                 },
                                 onClick = { setKnownForSelection(selection.selected, false) }
-                            ),
+                            )
+                        } else {
                             SelectionAction(
                                 id = "known",
                                 icon = Icons.Default.Check,
                                 label = getText(context, R.string.mark_as_known),
                                 iconContent = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
                                 onClick = { setKnownForSelection(selection.selected, true) }
-                            ),
+                            )
+                        }
+                        val others = listOf(
+                            pinAction,
+                            knownAction,
                             SelectionAction(
                                 id = "tag",
                                 icon = Icons.Default.Label,
@@ -640,7 +663,8 @@ fun SimpleEditorScreen(
             padding = padding,
             statisticsContent = deckEditorStatisticsContent,
             sortContent = deckEditorSortContent,
-            settingsContent = deckEditorSettingsContent
+            settingsContent = deckEditorSettingsContent,
+            title = getText(R.string.simple_editor)
         ) { padding ->
         Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -943,7 +967,16 @@ fun SimpleEditorScreen(
         visible = showFilterOverlay,
         filterText = filterQuery,
         onFilterTextChange = { filterQuery = it },
-        onDismiss = { showFilterOverlay = false }
+        onDismiss = { showFilterOverlay = false },
+        availableTags = currentDeckTagDefinitions,
+        selectedTags = filterTags,
+        onToggleTag = { name -> filterTags = if (name in filterTags) filterTags - name else filterTags + name },
+        showQuickFilters = true,
+        selectedDifficulty = filterDifficulty,
+        onDifficultySelected = { d -> filterDifficulty = d },
+        selectedKnownStates = filterKnownStates,
+        onToggleKnown = { k -> filterKnownStates = if (k in filterKnownStates) filterKnownStates - k else filterKnownStates + k },
+        extraBottomSpacing = 32.dp
     )
 
     // Simple Editor has no deck-level batch save (every card edit already persists immediately

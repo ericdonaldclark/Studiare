@@ -629,6 +629,8 @@
 
     <!-- Sort + Shortcuts side sheet (Study Hub, Decks, Set Manager) -->
     <string name="sort_shortcuts_sheet_title">Sort &amp; Shortcuts</string>
+    <string name="sets">Sets</string>
+    <string name="study_sessions">Study Sessions</string>
     <string name="sort_shortcuts_sheet_tab_sort">Sort</string>
 
     <!-- Study session side sheet -->
@@ -1457,6 +1459,10 @@
     <string name="editor_header">Editor</string>
     <string name="always_open_bulk_editor">Select default deck editor</string>
     <string name="always_open_bulk_editor_desc">Open the deck editor in simple editor or bulk editor.</string>
+    <string name="side_sheet_position">Side sheet position</string>
+    <string name="side_sheet_position_desc">Which edge of the screen side sheets (sort, options, keyboard shortcuts) and their opening icon appear on.</string>
+    <string name="left">Left</string>
+    <string name="right">Right</string>
     <string name="default_deck_editor">Default Deck Editor</string>
     <string name="select_global_default_deck_editor_desc">This will update the same setting globally, not individually per deck.</string>
     <string name="bulk_editor">Bulk Editor</string>

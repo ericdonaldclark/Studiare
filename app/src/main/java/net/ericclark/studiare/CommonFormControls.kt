@@ -92,20 +92,43 @@ fun CustomTopAppBar(
     // Same idea as [onOpenSessionSheet] but for a screen with its own, non-session side sheet
     // (e.g. the Study Hub's sort/shortcuts sheet, StudyHubSheetHost) - suppresses the standalone
     // keyboard-shortcuts button below entirely, since that screen supplies its own single
-    // side-navigation action (in its own `actions`) that opens the same Shortcuts tab instead of
-    // duplicating it as a second icon. Independent of onOpenSessionSheet since a screen only ever
-    // has one or the other.
-    suppressShortcutsButton: Boolean = false
+    // side-navigation action (passed as [sheetButton] now, previously embedded in its own
+    // `actions`) that opens the same Shortcuts tab instead of duplicating it as a second icon.
+    // Independent of onOpenSessionSheet since a screen only ever has one or the other.
+    suppressShortcutsButton: Boolean = false,
+    // The screen's own single side-sheet-opening icon (e.g. SortShortcutsSheetButton,
+    // DeckEditorSheetButton, or Recents' shortcuts-only button) when it isn't a session screen -
+    // i.e. whenever onOpenSessionSheet is null and suppressShortcutsButton is true. Rendered
+    // together with the internal SessionOptionsAction (which no-ops unless onOpenSessionSheet is
+    // non-null) on whichever edge LocalSideSheetOnLeft picks, so every screen's side-sheet icon -
+    // however it's wired - moves as one with that setting.
+    sheetButton: @Composable () -> Unit = {}
 ) {
     var showShortcutsDialog by remember { mutableStateOf(false) }
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val hasHardwareKeyboard = configuration.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY
     val showShortcutsButton by viewModel.showShortcutsButton.collectAsState()
+    val sheetOnLeft = net.ericclark.studiare.LocalSideSheetOnLeft.current
+    val resolvedSheetButton: @Composable () -> Unit = {
+        sheetButton()
+        SessionOptionsAction(viewModel, screenId, onOpenSessionSheet)
+    }
 
     CenterAlignedTopAppBar( // M3 Expressive favors centered, breathable headers
         title = title,
         modifier = modifier,
-        navigationIcon = navigationIcon,
+        navigationIcon = {
+            // Leading edge: the side-sheet icon sits before whatever back/nav icon the caller
+            // supplied, so it stays the outermost (leftmost) action on that edge.
+            if (sheetOnLeft) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    resolvedSheetButton()
+                    navigationIcon()
+                }
+            } else {
+                navigationIcon()
+            }
+        },
         actions = {
             // On a session screen (onOpenSessionSheet != null) this button is redundant - the
             // session sheet's own Keyboard tab, reachable via the gear/side-nav icon below, covers
@@ -120,9 +143,10 @@ fun CustomTopAppBar(
                 }
             }
             // After the caller's own actions() (e.g. a study mode's edit-card pencil) so the side
-            // sheet's icon is always the rightmost action, not sandwiched before them.
+            // sheet's icon is always the outermost (rightmost) action, not sandwiched before them.
             actions()
-            SessionOptionsAction(viewModel, screenId, onOpenSessionSheet)
+            // Trailing edge (the default): the side-sheet icon renders here instead.
+            if (!sheetOnLeft) resolvedSheetButton()
         },
         colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
             containerColor = MaterialTheme.colorScheme.surface,
@@ -345,8 +369,12 @@ data class PaneChrome(
     val screenId: ShortcutScreen = ShortcutScreen.OTHER,
     // Mirrors CustomTopAppBar's own suppressShortcutsButton param - true suppresses the shared
     // app bar's standalone keyboard-shortcuts button, for a pane supplying its own combined action
-    // (e.g. the Study Hub's single side-navigation icon) in [actions] instead.
-    val suppressShortcutsButton: Boolean = false
+    // (e.g. the Study Hub's single side-navigation icon) in [sheetButton] instead.
+    val suppressShortcutsButton: Boolean = false,
+    // Mirrors CustomTopAppBar's own sheetButton param - the pane's single side-sheet-opening icon,
+    // moved here (out of [actions]) so CustomTopAppBar can place it on whichever edge
+    // LocalSideSheetOnLeft picks.
+    val sheetButton: @Composable () -> Unit = {}
 )
 
 /**

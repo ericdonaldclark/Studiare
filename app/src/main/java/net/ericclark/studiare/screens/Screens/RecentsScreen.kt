@@ -130,9 +130,14 @@ fun RecentsScreen(
                             )
                         }
                     }
-                    // Replaces CustomTopAppBar's own standalone keyboard-shortcuts button
-                    // (suppressed below) - opens the shortcuts-only side sheet instead of the old
-                    // centered dialog, same gating (hardware keyboard attached, setting enabled).
+                },
+                title = {
+                    Text(getText(R.string.recent_sessions), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                },
+                // Replaces CustomTopAppBar's own standalone keyboard-shortcuts button
+                // (suppressed below) - opens the shortcuts-only side sheet instead of the old
+                // centered dialog, same gating (hardware keyboard attached, setting enabled).
+                sheetButton = {
                     if (hasHardwareKeyboard && showShortcutsButton) {
                         TooltipIconButton(
                             description = getText(R.string.keyboard_shortcuts),
@@ -141,9 +146,6 @@ fun RecentsScreen(
                             Icon(Icons.Default.Keyboard, contentDescription = getText(R.string.keyboard_shortcuts))
                         }
                     }
-                },
-                title = {
-                    Text(getText(R.string.recent_sessions), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 },
                 suppressShortcutsButton = true
             )
@@ -176,34 +178,40 @@ fun RecentsScreen(
                                 label = getText(context, R.string.restart),
                                 onClick = { showBulkRestartDialog = selectedSessions }
                             ),
-                            SelectionAction(
-                                id = "hide",
-                                icon = Icons.Default.VisibilityOff,
-                                label = getText(context, R.string.hide_from_recents),
-                                onClick = { selectedSessions.forEach { viewModel.setSessionHiddenFromRecents(it, true) } }
-                            ),
-                            SelectionAction(
-                                id = "unhide",
-                                icon = Icons.Default.Visibility,
-                                label = getText(context, R.string.show_in_recents),
-                                onClick = { selectedSessions.forEach { viewModel.setSessionHiddenFromRecents(it, false) } }
-                            ),
-                            SelectionAction(
-                                id = "unpin",
-                                icon = Icons.Outlined.PushPin,
-                                label = getText(context, R.string.unpin),
-                                onClick = { selectedSessions.forEach { viewModel.unpinSession(it) } }
-                            ),
-                            SelectionAction(
-                                id = "pin",
-                                icon = Icons.Default.PushPin,
-                                label = getText(context, R.string.pin),
-                                onClick = {
-                                    selectedSessions.forEach { session ->
-                                        viewModel.pinSession(session, session.name ?: "")
+                            if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedSessions) { it.hiddenFromRecents }) {
+                                SelectionAction(
+                                    id = "unhide",
+                                    icon = Icons.Default.Visibility,
+                                    label = getText(context, R.string.show_in_recents),
+                                    onClick = { selectedSessions.forEach { viewModel.setSessionHiddenFromRecents(it, false) } }
+                                )
+                            } else {
+                                SelectionAction(
+                                    id = "hide",
+                                    icon = Icons.Default.VisibilityOff,
+                                    label = getText(context, R.string.hide_from_recents),
+                                    onClick = { selectedSessions.forEach { viewModel.setSessionHiddenFromRecents(it, true) } }
+                                )
+                            },
+                            if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedSessions) { it.isPinned }) {
+                                SelectionAction(
+                                    id = "unpin",
+                                    icon = Icons.Outlined.PushPin,
+                                    label = getText(context, R.string.unpin),
+                                    onClick = { selectedSessions.forEach { viewModel.unpinSession(it) } }
+                                )
+                            } else {
+                                SelectionAction(
+                                    id = "pin",
+                                    icon = Icons.Default.PushPin,
+                                    label = getText(context, R.string.pin),
+                                    onClick = {
+                                        selectedSessions.forEach { session ->
+                                            viewModel.pinSession(session, session.name ?: "")
+                                        }
                                     }
-                                }
-                            ),
+                                )
+                            },
                             SelectionAction(
                                 id = "delete",
                                 icon = Icons.Default.Delete,

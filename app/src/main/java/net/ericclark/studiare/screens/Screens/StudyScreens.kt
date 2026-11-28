@@ -370,7 +370,7 @@ fun StudyModeSelectionScreen(
         LaunchedEffect(deck.deck.name, activeSessions.isNotEmpty()) {
             onChromeChanged(PaneChrome(
                 title = { Text(deck.deck.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                actions = {
+                sheetButton = {
                     net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
                         onClick = { studyHubSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                     )
@@ -789,22 +789,25 @@ fun StudyModeSelectionScreen(
                                 label = getText(context, R.string.restart),
                                 onClick = { showBulkRestartDialog = selectedSessions }
                             ),
-                            net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                id = "unpin",
-                                icon = Icons.Outlined.PushPin,
-                                label = getText(context, R.string.unpin),
-                                onClick = {
-                                    selectedSessions.forEach { viewModel.unpinSession(it) }
-                                    selectedPresets.forEach { viewModel.unpinPreset(it) }
-                                    selection.exit()
-                                }
-                            ),
-                            net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                id = "pin",
-                                icon = Icons.Default.PushPin,
-                                label = getText(context, R.string.pin),
-                                onClick = { selectedSessions.forEach { viewModel.pinSession(it, it.name ?: "") } }
-                            ),
+                            if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedSessions) { it.isPinned }) {
+                                net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                    id = "unpin",
+                                    icon = Icons.Outlined.PushPin,
+                                    label = getText(context, R.string.unpin),
+                                    onClick = {
+                                        selectedSessions.forEach { viewModel.unpinSession(it) }
+                                        selectedPresets.forEach { viewModel.unpinPreset(it) }
+                                        selection.exit()
+                                    }
+                                )
+                            } else {
+                                net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                    id = "pin",
+                                    icon = Icons.Default.PushPin,
+                                    label = getText(context, R.string.pin),
+                                    onClick = { selectedSessions.forEach { viewModel.pinSession(it, it.name ?: "") } }
+                                )
+                            },
 
                             net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                 id = "delete",
@@ -909,7 +912,8 @@ fun StudyModeSelectionScreen(
                 onTabChange = { studyHubSheetTab = it },
                 onDismiss = { studyHubSheetTab = null },
                 padding = PaddingValues(0.dp),
-                sortContent = studyHubSortContent
+                sortContent = studyHubSortContent,
+                title = getText(R.string.study_sessions)
             ) { innerPadding -> paneContent(innerPadding) }
         }
     } else {
@@ -927,7 +931,7 @@ fun StudyModeSelectionScreen(
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back))
                             }
                         },
-                        actions = {
+                        sheetButton = {
                             net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
                                 onClick = { studyHubSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                             )
@@ -955,7 +959,8 @@ fun StudyModeSelectionScreen(
                 onTabChange = { studyHubSheetTab = it },
                 onDismiss = { studyHubSheetTab = null },
                 padding = padding,
-                sortContent = studyHubSortContent
+                sortContent = studyHubSortContent,
+                title = getText(R.string.study_sessions)
             ) { innerPadding -> paneContent(innerPadding) }
         }
     }

@@ -235,7 +235,7 @@ fun SetManagerScreen(
                 onChromeChanged(
                     PaneChrome(
                         title = { Text(screenTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        actions = {
+                        sheetButton = {
                             net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
                                 onClick = { sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                             )
@@ -651,7 +651,8 @@ fun SetManagerScreen(
                             val canMerge = selection.selected.size >= 2 &&
                                 allDecksWithCards.filter { it.deck.id in selection.selected }.map { it.deck.parentDeckId }.distinct().size == 1
                             val cloneMerge = listOfNotNull(clone, merge.takeIf { canMerge })
-                            val others = listOf(
+                            val selectedDecks = allDecksWithCards.filter { it.deck.id in selection.selected }.map { it.deck }
+                            val pinAction = if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedDecks) { it.isPinned }) {
                                 net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                     id = "unpin",
                                     icon = Icons.Outlined.PushPin,
@@ -661,7 +662,8 @@ fun SetManagerScreen(
                                             allDecksWithCards.find { it.deck.id == id }?.let { viewModel.setDeckPinned(it.deck, false) }
                                         }
                                     }
-                                ),
+                                )
+                            } else {
                                 net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                     id = "pin",
                                     icon = Icons.Default.PushPin,
@@ -671,7 +673,10 @@ fun SetManagerScreen(
                                             allDecksWithCards.find { it.deck.id == id }?.let { viewModel.setDeckPinned(it.deck, true) }
                                         }
                                     }
-                                ),
+                                )
+                            }
+                            val others = listOf(
+                                pinAction,
                                 net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                     id = "edit",
                                     icon = Icons.Default.Edit,
@@ -919,7 +924,8 @@ fun SetManagerScreen(
                     onTabChange = { sortShortcutsSheetTab = it },
                     onDismiss = { sortShortcutsSheetTab = null },
                     padding = PaddingValues(0.dp),
-                    sortContent = deckSortContent
+                    sortContent = deckSortContent,
+                    title = getText(R.string.sets)
                 ) { innerPadding -> paneContent(innerPadding) }
             }
         } else {
@@ -936,7 +942,7 @@ fun SetManagerScreen(
                                     Icon(Icons.Default.ArrowBack, contentDescription = getText(R.string.back))
                                 }
                             },
-                            actions = {
+                            sheetButton = {
                                 net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
                                     onClick = { sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                                 )
@@ -968,7 +974,8 @@ fun SetManagerScreen(
                     onTabChange = { sortShortcutsSheetTab = it },
                     onDismiss = { sortShortcutsSheetTab = null },
                     padding = padding,
-                    sortContent = deckSortContent
+                    sortContent = deckSortContent,
+                    title = getText(R.string.sets)
                 ) { innerPadding -> paneContent(innerPadding) }
             }
         }

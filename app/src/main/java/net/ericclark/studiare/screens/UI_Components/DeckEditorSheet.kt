@@ -84,8 +84,12 @@ fun DeckEditorSheetHost(
     sortContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
     isWideLayout: Boolean = LocalIsDesktopWidth.current,
+    // The sheet's headline - "Simple Editor"/"Bulk Editor", each caller's own screen name,
+    // rather than one generic title shared by both.
+    title: String,
     content: @Composable (PaddingValues) -> Unit
 ) {
+    val sheetOnLeft = net.ericclark.studiare.LocalSideSheetOnLeft.current
     if (isWideLayout) {
         // AnimatedVisibility's exit transition keeps composing its content for the duration of the
         // animation, even after `sheetTab` itself has already gone back to null - so without this,
@@ -102,27 +106,36 @@ fun DeckEditorSheetHost(
         val panelVisibleState = remember { MutableTransitionState(false) }
         panelVisibleState.targetState = sheetTab != null
 
+        val panel: @Composable () -> Unit = {
+            AnimatedVisibility(
+                visibleState = panelVisibleState,
+                enter = expandHorizontally(
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                    expandFrom = if (sheetOnLeft) Alignment.Start else Alignment.End
+                ) + fadeIn(animationSpec = motionScheme.defaultEffectsSpec()),
+                exit = shrinkHorizontally(
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                    shrinkTowards = if (sheetOnLeft) Alignment.Start else Alignment.End
+                ) + fadeOut(animationSpec = motionScheme.fastEffectsSpec())
+            ) {
+                Row {
+                    if (!sheetOnLeft) VerticalDivider()
+                    DeckEditorSheetPanel(viewModel, screenId, lastSheetTab, onTabChange, onDismiss, statisticsContent, sortContent, settingsContent, title)
+                    if (sheetOnLeft) VerticalDivider()
+                }
+            }
+        }
         Row(modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (sheetOnLeft) panel()
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 content(PaddingValues(0.dp))
             }
-            AnimatedVisibility(
-                visibleState = panelVisibleState,
-                enter = expandHorizontally(animationSpec = motionScheme.defaultSpatialSpec(), expandFrom = Alignment.End) +
-                    fadeIn(animationSpec = motionScheme.defaultEffectsSpec()),
-                exit = shrinkHorizontally(animationSpec = motionScheme.defaultSpatialSpec(), shrinkTowards = Alignment.End) +
-                    fadeOut(animationSpec = motionScheme.fastEffectsSpec())
-            ) {
-                Row {
-                    VerticalDivider()
-                    DeckEditorSheetPanel(viewModel, screenId, lastSheetTab, onTabChange, onDismiss, statisticsContent, sortContent, settingsContent)
-                }
-            }
+            if (!sheetOnLeft) panel()
         }
     } else {
         content(padding)
         if (sheetTab != null) {
-            DeckEditorSheetModal(viewModel, screenId, sheetTab, onTabChange, onDismiss, statisticsContent, sortContent, settingsContent)
+            DeckEditorSheetModal(viewModel, screenId, sheetTab, onTabChange, onDismiss, statisticsContent, sortContent, settingsContent, title, sheetOnLeft)
         }
     }
 }
@@ -137,19 +150,25 @@ private fun DeckEditorSheetModal(
     onDismiss: () -> Unit,
     statisticsContent: @Composable () -> Unit,
     sortContent: @Composable () -> Unit,
-    settingsContent: @Composable () -> Unit
+    settingsContent: @Composable () -> Unit,
+    title: String,
+    sheetOnLeft: Boolean
 ) {
     val dimensions = LocalStudiareDimensions.current
     AnimatedDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        contentAlignment = Alignment.CenterEnd,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+        contentAlignment = if (sheetOnLeft) Alignment.CenterStart else Alignment.CenterEnd,
+        enter = slideInHorizontally(initialOffsetX = { if (sheetOnLeft) -it else it }) + fadeIn(),
+        exit = slideOutHorizontally(targetOffsetX = { if (sheetOnLeft) -it else it }) + fadeOut()
     ) {
         Surface(
             modifier = Modifier.fillMaxHeight().widthIn(max = 400.dp),
-            shape = RoundedCornerShape(topStart = dimensions.cornerRadiusLarge, bottomStart = dimensions.cornerRadiusLarge),
+            shape = if (sheetOnLeft) {
+                RoundedCornerShape(topEnd = dimensions.cornerRadiusLarge, bottomEnd = dimensions.cornerRadiusLarge)
+            } else {
+                RoundedCornerShape(topStart = dimensions.cornerRadiusLarge, bottomStart = dimensions.cornerRadiusLarge)
+            },
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp
         ) {
@@ -162,6 +181,7 @@ private fun DeckEditorSheetModal(
                 statisticsContent = statisticsContent,
                 sortContent = sortContent,
                 settingsContent = settingsContent,
+                title = title,
                 modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
             )
         }
@@ -178,7 +198,8 @@ private fun DeckEditorSheetPanel(
     onDismiss: () -> Unit,
     statisticsContent: @Composable () -> Unit,
     sortContent: @Composable () -> Unit,
-    settingsContent: @Composable () -> Unit
+    settingsContent: @Composable () -> Unit,
+    title: String
 ) {
     val dimensions = LocalStudiareDimensions.current
     Surface(
@@ -194,6 +215,7 @@ private fun DeckEditorSheetPanel(
             statisticsContent = statisticsContent,
             sortContent = sortContent,
             settingsContent = settingsContent,
+            title = title,
             modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
         )
     }
@@ -210,6 +232,7 @@ private fun DeckEditorSheetBody(
     statisticsContent: @Composable () -> Unit,
     sortContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
+    title: String,
     modifier: Modifier = Modifier
 ) {
     val dimensions = LocalStudiareDimensions.current
@@ -228,7 +251,7 @@ private fun DeckEditorSheetBody(
 
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(getText(R.string.deck_settings), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             IconButton(onClick = onClose) {
                 Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized))
             }
@@ -298,8 +321,7 @@ private fun DeckEditorSheetBody(
             label = "deckEditorSheetTab"
         ) { tab ->
             when (tab) {
-                // DeckStats manages its own internal layout (no outer scroll needed here) - same
-                // bare content DeckInfoDialog itself wraps in a Card elsewhere.
+                // DeckStats manages its own internal layout (no outer scroll needed here).
                 DeckEditorSheetTab.STATISTICS -> Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     statisticsContent()
                 }
