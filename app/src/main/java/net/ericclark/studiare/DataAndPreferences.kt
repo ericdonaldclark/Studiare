@@ -10,6 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import net.ericclark.studiare.components.BackupFailureReason
 import net.ericclark.studiare.data.ActiveSession
 import net.ericclark.studiare.data.CrosswordWord
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -128,6 +129,8 @@ class PreferenceManager(context: Context) {
         val BACKUP_RETENTION_COUNT = intPreferencesKey("backup_retention_count")
         val BACKUP_LAST_RUN_AT = longPreferencesKey("backup_last_run_at")
         val BACKUP_LAST_RUN_SUCCESS = booleanPreferencesKey("backup_last_run_success")
+        val BACKUP_LAST_RUN_FAILURE_REASON = stringPreferencesKey("backup_last_run_failure_reason")
+        val BACKUP_NOTIFICATIONS_ENABLED = booleanPreferencesKey("backup_notifications_enabled")
         val DRIVE_BACKUP_ACCOUNT_EMAIL = stringPreferencesKey("drive_backup_account_email")
         val DRIVE_BACKUP_FOLDER_ID = stringPreferencesKey("drive_backup_folder_id")
         val DRIVE_BACKUP_NEEDS_REAUTH = booleanPreferencesKey("drive_backup_needs_reauth")
@@ -308,6 +311,15 @@ class PreferenceManager(context: Context) {
     val backupLastRunSuccessFlow: Flow<Boolean?> = dataStore.data.map { preferences ->
         if (preferences.contains(BACKUP_LAST_RUN_AT)) preferences[BACKUP_LAST_RUN_SUCCESS] ?: false else null
     }.distinctUntilChanged()
+    // Only meaningful when backupLastRunSuccessFlow is false - cleared on a successful run.
+    val backupLastRunFailureReasonFlow: Flow<BackupFailureReason?> = dataStore.data.map { preferences ->
+        preferences[BACKUP_LAST_RUN_FAILURE_REASON]?.let { raw ->
+            runCatching { BackupFailureReason.valueOf(raw) }.getOrNull()
+        }
+    }.distinctUntilChanged()
+    // Only consulted for the periodic schedule's own runs (see ScheduledBackupWorker) - "Back up
+    // now" already gives the user immediate on-screen feedback, so it never posts a notification.
+    val backupNotificationsEnabledFlow: Flow<Boolean> = dataStore.data.map { it[BACKUP_NOTIFICATIONS_ENABLED] ?: false }.distinctUntilChanged()
     val driveBackupAccountEmailFlow: Flow<String?> = dataStore.data.map { it[DRIVE_BACKUP_ACCOUNT_EMAIL] }.distinctUntilChanged()
     val driveBackupFolderIdFlow: Flow<String?> = dataStore.data.map { it[DRIVE_BACKUP_FOLDER_ID] }.distinctUntilChanged()
     val driveBackupNeedsReauthFlow: Flow<Boolean> = dataStore.data.map { it[DRIVE_BACKUP_NEEDS_REAUTH] ?: false }.distinctUntilChanged()
@@ -326,6 +338,7 @@ class PreferenceManager(context: Context) {
     }
 
     suspend fun setScheduledBackupEnabled(enabled: Boolean) { dataStore.edit { it[SCHEDULED_BACKUP_ENABLED] = enabled } }
+    suspend fun setBackupNotificationsEnabled(enabled: Boolean) { dataStore.edit { it[BACKUP_NOTIFICATIONS_ENABLED] = enabled } }
     suspend fun setScheduledBackupIntervalUnit(unit: Int) { dataStore.edit { it[SCHEDULED_BACKUP_INTERVAL_UNIT] = unit } }
     suspend fun setScheduledBackupIntervalCount(count: Int) { dataStore.edit { it[SCHEDULED_BACKUP_INTERVAL_COUNT] = count } }
     suspend fun setBackupDestination(destination: Int) { dataStore.edit { it[BACKUP_DESTINATION] = destination } }
@@ -333,10 +346,11 @@ class PreferenceManager(context: Context) {
         dataStore.edit { settings -> if (uri == null) settings.remove(LOCAL_BACKUP_FOLDER_URI) else settings[LOCAL_BACKUP_FOLDER_URI] = uri }
     }
     suspend fun setBackupRetentionCount(count: Int) { dataStore.edit { it[BACKUP_RETENTION_COUNT] = count } }
-    suspend fun recordBackupRun(success: Boolean) {
+    suspend fun recordBackupRun(success: Boolean, failureReason: BackupFailureReason? = null) {
         dataStore.edit { settings ->
             settings[BACKUP_LAST_RUN_AT] = System.currentTimeMillis()
             settings[BACKUP_LAST_RUN_SUCCESS] = success
+            if (failureReason == null) settings.remove(BACKUP_LAST_RUN_FAILURE_REASON) else settings[BACKUP_LAST_RUN_FAILURE_REASON] = failureReason.name
         }
     }
     suspend fun setDriveBackupAccountEmail(email: String?) {

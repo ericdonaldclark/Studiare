@@ -163,5 +163,13 @@ data class ActiveSession(
     // clock. When that setting is off, timedSessionResumedAt is set once at session start and never
     // touched again, so elapsed time naturally keeps counting in real time even while backgrounded.
     val timedSessionAccumulatedSeconds: Long = 0,
-    val timedSessionResumedAt: Long = System.currentTimeMillis()
+    val timedSessionResumedAt: Long = System.currentTimeMillis(),
+    // Set by StudySessionManager.restartSession when "pause outside session" is off, since
+    // timedSessionResumedAt alone can't tell "freshly restarted, never reopened since" apart from
+    // "a perfectly normal dormant session whose real-time countdown is supposed to keep ticking
+    // while closed" - both would otherwise look identical (a resumedAt timestamp sitting in the
+    // past). Consumed (and cleared) by StudySessionManager.resumeStudySession, which forces a
+    // fresh timedSessionResumedAt anchor exactly once when this is true, regardless of the pause
+    // setting, instead of counting however long the session sat dormant after being restarted.
+    val timedSessionNeedsFreshStart: Boolean = false
 )

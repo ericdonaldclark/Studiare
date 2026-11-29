@@ -426,6 +426,64 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     var studyState by mutableStateOf<StudyState?>(null)
         private set
 
+    // Confirmation gate for leaving a study-mode screen (back arrow or hardware/gesture back) while
+    // a Timed Session is running without Pause Outside Session on - see attemptLeaveStudySession.
+    var showLeaveTimedSessionDialog by mutableStateOf(false)
+        private set
+    private var pendingLeaveStudySessionAction: (() -> Unit)? = null
+
+    /**
+     * There's no genuine reason to leave a running Timed Session for the rest of the app - unlike
+     * backgrounding the whole app, which has its own separate real-world reasons - when Pause
+     * Outside Session is off, so this gates [onProceed] (the actual navigation) behind a
+     * confirmation dialog in that one case, and calls it immediately otherwise. Shared by every
+     * study-mode route's back arrow and the hardware/gesture back handler (see
+     * StudySessionScreenLifecycle in MainActivity.kt).
+     */
+    fun attemptLeaveStudySession(onProceed: () -> Unit) {
+        val state = studyState
+        val atRisk = state != null && !state.isComplete && state.timedSessionEnabled && !state.timedSessionPauseOutsideSession
+        if (atRisk) {
+            pendingLeaveStudySessionAction = onProceed
+            showLeaveTimedSessionDialog = true
+            // The countdown would otherwise keep running while the user decides what to do -
+            // see pauseTimedSessionCountdown's own doc comment for why this needs its own call
+            // rather than reusing pauseSessionClock.
+            studySessionManager.pauseTimedSessionCountdown()
+        } else {
+            onProceed()
+        }
+    }
+
+    /** "Leave (delete session)": discards the session outright (same pin-protects-from-deletion
+     *  policy as every other exit path - see [StudySessionManager.deleteCurrentStudySession]). */
+    fun confirmLeaveTimedSessionDelete() {
+        deleteCurrentStudySession()
+        completeLeaveStudySession()
+    }
+
+    /** "Leave (restart and save)": keeps the session, but resets its progress and both clocks back
+     *  to the start, so resuming it later is a genuine fresh attempt rather than a stale one. */
+    fun confirmLeaveTimedSessionRestartAndSave() {
+        studySessionManager.restartCurrentStudySession()
+        completeLeaveStudySession()
+    }
+
+    /** "Remain": closes the dialog without leaving, and resumes the countdown that was paused
+     *  while it was up (see [attemptLeaveStudySession]). */
+    fun dismissLeaveTimedSessionDialog() {
+        pendingLeaveStudySessionAction = null
+        showLeaveTimedSessionDialog = false
+        studySessionManager.resumeTimedSessionCountdown()
+    }
+
+    private fun completeLeaveStudySession() {
+        val proceed = pendingLeaveStudySessionAction
+        pendingLeaveStudySessionAction = null
+        showLeaveTimedSessionDialog = false
+        proceed?.invoke()
+    }
+
     // CreateStudySessionDialog is a plain overlay (shown by AppNavigation, a sibling of the
     // NavHost, not one of its destinations) rather than its own nav destination, so whatever
     // screen was already on screen stays composed and visible - and dimmed - behind it, instead of
@@ -753,6 +811,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
     val backupLastRunSuccess: StateFlow<Boolean?> = preferenceManager.backupLastRunSuccessFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val backupLastRunFailureReason: StateFlow<BackupFailureReason?> = preferenceManager.backupLastRunFailureReasonFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val backupNotificationsEnabled: StateFlow<Boolean> = preferenceManager.backupNotificationsEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val driveBackupAccountEmail: StateFlow<String?> = preferenceManager.driveBackupAccountEmailFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val driveBackupFolderId: StateFlow<String?> = preferenceManager.driveBackupFolderIdFlow
@@ -826,6 +888,7 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
                             .apply { if (state.destination == BackupDestination.DRIVE) setRequiredNetworkType(NetworkType.CONNECTED) }
                             .build()
                         val request = PeriodicWorkRequestBuilder<ScheduledBackupWorker>(repeatInterval, timeUnit)
+                            .setInputData(androidx.work.workDataOf(ScheduledBackupWorker.EXTRA_IS_AUTOMATIC to true))
                             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, WorkRequest.MIN_BACKOFF_MILLIS, TimeUnit.MILLISECONDS)
                             .setConstraints(constraints)
                             .build()
@@ -1223,13 +1286,20 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { preferenceManager.clearDriveBackupConnection() }
     }
 
-    /** Enqueues an immediate one-off run of the exact same worker the periodic schedule uses. */
+    /** Enqueues an immediate one-off run of the exact same worker the periodic schedule uses.
+     *  Tagged as not-automatic (see [ScheduledBackupWorker.EXTRA_IS_AUTOMATIC]) so it never posts a
+     *  result notification - the user triggering this is already watching the screen for it. */
     fun triggerScheduledBackupNow() {
         val request = OneTimeWorkRequestBuilder<ScheduledBackupWorker>()
+            .setInputData(androidx.work.workDataOf(ScheduledBackupWorker.EXTRA_IS_AUTOMATIC to false))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, WorkRequest.MIN_BACKOFF_MILLIS, TimeUnit.MILLISECONDS)
             .build()
         WorkManager.getInstance(getApplication())
             .enqueueUniqueWork(ScheduledBackupWorker.MANUAL_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+    }
+
+    fun setBackupNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferenceManager.setBackupNotificationsEnabled(enabled) }
     }
 
     // --- Delegation to AuthAndSyncManager ---

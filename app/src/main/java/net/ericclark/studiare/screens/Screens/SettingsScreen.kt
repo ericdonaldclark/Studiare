@@ -71,6 +71,7 @@ import java.util.Locale
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.ericclark.studiare.*
+import net.ericclark.studiare.components.explanationStringRes
 import net.ericclark.studiare.components.DriveBackupClient
 import net.ericclark.studiare.components.ScheduledBackupWorker
 import net.ericclark.studiare.BuildConfig
@@ -619,7 +620,7 @@ fun SettingsScreen(
         SettingCategoryData(
             id = "audio_voice",
             title = getText(R.string.audio_voice_category),
-            subtitle = "${stringResource(R.string.downloaded_count, downloadedCount, detectedLanguages.size)} · " +
+            subtitle = "${stringResource(R.string.downloaded_count, downloadedCount, detectedLanguages.size)} • " +
                 (currentWhisperSize?.let { stringResource(R.string.speech_recognition_subtitle_active, it.asString()) }
                     ?: getText(R.string.speech_recognition_subtitle_none)),
             content = {
@@ -664,7 +665,7 @@ fun SettingsScreen(
         SettingCategoryData(
             id = "app_tools_info",
             title = getText(R.string.app_tools_and_info),
-            subtitle = getText(R.string.app_tools_and_info_subtitle),
+            subtitle = getText(if (isDebug) R.string.app_tools_and_info_subtitle else R.string.app_tools_and_info_subtitle_no_debug),
             content = {
                 AppToolsAndInfoCategoryContent(
                     viewModel = viewModel,
@@ -672,6 +673,7 @@ fun SettingsScreen(
                     subCategories = appToolsSubCategories,
                     openSubCategoryId = openAppToolsSubCategoryId,
                     onOpenSubCategory = { viewModel.setSettingsOpenAppToolsSubCategoryId(it) },
+                    snackbarHostState = snackbarHostState,
                     showFieldMapperState = showFieldMapperState,
                     tagCount = tags.size,
                     totalDecks = totalDecks,
@@ -957,6 +959,9 @@ fun SettingsScreen(
                                     .padding(horizontal = dimensions.paddingLarge)
                                     .padding(bottom = 100.dp)
                             ) {
+                                // So the category's first section title isn't flush against the
+                                // top app bar above it.
+                                Spacer(Modifier.height(dimensions.spacingMedium))
                                 category.content()
                             }
                         }
@@ -1038,6 +1043,9 @@ private fun SettingsWideRightPane(
                             .verticalScroll(rememberScrollState())
                             .padding(end = dimensions.paddingLarge, bottom = 100.dp)
                     ) {
+                        // So the category's first section title isn't flush against the top of
+                        // the pane, matching the phone layout's own top spacer.
+                        Spacer(Modifier.height(dimensions.spacingMedium))
                         content()
                     }
                 }
@@ -1087,10 +1095,15 @@ private fun AboutCategoryContent(
     versionNum: String,
     buildDateString: String,
     lastExportTimestamp: Long,
-    lastImportTimestamp: Long
+    lastImportTimestamp: Long,
+    snackbarHostState: SnackbarHostState,
+    onOpenDebugSettings: () -> Unit
 ) {
     val context = LocalContext.current
     val dimensions = LocalStudiareDimensions.current
+    val scope = rememberCoroutineScope()
+    val debugModeEnabledMessage = getText(R.string.debug_mode_enabled_snackbar)
+    val debugModeEnabledAction = getText(R.string.debug_mode_enabled_snackbar_action)
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val windowHeightSizeClass = LocalWindowHeightSizeClass.current
     val libraries = remember {
@@ -1137,8 +1150,19 @@ private fun AboutCategoryContent(
                 isAlternate = false,
                 onClick = {
                     appVersionTapCount++
-                    if (appVersionTapCount >= 7) {
+                    // == 7, not >=, so the snackbar only fires on the tap that actually flips
+                    // isDebug — further taps past 7 would otherwise requeue it every time.
+                    if (appVersionTapCount == 7) {
                         viewModel.enableDebugMode()
+                        scope.launch {
+                            val result = snackbarHostState.showSnackbar(
+                                message = debugModeEnabledMessage,
+                                actionLabel = debugModeEnabledAction
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                onOpenDebugSettings()
+                            }
+                        }
                     }
                 }
             )
@@ -1228,6 +1252,7 @@ private fun AppToolsAndInfoCategoryContent(
     subCategories: List<AppToolsSubCategory>,
     openSubCategoryId: String?,
     onOpenSubCategory: (String?) -> Unit,
+    snackbarHostState: SnackbarHostState,
     showFieldMapperState: MutableState<Boolean>,
     tagCount: Int,
     totalDecks: Int,
@@ -1268,7 +1293,11 @@ private fun AppToolsAndInfoCategoryContent(
         when (openSubCategory.id) {
             "debug" -> TroubleshootingCategoryContent(viewModel, navController, showFieldMapperState)
             "info" -> InfoCategoryContent(tagCount, totalDecks, totalSets, totalCards, collectionCount, activeSessionCount, cardStats, storageUsage)
-            "about" -> AboutCategoryContent(viewModel, versionNum, buildDateString, lastExportTimestamp, lastImportTimestamp)
+            "about" -> AboutCategoryContent(
+                viewModel, versionNum, buildDateString, lastExportTimestamp, lastImportTimestamp,
+                snackbarHostState = snackbarHostState,
+                onOpenDebugSettings = { onOpenSubCategory("debug") }
+            )
             "help" -> HelpCategoryContent(viewModel)
         }
     }
@@ -2501,6 +2530,7 @@ private fun AutomaticBackupsSection(viewModel: FlashcardViewModel) {
     val scope = rememberCoroutineScope()
 
     val scheduledBackupEnabled by viewModel.scheduledBackupEnabled.collectAsState()
+    val backupNotificationsEnabled by viewModel.backupNotificationsEnabled.collectAsState()
     val intervalUnit by viewModel.scheduledBackupIntervalUnit.collectAsState()
     val intervalCount by viewModel.scheduledBackupIntervalCount.collectAsState()
     val backupDestination by viewModel.backupDestination.collectAsState()
@@ -2508,6 +2538,7 @@ private fun AutomaticBackupsSection(viewModel: FlashcardViewModel) {
     val backupRetentionCount by viewModel.backupRetentionCount.collectAsState()
     val backupLastRunAt by viewModel.backupLastRunAt.collectAsState()
     val backupLastRunSuccess by viewModel.backupLastRunSuccess.collectAsState()
+    val backupLastRunFailureReason by viewModel.backupLastRunFailureReason.collectAsState()
     val driveBackupAccountEmail by viewModel.driveBackupAccountEmail.collectAsState()
     val driveBackupFolderId by viewModel.driveBackupFolderId.collectAsState()
     val driveBackupNeedsReauth by viewModel.driveBackupNeedsReauth.collectAsState()
@@ -2640,6 +2671,43 @@ private fun AutomaticBackupsSection(viewModel: FlashcardViewModel) {
         ) {
             Text(getText(R.string.scheduled_backup_enable), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             StudiareSwitch(checked = scheduledBackupEnabled, onCheckedChange = { viewModel.setScheduledBackupEnabled(it) })
+        }
+
+        // Shown even while automatic backups are off (rather than hidden) so the setting is
+        // discoverable ahead of time, but disabled then since there's nothing to notify about.
+        // Gated through rememberNotificationGatedToggle so turning this ON when the app doesn't
+        // have POST_NOTIFICATIONS yet asks for it first (same ask-then-explain-then-system-
+        // settings flow as NotificationPermissionRow), instead of silently flipping a setting that
+        // would never actually post anything - see BackupResultNotifier's own permission check.
+        val (gatedBackupNotificationsEnabled, onBackupNotificationsCheckedChange) =
+            net.ericclark.studiare.screens.UI_Components.rememberNotificationGatedToggle(
+                checked = backupNotificationsEnabled,
+                onCheckedChange = { viewModel.setBackupNotificationsEnabled(it) }
+            )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = scheduledBackupEnabled) { onBackupNotificationsCheckedChange(!gatedBackupNotificationsEnabled) }
+                .padding(vertical = dimensions.paddingSmall)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    getText(R.string.backup_notifications_toggle),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (scheduledBackupEnabled) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    getText(R.string.backup_notifications_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            StudiareSwitch(
+                checked = gatedBackupNotificationsEnabled,
+                onCheckedChange = onBackupNotificationsCheckedChange,
+                enabled = scheduledBackupEnabled
+            )
         }
 
         OutlinedButton(
@@ -2852,6 +2920,18 @@ private fun AutomaticBackupsSection(viewModel: FlashcardViewModel) {
                     Text(getText(R.string.back_up_now))
                 }
             }
+
+            // The error icon is already shown next to the timestamp above - this just adds the
+            // specific reason underneath it (see BackupFailureReason/ScheduledBackupManager).
+            if (backupLastRunSuccess == false) {
+                Spacer(Modifier.height(dimensions.spacingSmall))
+                Text(
+                    getText(backupLastRunFailureReason.explanationStringRes()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }
@@ -2884,7 +2964,13 @@ private fun BackupIntervalStepper(
                 }
             },
             // Digit-only keyboard can't type "-1" (Unlimited) or decimals, so in-range is enough here.
-            isValid = { text -> text.toIntOrNull()?.let { it in min..max } == true }
+            isValid = { text -> text.toIntOrNull()?.let { it in min..max } == true },
+            // Capped the same way CountPicker caps its own pill: an unweighted Row child still gets
+            // the Row's full incoming max width, so without a cap the pill's inner fillMaxWidth Box
+            // greedily claims that whole width - at both of this stepper's call sites that row sits
+            // beside a Modifier.weight(1f) sibling (the interval-unit/retention-unit dropdown), which
+            // this was squeezing down to nothing instead of sharing the row with it.
+            modifier = Modifier.widthIn(max = 120.dp)
         )
         TooltipFilledTonalIconButton(description = getText(R.string.increase), onClick = { if (value < max) onValueChange(nextUp) }, enabled = value < max) {
             Icon(Icons.Default.Add, getText(R.string.increase))

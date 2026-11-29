@@ -155,8 +155,10 @@ fun FlashcardScreen(
                 onOpenSessionSheet = { sheetTab = it },
                 navigationIcon = {
                     TooltipIconButton(description = getText(R.string.back), onClick = {
-                        viewModel.endStudySession()
-                        navController.popBackStack()
+                        viewModel.attemptLeaveStudySession {
+                            viewModel.endStudySession()
+                            navController.popBackStack()
+                        }
                     }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back)) }
                 },
                 actions = {
@@ -426,11 +428,13 @@ fun LandscapeFlashcardLayout(state: StudyState, viewModel: FlashcardViewModel) {
 
         Spacer(Modifier.width(dimensions.spacingLarge))
 
-        // Right column for controls
+        // Right column for controls — anchored to the bottom so the flip/next button sits at the
+        // panel's bottom edge, with the difficulty slider and mark-known button loading directly
+        // above it rather than the whole group floating centered in the panel.
         Column(
             modifier = Modifier.weight(1f).fillMaxHeight(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = Arrangement.Bottom
         ) {
             if (state.schedulingMode != SchedulingMode.FSRS && !state.hideDifficultySelection && state.isCardRevealed) {
             Row(
