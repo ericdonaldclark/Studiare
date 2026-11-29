@@ -72,6 +72,9 @@ class PreferenceManager(context: Context) {
         val HAS_PROMPTED_HD_LANGUAGES = booleanPreferencesKey("has_prompted_hd_languages")
         val HD_PROMPT_DISMISSED_LANGUAGES = stringSetPreferencesKey("hd_prompt_dismissed_languages")
         val NOTIFICATION_PROMPT_SHOWN = booleanPreferencesKey("notification_prompt_shown")
+        val AUDIO_SESSION_NOTIFICATIONS_ENABLED = booleanPreferencesKey("audio_session_notifications_enabled")
+        val TIMED_SESSION_NOTIFICATIONS_ENABLED = booleanPreferencesKey("timed_session_notifications_enabled")
+        val HAS_PROMPTED_TIMED_SESSION_NOTIFICATIONS = booleanPreferencesKey("has_prompted_timed_session_notifications")
         // NEW: Key to track downloaded languages
         val DOWNLOADED_HD_LANGUAGES = stringSetPreferencesKey("downloaded_hd_languages")
         // Whisper speech-recognition model: which size ("tiny"/"base"/"small") the user has
@@ -616,6 +619,20 @@ class PreferenceManager(context: Context) {
 
     val notificationPromptShownFlow: Flow<Boolean> = dataStore.data.map { it[NOTIFICATION_PROMPT_SHOWN] ?: false }.distinctUntilChanged()
     suspend fun setNotificationPromptShown(shown: Boolean) { dataStore.edit { it[NOTIFICATION_PROMPT_SHOWN] = shown } }
+
+    // Per-feature notification toggles (off by default) - independent of the app's overall
+    // POST_NOTIFICATIONS permission, so the user can turn off just one kind of notification
+    // without touching system settings. See rememberNotificationGatedToggle (SettingsNotifications.kt).
+    val audioSessionNotificationsEnabledFlow: Flow<Boolean> = dataStore.data.map { it[AUDIO_SESSION_NOTIFICATIONS_ENABLED] ?: false }.distinctUntilChanged()
+    suspend fun setAudioSessionNotificationsEnabled(enabled: Boolean) { dataStore.edit { it[AUDIO_SESSION_NOTIFICATIONS_ENABLED] = enabled } }
+
+    val timedSessionNotificationsEnabledFlow: Flow<Boolean> = dataStore.data.map { it[TIMED_SESSION_NOTIFICATIONS_ENABLED] ?: false }.distinctUntilChanged()
+    suspend fun setTimedSessionNotificationsEnabled(enabled: Boolean) { dataStore.edit { it[TIMED_SESSION_NOTIFICATIONS_ENABLED] = enabled } }
+
+    // Timed Session's own "asked once" flag - Audio reuses notificationPromptShown above instead,
+    // since that already serves exactly this role for SessionMode.AUDIO today.
+    val hasPromptedTimedSessionNotificationsFlow: Flow<Boolean> = dataStore.data.map { it[HAS_PROMPTED_TIMED_SESSION_NOTIFICATIONS] ?: false }.distinctUntilChanged()
+    suspend fun setHasPromptedTimedSessionNotifications(shown: Boolean) { dataStore.edit { it[HAS_PROMPTED_TIMED_SESSION_NOTIFICATIONS] = shown } }
 
     // --- Saved preferences (debug table) ---
     // Every key declared in the companion object is found by reflection, so a new key shows up in the table with no

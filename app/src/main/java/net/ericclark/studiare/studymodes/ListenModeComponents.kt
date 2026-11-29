@@ -3,6 +3,7 @@ package net.ericclark.studiare.studymodes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
@@ -24,12 +27,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -67,6 +74,7 @@ import net.ericclark.studiare.LocalWindowWidthSizeClass
 import net.ericclark.studiare.QuizCardContent
 import net.ericclark.studiare.R
 import net.ericclark.studiare.ShortcutScreen
+import net.ericclark.studiare.TooltipFilledTonalIconButton
 import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.components.speech.AnswerMatcher
@@ -448,15 +456,37 @@ suspend fun SpeechRecognitionEngine.classifySpokenAttempt(
 /**
  * Shown once, the first time a mic-based mode (Listen & Speak, Text-to-Speech) is opened with no
  * Whisper size picked yet. Same three sizes/descriptions as the Settings → Speech Recognition
- * section ([WhisperModelSize]); picking one starts the same download the Settings screen would,
- * dismissing either way just marks the prompt as seen ([FlashcardViewModel.setHasPromptedWhisperModel]).
+ * section ([WhisperModelSize]); tapping a size's own download button starts the same download the
+ * Settings screen would. While one size is downloading, the other two are hidden entirely (not
+ * just disabled) and every other control (Back, Dismiss, the skip button) is disabled too -
+ * Cancel, in that one card, is the only live control. Finishing a download does NOT auto-advance -
+ * the now-downloaded size shows a checkmark instead of a download button, and the bottom button
+ * becomes a plain "Next" (the question is already resolved, so it's no longer a skip).
+ *
+ * Content only - no [net.ericclark.studiare.AnimatedDialog]/[Surface] chrome of its own, so it can
+ * be embedded inside the shared dialog shell alongside the other `SessionSetupFlow.kt` steps (its
+ * only caller today). [canGoBack]/[onBack] add a bottom-left "Back" for every step after the
+ * first. Before a model's downloaded: [onSkip] ("Skip for now"/"Next (Skip for now)") leaves
+ * [FlashcardViewModel.hasPromptedWhisperModel] untouched, asking again next time; [onDismissPermanently]
+ * ("Dismiss") marks it seen so this never asks again. [isLastStep] decides whether the skip button
+ * reads "Skip for now" alone (nothing follows) or "Next (Skip for now)" (more steps do).
  */
 @Composable
-fun WhisperFirstUsePrompt(viewModel: FlashcardViewModel, onDismiss: () -> Unit) {
+fun WhisperFirstUsePromptContent(
+    viewModel: FlashcardViewModel,
+    canGoBack: Boolean,
+    onBack: () -> Unit,
+    isLastStep: Boolean,
+    onSkip: () -> Unit,
+    onDismissPermanently: () -> Unit
+) {
     val dimensions = LocalStudiareDimensions.current
     var downloadingSize by remember { mutableStateOf<WhisperModelSize?>(null) }
     var downloadProgress by remember { mutableFloatStateOf(0f) }
     var downloadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val isDownloading = downloadingSize != null
+    val currentWhisperModelId by viewModel.whisperModelSize.collectAsState()
+    val hasChosenModel = currentWhisperModelId != null
 
     fun cancelDownload() {
         downloadJob?.cancel()
@@ -465,56 +495,78 @@ fun WhisperFirstUsePrompt(viewModel: FlashcardViewModel, onDismiss: () -> Unit) 
         downloadProgress = 0f
     }
 
-    net.ericclark.studiare.AnimatedDialog(
-        // Tapping outside/back while downloading cancels rather than being blocked outright.
-        onDismissRequest = { if (downloadingSize != null) cancelDownload() else onDismiss() }
-    ) {
-        Surface(
-            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp)
-        ) {
-            Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
+    Column {
                 Text(getText(R.string.whisper_first_use_title), style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(dimensions.spacingMedium))
                 Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                     Text(getText(R.string.whisper_first_use_body), style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(dimensions.spacingSmall))
+                    Text(
+                        getText(R.string.whisper_built_in_fallback_note),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
                     Spacer(Modifier.height(dimensions.spacingMedium))
-                    WhisperModelSize.entries.forEach { size ->
+                    // Only the downloading size renders at all while one is in progress - no other
+                    // size to pick (or accidentally tap) until it finishes or is cancelled.
+                    WhisperModelSize.entries.filter { downloadingSize == null || it == downloadingSize }.forEach { size ->
                         val isDownloadingThis = downloadingSize == size
+                        val isDownloadedThis = currentWhisperModelId == size.id
                         Card(
-                            onClick = {
-                                if (downloadingSize == null) {
-                                    downloadingSize = size
-                                    downloadProgress = 0f
-                                    downloadJob = viewModel.startWhisperModelDownload(
-                                        size = size,
-                                        onProgress = { downloadProgress = it },
-                                        onComplete = { onDismiss() }
-                                    )
-                                }
-                            },
                             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
                         ) {
                             Column(modifier = Modifier.padding(dimensions.paddingMedium)) {
-                                Text(
-                                    stringResource(R.string.whisper_model_name_and_size_format, size.asString(), stringResource(size.downloadSizeLabelResId)),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(stringResource(size.descriptionResId), style = MaterialTheme.typography.bodyMedium)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            stringResource(R.string.whisper_model_name_and_size_format, size.asString(), stringResource(size.downloadSizeLabelResId)),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(stringResource(size.descriptionResId), style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    Spacer(Modifier.width(dimensions.spacingSmall))
+                                    when {
+                                        isDownloadedThis -> Icon(
+                                            Icons.Default.Check,
+                                            contentDescription = null,
+                                            tint = Color(0xFF22C55E),
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        !isDownloadingThis -> TooltipFilledTonalIconButton(
+                                            description = getText(R.string.download),
+                                            enabled = !isDownloading,
+                                            onClick = {
+                                                downloadingSize = size
+                                                downloadProgress = 0f
+                                                downloadJob = viewModel.startWhisperModelDownload(
+                                                    size = size,
+                                                    onProgress = { downloadProgress = it },
+                                                    // Stays on this step either way - the card just
+                                                    // flips to "downloaded" instead of closing.
+                                                    onComplete = {
+                                                        downloadingSize = null
+                                                        downloadJob = null
+                                                        downloadProgress = 0f
+                                                    }
+                                                )
+                                            }
+                                        ) { Icon(Icons.Default.Download, getText(R.string.download)) }
+                                    }
+                                }
                                 if (isDownloadingThis) {
                                     Spacer(Modifier.height(dimensions.spacingSmall))
                                     LinearProgressIndicator(
                                         progress = { downloadProgress },
                                         modifier = Modifier.fillMaxWidth()
                                     )
+                                    Spacer(Modifier.height(dimensions.spacingSmall))
+                                    TextButton(onClick = { cancelDownload() }) { Text(getText(R.string.cancel)) }
                                 }
                             }
                         }
@@ -527,14 +579,41 @@ fun WhisperFirstUsePrompt(viewModel: FlashcardViewModel, onDismiss: () -> Unit) 
                     )
                 }
                 Spacer(Modifier.height(dimensions.spacingLarge))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    if (downloadingSize != null) {
-                        TextButton(onClick = { cancelDownload() }) { Text(getText(R.string.cancel)) }
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                    if (canGoBack) {
+                        TextButton(onClick = onBack, enabled = !isDownloading) { Text(getText(R.string.back)) }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (hasChosenModel) {
+                        // Already resolved - a model's downloaded, so this is a genuine "Next,"
+                        // not a skip.
+                        Button(
+                            onClick = onDismissPermanently,
+                            enabled = !isDownloading,
+                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                        ) { Text(getText(R.string.next)) }
                     } else {
-                        TextButton(onClick = onDismiss) { Text(getText(R.string.not_now)) }
+                        Column(
+                            modifier = Modifier.width(IntrinsicSize.Max),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            OutlinedButton(
+                                onClick = onDismissPermanently,
+                                enabled = !isDownloading,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                            ) { Text(getText(R.string.dismiss)) }
+                            Spacer(Modifier.height(dimensions.spacingSmall))
+                            FilledTonalButton(
+                                onClick = onSkip,
+                                enabled = !isDownloading,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                            ) {
+                                Text(if (isLastStep) getText(R.string.skip_for_now) else "${getText(R.string.next)} (${getText(R.string.skip_for_now)})")
+                            }
+                        }
                     }
                 }
-            }
-        }
     }
 }

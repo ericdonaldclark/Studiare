@@ -65,7 +65,8 @@ import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
  *   grade, so the escape hatch is a different but still-verifiable input method, not a shortcut).
  *
  * Both use the exact same mic pipeline (down to [classifySpokenAttempt] and the
- * [WhisperFirstUsePrompt]), just gated differently once an attempt comes back.
+ * `WhisperFirstUsePromptContent` shown up front in `SessionSetupFlow.kt`), just gated differently
+ * once an attempt comes back.
  */
 @Composable
 fun SpokenListenScreen(navController: NavController, viewModel: FlashcardViewModel) {
@@ -81,26 +82,9 @@ fun SpokenListenScreen(navController: NavController, viewModel: FlashcardViewMod
         micPermissionGranted = granted
     }
 
-    // First-use prompt: nudge toward downloading an on-device Whisper model instead of silently
-    // relying on the system recognizer fallback the whole session. Only relevant once — dismissing
-    // either way sets HAS_PROMPTED_WHISPER_MODEL so it never nags again — and only offered while no
-    // size is picked yet. `promptDecided` gates the card's own audio autoplay below (see its
-    // LaunchedEffect) so the front word doesn't start playing before this dialog — or, further up
-    // the navigation stack, the HD-voice download prompt — has had its chance to show; both would
-    // otherwise race the very first card's autoplay.
-    val hasPromptedWhisperModel by viewModel.hasPromptedWhisperModel.collectAsState()
-    var showWhisperPrompt by remember { mutableStateOf(false) }
-    var promptDecided by remember { mutableStateOf(false) }
-    LaunchedEffect(hasPromptedWhisperModel, whisperSizeId) {
-        showWhisperPrompt = !hasPromptedWhisperModel && whisperSizeId == null
-        promptDecided = true
-    }
-    if (showWhisperPrompt) {
-        WhisperFirstUsePrompt(
-            viewModel = viewModel,
-            onDismiss = { viewModel.setHasPromptedWhisperModel(); showWhisperPrompt = false }
-        )
-    }
+    // The Whisper first-use prompt (and the HD-voice download prompt) now show up front, as part of
+    // CreateStudySessionDialog's SessionSetupHost (see SessionSetupFlow.kt) — both are already
+    // resolved by the time this screen ever mounts, so there's nothing left to wait for here.
 
     ListenModeShell(
         navController, viewModel, ShortcutScreen.SEE_SPEAK
@@ -124,16 +108,12 @@ fun SpokenListenScreen(navController: NavController, viewModel: FlashcardViewMod
         var typedFallbackInput by remember(state.currentCardIndex) { mutableStateOf("") }
 
         var listenRequest by remember { mutableIntStateOf(0) }
-    LaunchedEffect(state.currentCardIndex, card.id, isGraded, promptDecided, showWhisperPrompt) {
+    LaunchedEffect(state.currentCardIndex, card.id, isGraded) {
             revealed = false
             attempts = 0
             feedback = null
             showTypedFallback = false
             typedFallbackInput = ""
-            // Don't say anything until the first-use Whisper prompt (and, further up the nav
-            // stack before this screen ever mounted, the HD-voice download prompt) is resolved —
-            // otherwise the front word can start playing just before/under that dialog.
-            if (!promptDecided || showWhisperPrompt) return@LaunchedEffect
             audioController.speechRate = state.speakingFrontSpeed
             audioController.playAndAwait(card.textForSide(promptSide), card.notesForSide(promptSide), deck.languageForSide(promptSide))
             listenRequest++ // auto-listen starts once the prompt has finished

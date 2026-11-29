@@ -1,10 +1,7 @@
 package net.ericclark.studiare.screens.Dialogs
 
-import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
 import net.ericclark.studiare.*
 import net.ericclark.studiare.data.*
-import net.ericclark.studiare.screens.UI_Components.HdLanguageSelectionDialog
 
 /** Route that shows the study screen for [mode]. */
 fun studyRouteFor(mode: SessionMode): String = when (mode) {
@@ -42,61 +39,6 @@ data class PendingCreateSession(
 /** Whether a session in [this] mode reads cards aloud with the per-language voices (the first-run prompt applies). */
 internal fun SessionMode.usesVoices(): Boolean =
     this == SessionMode.AUDIO || this == SessionMode.LISTEN_TYPE || this == SessionMode.SEE_SPEAK || this == SessionMode.HEAR_MATCH
-
-/** Holds the first-run voice prompt for a screen that starts audio sessions. */
-class VoicePromptState {
-    var showDialog by mutableStateOf(false)
-    internal var pendingSessionAction: (() -> Unit)? = null
-
-    /** Shows the voice prompt; [action] starts the session when the prompt is closed. */
-    fun request(action: () -> Unit) {
-        pendingSessionAction = action
-        showDialog = true
-    }
-}
-
-@Composable
-fun rememberVoicePromptState(): VoicePromptState = remember { VoicePromptState() }
-
-/**
- * The first-run voice prompt: one dialog for the deck languages that are still pending (not downloaded, not
- * dismissed). Shared by every screen that starts an audio session. Any way out starts the pending session; only
- * the two dismiss buttons save anything.
- */
-@Composable
-fun VoiceDownloadPrompts(
-    state: VoicePromptState,
-    viewModel: FlashcardViewModel,
-    onFinished: () -> Unit = {}
-) {
-    val context = LocalContext.current
-    val downloadedLanguages by viewModel.downloadedHdLanguages.collectAsState()
-    val voiceDownload by viewModel.voiceDownload.collectAsState()
-
-    fun finish() {
-        state.showDialog = false
-        state.pendingSessionAction?.invoke()
-        state.pendingSessionAction = null
-        onFinished()
-    }
-
-    if (state.showDialog) {
-        // Fixed for this showing, so rows don't vanish as their downloads finish
-        val pending = remember { viewModel.pendingVoiceLanguages() }
-        HdLanguageSelectionDialog(
-            languages = pending,
-            downloadedLanguages = downloadedLanguages,
-            languageSizes = remember(pending) { pending.associateWith { viewModel.getFormattedModelSize(it) } },
-            voiceDownload = voiceDownload,
-            onDownload = { viewModel.startHdLanguageDownload(context, it) }, // the dialog stays open to show progress
-            onCancelDownload = { viewModel.cancelVoiceDownload() },
-            onStartSession = { finish() },
-            onDismissForThese = { viewModel.dismissVoicePromptFor(pending); finish() },
-            onDismissForAll = { viewModel.dismissVoicePromptForAll(); finish() },
-            onClose = { finish() }
-        )
-    }
-}
 
 /**
  * The languages the voice prompt would still ask about: the deck languages that are neither downloaded nor

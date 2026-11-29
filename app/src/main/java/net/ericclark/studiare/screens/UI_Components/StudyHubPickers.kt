@@ -1,4 +1,5 @@
 package net.ericclark.studiare.screens.UI_Components
+
 import net.ericclark.studiare.*
 import net.ericclark.studiare.R
 
@@ -89,7 +90,9 @@ fun CategoryPickerContent(
 
             FilledTonalButton(
                 onClick = { onCategorySelected(StudyCategory.LEARN) },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                 contentPadding = PaddingValues(horizontal = 24.dp)
             ) {
@@ -118,7 +121,9 @@ fun CategoryPickerContent(
 
             FilledTonalButton(
                 onClick = { onCategorySelected(StudyCategory.PRACTICE) },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                 contentPadding = PaddingValues(horizontal = 24.dp)
             ) {
@@ -147,7 +152,9 @@ fun CategoryPickerContent(
 
             FilledTonalButton(
                 onClick = { onCategorySelected(StudyCategory.QUIZ) },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                 contentPadding = PaddingValues(horizontal = 24.dp)
             ) {
@@ -176,7 +183,9 @@ fun CategoryPickerContent(
 
             FilledTonalButton(
                 onClick = { onCategorySelected(StudyCategory.GAMES) },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                 contentPadding = PaddingValues(horizontal = 24.dp)
             ) {
@@ -205,7 +214,9 @@ fun CategoryPickerContent(
 
             Button(
                 onClick = onGuidedSelected,
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                 contentPadding = PaddingValues(horizontal = 24.dp)
             ) {
@@ -233,127 +244,173 @@ fun CategoryPickerContent(
     }
 }
 
+/**
+ * The HD-voice language picker's content only - no [AnimatedDialog]/[Card]/padding chrome of its
+ * own, so it can be embedded inside `SessionSetupFlow.kt`'s shared dialog shell alongside the
+ * other setup steps (its only caller today). [onClose] is gone: the shared host owns the
+ * surrounding dialog's back/scrim dismiss, not this content. [isLastStep] decides whether the
+ * primary button reads "Start session" (nothing left to address) or "Next" (more steps follow) -
+ * either way it calls [onProceed], which only actually starts the session on the last step.
+ */
 @Composable
-fun HdLanguageSelectionDialog(
+fun HdLanguageSelectionDialogContent(
     languages: List<String>,
     downloadedLanguages: Set<String>,
     languageSizes: Map<String, String>,
     voiceDownload: AudioServiceManager.VoiceDownloadProgress?,
     onDownload: (List<String>) -> Unit,
     onCancelDownload: () -> Unit,
-    onStartSession: () -> Unit,
+    canGoBack: Boolean,
+    onBack: () -> Unit,
+    isLastStep: Boolean,
+    onProceed: () -> Unit,
     onDismissForThese: () -> Unit,
-    onDismissForAll: () -> Unit,
-    onClose: () -> Unit
+    onDismissForAll: () -> Unit
 ) {
     val dimensions = LocalStudiareDimensions.current
     // New (not yet downloaded) languages start selected
     val selectedLanguages = remember {
-        mutableStateListOf<String>().apply { addAll(languages.filter { !downloadedLanguages.contains(it) }) }
+        mutableStateListOf<String>().apply {
+            addAll(languages.filter {
+                !downloadedLanguages.contains(
+                    it
+                )
+            })
+        }
     }
     val busy = voiceDownload != null
 
-    AnimatedDialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Card(
-            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = 680.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-        ) {
-            Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
-                Text(getText(R.string.download_hd_languages_title), style = MaterialTheme.typography.headlineSmall)
-                Spacer(Modifier.height(dimensions.spacingSmall))
-                Text(
-                    getText(R.string.download_hd_languages_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(dimensions.spacingMedium))
+    Column {
+        Text(
+            getText(R.string.download_hd_languages_title),
+            style = MaterialTheme.typography.headlineSmall
+        )
+        Spacer(Modifier.height(dimensions.spacingSmall))
+        Text(
+            getText(R.string.download_hd_languages_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(dimensions.spacingMedium))
 
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                ) {
-                    itemsIndexed(languages) { index, code ->
-                        val isDownloaded = downloadedLanguages.contains(code)
-                        val isDownloadingThis = voiceDownload?.language == code
-                        val name = try {
-                            Locale(code).displayLanguage.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
-                        } catch (e: Exception) {
-                            code
-                        }
-                        VoiceLanguageRow(
-                            languageName = name,
-                            sizeText = languageSizes[code] ?: "?",
-                            isDownloaded = isDownloaded,
-                            isDownloading = isDownloadingThis,
-                            isQueued = voiceDownload?.queued?.contains(code) == true,
-                            progress = if (isDownloadingThis) voiceDownload?.fraction ?: 0f else 0f,
-                            onDownload = { onDownload(listOf(code)) },
-                            onCancel = onCancelDownload,
-                            leading = if (!isDownloaded) {
-                                {
-                                    Checkbox(
-                                        checked = selectedLanguages.contains(code),
-                                        enabled = !busy,
-                                        onCheckedChange = { checked ->
-                                            if (checked) selectedLanguages.add(code) else selectedLanguages.remove(code)
-                                        }
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        ) {
+            itemsIndexed(languages) { index, code ->
+                val isDownloaded = downloadedLanguages.contains(code)
+                val isDownloadingThis = voiceDownload?.language == code
+                val name = try {
+                    Locale(code).displayLanguage.replaceFirstChar {
+                        if (it.isLowerCase()) it.titlecase(
+                            Locale.getDefault()
+                        ) else it.toString()
+                    }
+                } catch (e: Exception) {
+                    code
+                }
+                VoiceLanguageRow(
+                    languageName = name,
+                    sizeText = languageSizes[code] ?: "?",
+                    isDownloaded = isDownloaded,
+                    isDownloading = isDownloadingThis,
+                    isQueued = voiceDownload?.queued?.contains(code) == true,
+                    progress = if (isDownloadingThis) voiceDownload?.fraction ?: 0f else 0f,
+                    onDownload = { onDownload(listOf(code)) },
+                    onCancel = onCancelDownload,
+                    leading = if (!isDownloaded) {
+                        {
+                            Checkbox(
+                                checked = selectedLanguages.contains(code),
+                                enabled = !busy,
+                                onCheckedChange = { checked ->
+                                    if (checked) selectedLanguages.add(code) else selectedLanguages.remove(
+                                        code
                                     )
                                 }
-                            } else null
-                        )
-                        if (index < languages.size - 1) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            )
                         }
-                    }
-                }
-
-                Spacer(Modifier.height(dimensions.spacingMedium))
-
-                // While a download runs, Cancel stops it at once and keeps nothing; otherwise download what's selected
-                if (busy) {
-                    OutlinedButton(
-                        onClick = onCancelDownload,
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                    ) { Text(getText(R.string.cancel_downloads)) }
-                } else {
-                    Button(
-                        onClick = { onDownload(selectedLanguages.toList()) },
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
-                        enabled = selectedLanguages.isNotEmpty(),
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                    ) { Text(getText(R.string.download_selected)) }
-                }
-                Spacer(Modifier.height(dimensions.spacingSmall))
-
-                // Starts the session without saving anything; a download in progress keeps going
-                Button(
-                    onClick = onStartSession,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
-                    shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                ) { Text(getText(R.string.start_session)) }
-
-                Spacer(Modifier.height(dimensions.spacingSmall))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = onDismissForThese, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
-                        Text(getText(R.string.dismiss_these_languages))
-                    }
-                    TextButton(onClick = onDismissForAll, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
-                        Text(getText(R.string.dismiss_all_languages))
-                    }
-                }
-
-                Spacer(Modifier.height(dimensions.spacingMedium))
-                Text(
-                    getText(R.string.voice_settings_note),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    } else null
                 )
+                if (index < languages.size - 1) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
             }
         }
+
+        Spacer(Modifier.height(dimensions.spacingMedium))
+
+        // While a download runs, Cancel stops it at once and keeps nothing; otherwise download what's selected
+        if (busy) {
+            OutlinedButton(
+                onClick = onCancelDownload,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 56.dp),
+                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+            ) { Text(getText(R.string.cancel_downloads)) }
+        } else {
+            Button(
+                onClick = { onDownload(selectedLanguages.toList()) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 56.dp),
+                enabled = selectedLanguages.isNotEmpty(),
+                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+            ) { Text(getText(R.string.download_selected)) }
+        }
+        Spacer(Modifier.height(dimensions.spacingSmall))
+        OutlinedButton(
+            onClick = onDismissForThese,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp),
+            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+        ) { Text(getText(R.string.dismiss_these_languages)) }
+        Spacer(Modifier.height(dimensions.spacingSmall))
+        OutlinedButton(
+            onClick = onDismissForAll,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp),
+            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+        ) { Text(getText(R.string.dismiss_all_languages)) }
+
+        Spacer(Modifier.height(dimensions.spacingMedium))
+        Text(
+            getText(R.string.voice_settings_note),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(Modifier.height(dimensions.spacingMedium))
+
+        // Back (only once there's a previous step) stays bottom-left; "Start session"
+        // only reads that way on the actual last step, otherwise this just moves on to
+        // the next pending one. A download in progress keeps going either way.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            if (canGoBack) {
+                TextButton(onClick = onBack) { Text(getText(R.string.back)) }
+            } else {
+                Spacer(Modifier.width(1.dp))
+            }
+            Button(
+                onClick = onProceed,
+                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+            ) {
+                // Clarifies that proceeding without downloading or dismissing isn't a permanent
+                // choice - unlike the two Dismiss buttons above, this one asks again next time.
+                Text("${getText(if (isLastStep) R.string.start_session else R.string.next)} (${getText(R.string.skip_for_now)})")
+            }
+        }
+
+
     }
 }

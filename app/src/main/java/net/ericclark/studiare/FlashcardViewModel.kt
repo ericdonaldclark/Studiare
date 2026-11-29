@@ -845,8 +845,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
                 when (event) {
                     Lifecycle.Event.ON_STOP -> {
                         studySessionManager.pauseSessionClock()
-                        studySessionManager.timedSessionNotificationSnapshot()?.let { snapshot ->
-                            TimedSessionNotificationService.start(getApplication(), snapshot)
+                        if (timedSessionNotificationsEnabled.value) {
+                            studySessionManager.timedSessionNotificationSnapshot()?.let { snapshot ->
+                                TimedSessionNotificationService.start(getApplication(), snapshot)
+                            }
                         }
                     }
                     Lifecycle.Event.ON_START -> {
@@ -1465,6 +1467,21 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     val notificationPromptShown: StateFlow<Boolean> = preferenceManager.notificationPromptShownFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     fun markNotificationPromptShown() { viewModelScope.launch { preferenceManager.setNotificationPromptShown(true) } }
+
+    // Per-feature notification toggles - see SessionSetupFlow.kt for where these get their
+    // first-run ask, and SettingsNotifications.kt's rememberNotificationGatedToggle for the
+    // permission-request flow both the Settings rows and the setup-flow steps share.
+    val audioSessionNotificationsEnabled: StateFlow<Boolean> = preferenceManager.audioSessionNotificationsEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun setAudioSessionNotificationsEnabled(enabled: Boolean) { viewModelScope.launch { preferenceManager.setAudioSessionNotificationsEnabled(enabled) } }
+
+    val timedSessionNotificationsEnabled: StateFlow<Boolean> = preferenceManager.timedSessionNotificationsEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun setTimedSessionNotificationsEnabled(enabled: Boolean) { viewModelScope.launch { preferenceManager.setTimedSessionNotificationsEnabled(enabled) } }
+
+    val hasPromptedTimedSessionNotifications: StateFlow<Boolean> = preferenceManager.hasPromptedTimedSessionNotificationsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun markTimedSessionNotificationPromptShown() { viewModelScope.launch { preferenceManager.setHasPromptedTimedSessionNotifications(true) } }
     // Debug: the saved-preferences table
     val savedPreferences: StateFlow<List<PreferenceEntry>> = preferenceManager.preferenceEntries
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())

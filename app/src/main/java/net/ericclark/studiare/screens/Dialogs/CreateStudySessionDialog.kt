@@ -38,7 +38,9 @@ import androidx.core.content.ContextCompat
 import androidx.navigation.NavController
 import net.ericclark.studiare.*
 import net.ericclark.studiare.data.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import net.ericclark.studiare.ui.theme.StudiareDimensions
 import net.ericclark.studiare.ui.theme.pressSquish
@@ -95,24 +97,32 @@ fun CreateStudySessionDialog(
     // A plain overlay shown by AppNavigation (a sibling of the NavHost, not one of its own
     // destinations) rather than its own nav destination - so the screen that requested it stays
     // composed and visibly dimmed behind it, same as every other dialog in the app
-    // (StudySessionDialogHost.kt still owns the usesVoices()/VoicePromptState/VoiceDownloadPrompts
-    // helpers used below). Starting a session is a "go somewhere new" action though, unlike most of
-    // those dialogs, so onDismiss/onStartSession below still navigate/clear state directly rather
-    // than taking callbacks from a caller - there's only ever the one caller (AppNavigation).
+    // (StudySessionDialogHost.kt still owns the usesVoices() helper; the HD voice/Whisper/
+    // notification first-run prompts themselves live in SessionSetupFlow.kt). Starting a session
+    // is a "go somewhere new" action though, unlike most of those dialogs, so onDismiss/
+    // onStartSession below still navigate/clear state directly rather than taking callbacks from a
+    // caller - there's only ever the one caller (AppNavigation).
     val allTagDefinitions by viewModel.tags.collectAsState()
     val availableTags by produceState(initialValue = emptyList<String>(), key1 = deck.deck.id) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             deck.cards.flatMap { it.tags }.distinct().sorted()
         }
     }
+    val context = LocalContext.current
     val modeDefaults = viewModel.modeDefaultSettings.collectAsState().value
     val notificationPromptShown = viewModel.notificationPromptShown.collectAsState().value
-    val onNotificationPromptShown = { viewModel.markNotificationPromptShown() }
+    val hasPromptedTimedSessionNotifications = viewModel.hasPromptedTimedSessionNotifications.collectAsState().value
+    val hasPromptedWhisperModel = viewModel.hasPromptedWhisperModel.collectAsState().value
+    val whisperModelSize = viewModel.whisperModelSize.collectAsState().value
     val onCategoryChosen: (StudyCategory) -> Unit = { viewModel.setLastStudyCategory(it) }
     val onDismiss: () -> Unit = { viewModel.clearPendingCreateSession() }
 
-    val voicePrompt = rememberVoicePromptState()
-    VoiceDownloadPrompts(state = voicePrompt, viewModel = viewModel)
+    // Consolidates what used to be three independently-wired prompts (HD voice, Whisper/speech
+    // recognition, Audio's own notification explainer) plus a new Timed Session one - see
+    // SessionSetupFlow.kt. Shown (one step at a time) between tapping "Start Session" and actually
+    // starting it, only for whichever of those are still pending for this particular session.
+    val sessionSetup = rememberSessionSetupState()
+    SessionSetupHost(state = sessionSetup, viewModel = viewModel)
 
     // --- Preset loading (decision C in the plan file) ---
     // loadedPresetId starts from the nav arg and is reassigned to a freshly-Pinned preset's own
@@ -133,6 +143,7 @@ fun CreateStudySessionDialog(
     // own startedCategory.
     var category by rememberSaveable { mutableStateOf(loadedPreset?.displayCategory() ?: initialCategory) }
     LaunchedEffect(category) { onCategoryChosen(category) }
+    val scope = rememberCoroutineScope()
 
     val onStartSession: (
         mode: SessionMode, isWeighted: Boolean, numCards: Int, quizPromptSide: CardSide, numAnswers: Int,
@@ -160,17 +171,37 @@ fun CreateStudySessionDialog(
                 config = config,
                 freeformLayoutVertical = freeformVerticalLayout
             ) {
-                // Dismiss the overlay and navigate forward from whatever screen was already
-                // underneath it - that screen was never pushed over, so there's nothing to pop.
-                viewModel.clearPendingCreateSession()
+                // Navigate first, then dismiss the overlay only once the destination's own
+                // slide+fade entrance (MainActivity.kt's NavHost, ~300ms) has had time to finish -
+                // this overlay (CreateStudySessionDialog/the Session Setup flow) is a plain sibling
+                // of the NavHost, not one of its destinations, so it keeps covering the screen the
+                // whole time regardless of what the NavHost is doing underneath. Clearing it
+                // immediately used to uncover the screen that was already there (the deck's Study
+                // Hub) for a frame or two before the new route's content caught up, both as a
+                // visible flash back to it and, worse, during the exact frames the destination's
+                // own first-composition sizing hadn't settled yet (an oversized card). Keeping the
+                // overlay up those extra milliseconds means it's already gone showing a fully
+                // settled destination instead - trading the slide-in transition being visible
+                // (hidden behind the overlay the whole time) for not showing either glitch at all.
                 navController.navigate(route)
+                scope.launch {
+                    delay(350)
+                    viewModel.clearPendingCreateSession()
+                }
             }
         }
-        if (mode.usesVoices() && viewModel.pendingVoiceLanguages().isNotEmpty()) {
-            voicePrompt.request(startAction)
-        } else {
-            startAction()
-        }
+        val pendingSteps = pendingSessionSetupSteps(
+            mode = mode,
+            timedSessionEnabled = config.timedSessionEnabled,
+            micPermissionGranted = microphonePermissionGranted(context),
+            pendingVoiceLanguages = viewModel.pendingVoiceLanguages(),
+            hasPromptedWhisperModel = hasPromptedWhisperModel,
+            whisperModelSize = whisperModelSize,
+            notificationPromptShown = notificationPromptShown,
+            hasPromptedTimedSessionNotifications = hasPromptedTimedSessionNotifications,
+            notificationPermissionGranted = notificationPermissionGranted(context)
+        )
+        sessionSetup.request(pendingSteps, onFinished = startAction)
     }
 
     val dimensions = LocalStudiareDimensions.current
@@ -322,7 +353,6 @@ fun CreateStudySessionDialog(
     val hasCards = if (isWeighted) weightedTotal > 0 else availableCardsCount > 0
     val isButtonEnabled = hasCards && !isMcModeInvalid
 
-    val context = LocalContext.current
     val toastMessage = viewModel.toastMessage
     LaunchedEffect(toastMessage) {
         if (toastMessage != null) {
@@ -330,9 +360,6 @@ fun CreateStudySessionDialog(
             viewModel.clearToastMessage()
         }
     }
-    var startSessionCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var showNotificationExplainer by remember { mutableStateOf(false) }
-
     // Shared by startSession and pinSession below - both need the exact same gathered
     // AutoSetConfig/effectiveAllowMultipleGuesses, just do different things with them afterward.
     fun buildSessionConfig(): Pair<AutoSetConfig, Boolean> {
@@ -428,18 +455,14 @@ fun CreateStudySessionDialog(
             freeformLayoutVertical != snapshot.freeformLayoutVertical
     } ?: false
 
+    // The HD voice / speech recognition / notification gating all now lives inside
+    // onStartSession itself (see SessionSetupFlow.kt), so this just gathers the config and calls it.
     val startSession: () -> Unit = {
         val (currentConfig, effectiveAllowMultipleGuesses) = buildSessionConfig()
-        val action =
-            { onStartSession(selectedMode, isWeighted, effectiveCardCount, quizPromptSide, numberOfAnswers,
-                showCorrectLetters, limitAnswerPool, isGraded, effectiveAllowMultipleGuesses,
-                maxMemoryTiles, gridDensity,
-                showCorrectWords, freeformLayoutVertical,currentConfig) }
-        if (selectedMode == SessionMode.AUDIO && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) action()
-            else if (!notificationPromptShown) { startSessionCallback = action; showNotificationExplainer = true }
-            else action() // Already explained: audio works in-app without the notification permission
-        } else action()
+        onStartSession(selectedMode, isWeighted, effectiveCardCount, quizPromptSide, numberOfAnswers,
+            showCorrectLetters, limitAnswerPool, isGraded, effectiveAllowMultipleGuesses,
+            maxMemoryTiles, gridDensity,
+            showCorrectWords, freeformLayoutVertical, currentConfig)
     }
 
     // The session-creation screen's Pin button: creates a new SessionPreset (a reusable
@@ -477,31 +500,6 @@ fun CreateStudySessionDialog(
             loadedPresetOverride = updated
             savedPresetSnapshot = PresetSnapshot(currentConfig, isWeighted, effectiveCardCount, quizPromptSide, numberOfAnswers, showCorrectLetters, limitAnswerPool, isGraded, effectiveAllowMultipleGuesses, maxMemoryTiles, gridDensity, freeformLayoutVertical)
         }
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(contract = ActivityResultContracts.RequestPermission()) { isGranted ->
-        startSessionCallback?.invoke()
-        startSessionCallback = null
-    }
-    if (showNotificationExplainer) {
-        // Explains the optional notification before the system asks for it. Either button starts the session.
-        ConfirmationDialog(
-            title = getText(R.string.notification_explainer_title),
-            text = getText(R.string.notification_explainer_desc),
-            confirmButtonText = getText(R.string.notification_explainer_allow),
-            onConfirm = {
-                showNotificationExplainer = false
-                onNotificationPromptShown()
-                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            },
-            dismissButtonText = getText(R.string.notification_explainer_not_now),
-            onDismiss = {
-                showNotificationExplainer = false
-                onNotificationPromptShown()
-                startSessionCallback?.invoke()
-                startSessionCallback = null
-            }
-        )
     }
 
     if (showPinPresetDialog) {

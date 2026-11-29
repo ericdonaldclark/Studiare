@@ -1774,6 +1774,33 @@ private fun AudioVoiceCategoryContent(
         )
         Column {
                 NotificationPermissionRow()
+
+                run {
+                    val audioSessionNotificationsEnabled by viewModel.audioSessionNotificationsEnabled.collectAsState()
+                    val (gatedAudioNotificationsEnabled, onAudioNotificationsCheckedChange) =
+                        net.ericclark.studiare.screens.UI_Components.rememberNotificationGatedToggle(
+                            checked = audioSessionNotificationsEnabled,
+                            onCheckedChange = { viewModel.setAudioSessionNotificationsEnabled(it) }
+                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onAudioNotificationsCheckedChange(!gatedAudioNotificationsEnabled) }
+                            .padding(vertical = dimensions.paddingSmall)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(getText(R.string.audio_session_notifications_toggle), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                getText(R.string.audio_session_notifications_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        StudiareSwitch(checked = gatedAudioNotificationsEnabled, onCheckedChange = onAudioNotificationsCheckedChange)
+                    }
+                }
+
                 Text(
                     getText(R.string.languages_detected_desc),
                     style = MaterialTheme.typography.bodyMedium,
