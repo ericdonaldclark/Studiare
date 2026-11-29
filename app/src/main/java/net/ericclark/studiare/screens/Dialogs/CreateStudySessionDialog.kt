@@ -661,7 +661,7 @@ fun CreateStudySessionDialog(
                     // Start Session alone gets the spotlight there.
                     val currentTabIndex = tabs.indexOf(selectedTab)
                     if (currentTabIndex in 0 until tabs.lastIndex) {
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = { selectedTab = tabs[currentTabIndex + 1] },
                             modifier = Modifier.defaultMinSize(minHeight = 56.dp),
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton)

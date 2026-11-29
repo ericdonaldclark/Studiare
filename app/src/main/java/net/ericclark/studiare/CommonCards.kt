@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.res.stringResource
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import net.ericclark.studiare.data.*
+import androidx.navigation.NavController
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -672,6 +673,35 @@ fun BreadcrumbsBar(
             }
         }
     }
+}
+
+/**
+ * [BreadcrumbsBar]'s own `onNavigateToDeck` wiring - jumps to [targetDeckId]'s `setManager`
+ * screen (or [finalRoute], if given, for a different destination at that deck) by rebuilding the
+ * real back stack as the full root-to-[targetDeckId] ancestor chain, one `setManager/` entry per
+ * level, instead of just the target itself. Without this, clicking a crumb used to flatten the
+ * stack to just [deckList, target] - which looked right (the breadcrumb bar recomputes its own
+ * trail from parentDeckId regardless of the nav stack), but then the very next press of the
+ * hardware back button had no real ancestor entry to pop back to, so the screens' own `navigateUp`
+ * (which assumes its parent's route is already on the stack) silently pushed a NEW entry instead
+ * of actually going up - back appeared to work but the stack quietly grew by one every time.
+ * Building the whole chain here keeps that assumption true everywhere a crumb is used.
+ */
+fun NavController.navigateBreadcrumbTo(
+    allDecks: List<Deck>,
+    targetDeckId: String,
+    finalRoute: String = "setManager/$targetDeckId"
+) {
+    val ancestors = mutableListOf<Deck>()
+    var current = allDecks.find { it.id == targetDeckId }
+    while (current?.parentDeckId != null) {
+        val parent = allDecks.find { it.id == current!!.parentDeckId } ?: break
+        ancestors.add(0, parent)
+        current = parent
+    }
+    navigate("deckList") { popUpTo(0) }
+    ancestors.forEach { ancestor -> navigate("setManager/${ancestor.id}") }
+    navigate(finalRoute)
 }
 
 /**

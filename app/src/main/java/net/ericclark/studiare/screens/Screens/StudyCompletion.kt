@@ -231,9 +231,7 @@ fun StudyCompletionScreen(navController: NavController, viewModel: FlashcardView
                         },
                         onNavigateToDeck = { deckId ->
                             exitAndNavigate {
-                                navController.navigate("setManager/$deckId") {
-                                    popUpTo("deckList") { inclusive = false }
-                                }
+                                navController.navigateBreadcrumbTo(allDecksState.map { it.deck }, deckId)
                             }
                         }
                     )

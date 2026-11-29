@@ -1139,6 +1139,14 @@ fun DeckListScreen(
                                             sets = setsForDeck,
                                             viewModel = viewModel,
                                             isPane = true,
+                                            // Sets can nest arbitrarily deep, so on a narrow
+                                            // phone (exactly one pane visible) this is the one
+                                            // place a multi-level jump-back actually matters -
+                                            // the wide layout already shows every ancestor's
+                                            // own pane side by side instead.
+                                            showBreadcrumbsInPane = visiblePaneCount == 1,
+                                            onNavigateHomeInPane = { viewModel.popToPane("deckList") },
+                                            onNavigateToDeckInPane = { deckId -> viewModel.popToPane("set:$deckId") },
                                             onChromeChanged = { chrome ->
                                                 if (isActivePane) activePaneChrome =
                                                     chrome
@@ -1157,6 +1165,9 @@ fun DeckListScreen(
                                             viewModel = viewModel,
                                             autoOpen = dest.autoOpen,
                                             isPane = true,
+                                            showBreadcrumbsInPane = visiblePaneCount == 1,
+                                            onNavigateHomeInPane = { viewModel.popToPane("deckList") },
+                                            onNavigateToDeckInPane = { deckId -> viewModel.popToPane("set:$deckId") },
                                             onChromeChanged = { chrome ->
                                                 if (isActivePane) activePaneChrome =
                                                     chrome

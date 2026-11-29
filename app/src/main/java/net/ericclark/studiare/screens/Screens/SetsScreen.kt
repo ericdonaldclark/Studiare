@@ -108,6 +108,9 @@ fun SetManagerScreen(
     sets: List<DeckSummary>,
     viewModel: FlashcardViewModel,
     isPane: Boolean = false,
+    showBreadcrumbsInPane: Boolean = false,
+    onNavigateHomeInPane: () -> Unit = {},
+    onNavigateToDeckInPane: (String) -> Unit = {},
     onChromeChanged: (PaneChrome) -> Unit = {}
 ) {
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
@@ -915,18 +918,34 @@ fun SetManagerScreen(
         } // <-- THIS is the brace that was missing: closes `val paneContent = { padding -> ... }`
 
         if (isPane) {
-            // Title lives in the shared app bar (via PaneChrome), not in the pane.
-            Box(Modifier.fillMaxSize()) {
-                net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetHost(
-                    viewModel = viewModel,
-                    screenId = ShortcutScreen.SETS,
-                    sheetTab = sortShortcutsSheetTab,
-                    onTabChange = { sortShortcutsSheetTab = it },
-                    onDismiss = { sortShortcutsSheetTab = null },
-                    padding = PaddingValues(0.dp),
-                    sortContent = deckSortContent,
-                    title = getText(R.string.sets)
-                ) { innerPadding -> paneContent(innerPadding) }
+            // Title lives in the shared app bar (via PaneChrome), not in the pane. The breadcrumb
+            // trail is a separate concern from that title, though - it's only worth the space on
+            // a narrow/single-pane layout (showBreadcrumbsInPane, set by the caller), since the
+            // wide multi-pane layout already shows the ancestor decks as their own side-by-side
+            // panes. Sets can nest arbitrarily deep (sets of sets), so this is exactly the layout
+            // where a trail matters most - a single back tap only undoes one level at a time.
+            Column(Modifier.fillMaxSize()) {
+                if (showBreadcrumbsInPane) {
+                    BreadcrumbsBar(
+                        currentDeck = parentDeck.deck,
+                        allDecks = allDecksWithCards.map { it.deck },
+                        onNavigateHome = onNavigateHomeInPane,
+                        onNavigateToDeck = onNavigateToDeckInPane
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetHost(
+                        viewModel = viewModel,
+                        screenId = ShortcutScreen.SETS,
+                        sheetTab = sortShortcutsSheetTab,
+                        onTabChange = { sortShortcutsSheetTab = it },
+                        onDismiss = { sortShortcutsSheetTab = null },
+                        padding = PaddingValues(0.dp),
+                        sortContent = deckSortContent,
+                        title = getText(R.string.sets)
+                    ) { innerPadding -> paneContent(innerPadding) }
+                }
             }
         } else {
             Scaffold(
@@ -954,9 +973,7 @@ fun SetManagerScreen(
                             allDecks = allDecksWithCards.map { it.deck },
                             onNavigateHome = { navController.navigate("deckList") { popUpTo(0) } },
                             onNavigateToDeck = { deckId ->
-                                navController.navigate("setManager/$deckId") {
-                                    popUpTo("deckList") { inclusive = false }
-                                }
+                                navController.navigateBreadcrumbTo(allDecksWithCards.map { it.deck }, deckId)
                             }
                         )
                         HorizontalDivider(

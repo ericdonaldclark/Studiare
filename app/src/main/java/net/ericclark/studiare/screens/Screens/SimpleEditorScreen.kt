@@ -45,6 +45,7 @@ import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +81,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.launch
+import net.ericclark.studiare.BreadcrumbsBar
+import net.ericclark.studiare.navigateBreadcrumbTo
 import net.ericclark.studiare.CustomTopAppBar
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.R
@@ -457,39 +460,52 @@ fun SimpleEditorScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButtonPosition = FabPosition.Center,
         topBar = {
-            CustomTopAppBar(
-                viewModel = viewModel,
-                screenId = ShortcutScreen.DECK_EDITOR,
-                title = { Text(deckWithCards?.deck?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    TooltipIconButton(description = getText(R.string.back), onClick = { navController.navigateUp() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back))
-                    }
-                },
-                actions = {
-                    if (isChildSet) {
-                        TooltipIconButton(description = getText(R.string.linkage_settings), onClick = { showLinkageDialog = true }) {
-                            Icon(Icons.Default.Link, contentDescription = getText(R.string.linkage_settings))
+            Column {
+                CustomTopAppBar(
+                    viewModel = viewModel,
+                    screenId = ShortcutScreen.DECK_EDITOR,
+                    title = { Text(deckWithCards?.deck?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    navigationIcon = {
+                        TooltipIconButton(description = getText(R.string.back), onClick = { navController.navigateUp() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back))
                         }
-                    }
-                    FilledTonalButton(
-                        onClick = ::goToBulkEditor,
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        modifier = Modifier.padding(end = 8.dp),
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                    ) {
-                        Text(getText(R.string.bulk_editor))
-                    }
-                },
-                sheetButton = {
-                    net.ericclark.studiare.screens.UI_Components.DeckEditorSheetButton(
-                        onClick = {
-                            deckEditorSheetTab = if (deckEditorSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.STATISTICS
+                    },
+                    actions = {
+                        if (isChildSet) {
+                            TooltipIconButton(description = getText(R.string.linkage_settings), onClick = { showLinkageDialog = true }) {
+                                Icon(Icons.Default.Link, contentDescription = getText(R.string.linkage_settings))
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = ::goToBulkEditor,
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            modifier = Modifier.padding(end = 8.dp),
+                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                        ) {
+                            Text(getText(R.string.bulk_editor))
+                        }
+                    },
+                    sheetButton = {
+                        net.ericclark.studiare.screens.UI_Components.DeckEditorSheetButton(
+                            onClick = {
+                                deckEditorSheetTab = if (deckEditorSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.STATISTICS
+                            }
+                        )
+                    },
+                    suppressShortcutsButton = true
+                )
+                deckWithCards?.let { deck ->
+                    BreadcrumbsBar(
+                        currentDeck = deck.deck,
+                        allDecks = allDecksState.map { it.deck },
+                        onNavigateHome = { navController.navigate("deckList") { popUpTo(0) } },
+                        onNavigateToDeck = { deckId ->
+                            navController.navigateBreadcrumbTo(allDecksState.map { it.deck }, deckId)
                         }
                     )
-                },
-                suppressShortcutsButton = true
-            )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
+            }
         },
         floatingActionButton = {
             if (selection.inSelectionMode) {
