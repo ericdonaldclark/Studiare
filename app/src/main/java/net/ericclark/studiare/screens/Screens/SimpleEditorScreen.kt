@@ -1150,7 +1150,10 @@ internal fun CardTile(
                             modifier = Modifier.fillMaxWidth().padding(top = dimensions.spacingSmall),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            androidx.compose.foundation.layout.FlowRow(modifier = Modifier.weight(1f)) {
+                            androidx.compose.foundation.layout.FlowRow(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(dimensions.spacingSmall)
+                            ) {
                                 card.tags.forEach { tagName ->
                                     val def = allTags.find { it.name == tagName }
                                     TagChip(text = tagName, colorHex = def?.color ?: "#9E9E9E")

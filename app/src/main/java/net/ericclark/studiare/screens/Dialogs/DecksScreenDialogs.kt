@@ -176,7 +176,16 @@ fun ImportSelectionDialog(
                                 isSelected = mainDeck.id in selectedImportIds,
                                 isOverwrite = mainDeck.id in selectedOverwriteIds,
                                 onToggleSelected = {
-                                    if (mainDeck.id in selectedImportIds) selectedImportIds.remove(mainDeck.id) else selectedImportIds.add(mainDeck.id)
+                                    // Toggling the parent deck cascades to every one of its sets
+                                    // too (both directions) — individual sets can still be
+                                    // re-toggled afterward via their own checkbox once expanded.
+                                    if (mainDeck.id in selectedImportIds) {
+                                        selectedImportIds.remove(mainDeck.id)
+                                        selectedImportIds.removeAll(sets.map { it.id })
+                                    } else {
+                                        selectedImportIds.add(mainDeck.id)
+                                        sets.forEach { if (it.id !in selectedImportIds) selectedImportIds.add(it.id) }
+                                    }
                                 },
                                 onToggleOverwrite = {
                                     if (mainDeck.id in selectedOverwriteIds) selectedOverwriteIds.remove(mainDeck.id) else selectedOverwriteIds.add(mainDeck.id)
@@ -305,11 +314,11 @@ internal fun ImportDeckItem(
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Checkbox(checked = isSelected, onCheckedChange = null)
             Spacer(Modifier.width(16.dp))
-            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(deck.name, style = MaterialTheme.typography.bodyLarge)
                 if (!isConflicting) {
                     Text(
-                        " " + getText(R.string.import_no_conflict),
+                        getText(R.string.import_no_conflict),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.secondary
                     )
@@ -333,15 +342,19 @@ internal fun ImportDeckItem(
             }
         }
         if (isConflicting) {
-            // Same pill FilterChip style as Create Study Session's Category/Mode rows
-            // (TypedChipGrid) — plain label, no checkmark; selection reads from color alone, so
-            // toggling never changes either chip's size.
+            // Same checkmark-on-selected FilterChip style as Create Study Session's Category/Mode
+            // rows (TypedChipGrid's showCheckmarkWhenSelected = true) rather than the plain
+            // color-only pill — the selected chip here does grow (the checkmark), but
+            // TypedChipGrid's own measure-stable-state→partition→scrollable-row algorithm (see
+            // project_chip_grid_selection_growth_stable_rows memory) keeps that from ever
+            // reflowing which line a chip sits on.
             Box(modifier = Modifier.padding(start = 40.dp, top = 4.dp)) {
                 net.ericclark.studiare.screens.UI_Components.TypedChipGrid(
                     items = listOf(true, false),
                     selected = isOverwrite,
                     labelFor = { if (it) getText(R.string.overwrite) else getText(R.string.new_copy) },
-                    onSelected = { overwrite -> if (overwrite != isOverwrite) onToggleOverwrite() }
+                    onSelected = { overwrite -> if (overwrite != isOverwrite) onToggleOverwrite() },
+                    showCheckmarkWhenSelected = true
                 )
             }
             if (isSelected && isOverwrite) {

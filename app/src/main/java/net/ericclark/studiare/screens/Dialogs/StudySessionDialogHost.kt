@@ -28,12 +28,19 @@ fun studyRouteFor(mode: SessionMode): String = when (mode) {
  * deck/category - set on [FlashcardViewModel.pendingCreateSession] instead of navigating to a
  * route, so the screen the user was already on stays composed (and visibly dimmed) behind the
  * dialog, same as every other dialog in the app. [presetId] is non-null when arriving via a
- * [SessionPreset]'s settings-cog button, pre-populating the dialog from that preset.
+ * [SessionPreset]'s settings-cog button, pre-populating the dialog from that preset. [restoredSettings]
+ * is a different, much lighter-weight channel: non-null only when arriving via the Study
+ * Completion screen's "New Session" button, it does NOT pre-populate anything - the dialog opens
+ * exactly as if its caller had just tapped Study Hub's own "+ Create Session" (same
+ * `lastStudyCategory`, no preset). It only makes the just-finished session's settings available to
+ * the dialog's restored-settings banner, which offers to apply them on request instead of
+ * silently.
  */
 data class PendingCreateSession(
     val deck: DeckWithCards,
     val category: StudyCategory,
-    val presetId: String? = null
+    val presetId: String? = null,
+    val restoredSettings: SessionPreset? = null
 )
 
 /** Whether a session in [this] mode reads cards aloud with the per-language voices (the first-run prompt applies). */

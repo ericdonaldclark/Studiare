@@ -427,6 +427,8 @@
     <string name="session_flashcard">Flashcard</string>
     <string name="study_session_create">Create Study Session</string>
     <string name="session_create">Create Session</string>
+    <string name="restore_previous_session_settings_desc">Use previous session\'s settings</string>
+    <string name="restore_previous_session_settings_action">Apply</string>
     <string name="prompt_side">Prompt Side</string>
     <string name="prompt_side_auto_by_deck">Auto by Deck</string>
     <string name="prompt_side_auto_by_card">Auto by Card</string>
@@ -1390,10 +1392,13 @@
     <string name="completed_session_msg">You\'ve completed the session.</string>
     <string name="first_try_accuracy_format">%1$d%%</string>
     <string name="completion_accuracy_percent_format">%1$d%%</string>
-    <string name="restart_this_session">Restart This Session</string>
+    <string name="restart_session">Restart Session</string>
     <string name="start_new_session">Start New Session (New Shuffle)</string>
     <string name="back_to_sessions">Back to Sessions</string>
     <string name="back_to_home">Back to Home</string>
+    <string name="new_session">New Session</string>
+    <string name="completion_divider_start_restart">Start / Restart</string>
+    <string name="completion_divider_leave_session">Leave Session</string>
     <string name="keep_this_session">Keep this session</string>
     <string name="keep_this_session_caption_off">Deleted when you leave</string>
     <string name="keep_this_session_caption_on">Kept in Sessions — won\'t be deleted</string>

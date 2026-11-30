@@ -494,8 +494,13 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     var pendingCreateSession by mutableStateOf<PendingCreateSession?>(null)
         private set
 
-    fun requestCreateSession(deck: DeckWithCards, category: StudyCategory, presetId: String? = null) {
-        pendingCreateSession = PendingCreateSession(deck, category, presetId)
+    fun requestCreateSession(
+        deck: DeckWithCards,
+        category: StudyCategory,
+        presetId: String? = null,
+        restoredSettings: SessionPreset? = null
+    ) {
+        pendingCreateSession = PendingCreateSession(deck, category, presetId, restoredSettings)
     }
 
     fun clearPendingCreateSession() {
@@ -609,6 +614,28 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
             val idx = stack.indexOfFirst { it.paneKey == paneKey }
             if (idx >= 0) stack.take(idx + 1) else stack
         }
+    }
+
+    // Rebuilds the full root-to-target ancestor chain as real panes (DeckList, then one
+    // SetManager per ancestor, ending on the target deck's own SetManager), then replaces the
+    // whole pane stack with it. Needed because a breadcrumb bar's ancestor segments are computed
+    // from each deck's own parentDeckId chain, not from what's actually in _paneStack - a flat
+    // jump (e.g. Home's own set carousel pushing straight to StudyModeSelection after "deckList",
+    // skipping the parent deck's own SetManager pane) leaves an ancestor shown in the breadcrumb
+    // with no matching pane for popToPane to find, so clicking it silently did nothing (popToPane
+    // returns the stack unchanged when its key isn't present). Mirrors
+    // NavController.navigateBreadcrumbTo (CommonCards.kt)'s same fix for the route-based screens.
+    fun navigateBreadcrumbToPane(allDecks: List<Deck>, targetDeckId: String) {
+        val ancestors = mutableListOf<Deck>()
+        var current = allDecks.find { it.id == targetDeckId }
+        while (current?.parentDeckId != null) {
+            val parent = allDecks.find { it.id == current!!.parentDeckId } ?: break
+            ancestors.add(0, parent)
+            current = parent
+        }
+        _paneStack.value = listOf(PaneDestination.DeckList) +
+            ancestors.map { PaneDestination.SetManager(it.id) } +
+            PaneDestination.SetManager(targetDeckId)
     }
 
     // ── Settings screen navigation ────────────────────────────────────────────

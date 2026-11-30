@@ -68,7 +68,19 @@ import net.ericclark.studiare.screens.UI_Components.DynamicNoteEditor
 
 /** The action buttons at the bottom of a [CardEditDialog] — either Cancel/Save (editing an existing card) or Cancel/Add More/Add (creating a new one). */
 sealed class CardEditDialogMode {
-    data class Edit(val onSave: () -> Unit, val onDelete: () -> Unit, val onClone: () -> Unit, val onMove: () -> Unit, val onUseTemplate: () -> Unit, val onClearData: () -> Unit) : CardEditDialogMode()
+    // Clone/Move/UseTemplate/ClearData default to null (hides that overflow entry — see
+    // CardEditor's onCloneClick/onMoveClick/onUseTemplateClick/onClearDataClick docs) so a caller
+    // that has nowhere sensible to route those mid-flow actions (e.g. the study session's inline
+    // card editor, which has no deck list or template-set data in scope) can still use this dialog
+    // for the shared editing surface without inventing a working implementation for all four.
+    data class Edit(
+        val onSave: () -> Unit,
+        val onDelete: () -> Unit,
+        val onClone: (() -> Unit)? = null,
+        val onMove: (() -> Unit)? = null,
+        val onUseTemplate: (() -> Unit)? = null,
+        val onClearData: (() -> Unit)? = null
+    ) : CardEditDialogMode()
     data class Create(val onAdd: () -> Unit, val onAddMore: () -> Unit) : CardEditDialogMode()
 }
 

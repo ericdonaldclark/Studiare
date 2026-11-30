@@ -114,13 +114,14 @@ fun CustomThemeDialog(
         ElevatedCard(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
             colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp)
+            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.9f)
         ) {
-            Column(
-                modifier = Modifier
-                    .padding(24.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
+            Column(modifier = Modifier.padding(24.dp)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                ) {
                 Text(getText(R.string.custom_theme), style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(dimensions.spacingSmall))
 
@@ -195,6 +196,7 @@ fun CustomThemeDialog(
                     onHexEntryRequested = { hexEntryTarget = background to { hex -> background = hex; hexEnteredBackground = hex } },
                     description = getText(R.string.background_color_desc)
                 ) { background = it }
+            }
 
                 Spacer(Modifier.height(24.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

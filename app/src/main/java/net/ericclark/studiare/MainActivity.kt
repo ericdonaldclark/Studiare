@@ -1222,7 +1222,8 @@ fun StudiareNavGraph(
                     deck = pending.deck,
                     viewModel = viewModel,
                     initialCategory = pending.category,
-                    presetId = pending.presetId
+                    presetId = pending.presetId,
+                    restoredSettings = pending.restoredSettings
                 )
             }
         }

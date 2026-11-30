@@ -48,7 +48,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.activity.compose.BackHandler
@@ -130,6 +129,13 @@ fun StudyCompletionScreen(navController: NavController, viewModel: FlashcardView
     val alreadyPinned = remember(allActiveSessions, state.sessionId) {
         allActiveSessions.firstOrNull { it.id == state.sessionId }?.isPinned ?: false
     }
+    // The just-finished session's own ActiveSession row still exists (it isn't deleted/ended until
+    // an exit path actually runs below), so its full creation config is available here - offered to
+    // "New Session"'s freshly-opened dialog via its restored-settings banner, never pre-populated
+    // (see PendingCreateSession's own doc comment for why those are different things).
+    val restoredSessionPreset = remember(allActiveSessions, state.sessionId) {
+        allActiveSessions.firstOrNull { it.id == state.sessionId }?.toSessionPreset()
+    }
     var keep by remember(alreadyPinned) { mutableStateOf(alreadyPinned) }
     var pin by remember(alreadyPinned) { mutableStateOf(alreadyPinned) }
     var reshuffle by remember { mutableStateOf(false) }
@@ -177,6 +183,18 @@ fun StudyCompletionScreen(navController: NavController, viewModel: FlashcardView
         // The study route was opened on top of wherever the session list lives (a pane
         // on the deck list, or a standalone route), so simply popping returns there.
         exitAndNavigate { navController.popBackStack() }
+    }
+    // Opens CreateStudySessionDialog exactly as if the caller had tapped Study Hub's own "+ Create
+    // Session" (same lastStudyCategory, no preset) - restoredSessionPreset only makes the
+    // just-finished settings available to that dialog's banner, it doesn't pre-populate anything.
+    val onNewSession = {
+        state.deckWithCards?.let { deck ->
+            exitAndNavigate {
+                navController.popBackStack()
+                viewModel.requestCreateSession(deck, viewModel.lastStudyCategory.value, restoredSettings = restoredSessionPreset)
+            }
+        }
+        Unit
     }
     val navigateHome = {
         exitAndNavigate {
@@ -272,6 +290,7 @@ fun StudyCompletionScreen(navController: NavController, viewModel: FlashcardView
                 onRestartSame = { viewModel.restartSameSession(pin, name.trim().ifBlank { null }) },
                 onRestartReshuffled = { viewModel.restartStudySession(pin, name.trim().ifBlank { null }) {} },
                 onRestartMissedOnly = { viewModel.restartWithMissedCardsOnly(pin, name.trim().ifBlank { null }) {} },
+                onNewSession = onNewSession,
                 onBackToSessions = { exitAndNavigate { navController.popBackStack() } },
                 onBackToHome = { navigateHome() },
                 modifier = Modifier
@@ -318,6 +337,7 @@ fun StudyCompletionBody(
     onRestartSame: () -> Unit,
     onRestartReshuffled: () -> Unit,
     onRestartMissedOnly: () -> Unit,
+    onNewSession: () -> Unit,
     onBackToSessions: () -> Unit,
     onBackToHome: () -> Unit,
     modifier: Modifier = Modifier
@@ -361,7 +381,7 @@ fun StudyCompletionBody(
         val restartLabel = when {
             missedOnly -> getText(R.string.restart_missed_only)
             reshuffle -> getText(R.string.restart_reshuffled)
-            else -> getText(R.string.restart_this_session)
+            else -> getText(R.string.restart_session)
         }
         val onRestart: () -> Unit = {
             if (!keep) onKeepChange(true)
@@ -379,6 +399,7 @@ fun StudyCompletionBody(
         }
         val backSessionsLabel = getText(R.string.back_to_sessions)
         val backHomeLabel = getText(R.string.back_to_home)
+        val newSessionLabel = getText(R.string.new_session)
 
         // If any one button's label would wrap to a second line, every button is forced onto two
         // lines - not just given reserved height, since a short label like "Back to Home" doesn't
@@ -387,7 +408,7 @@ fun StudyCompletionBody(
         // of the plain (unforced) label via onTextLayout, and re-armed whenever labels change;
         // once detected, every label is explicitly broken at its middle word boundary (see
         // [breakNearMiddle]) rather than left to whatever Compose's own wrap would pick.
-        var anyButtonWraps by remember(restartLabel, reviewMissedLabel, backSessionsLabel, backHomeLabel, showMissedCardsButton) { mutableStateOf(false) }
+        var anyButtonWraps by remember(restartLabel, reviewMissedLabel, backSessionsLabel, backHomeLabel, newSessionLabel, showMissedCardsButton) { mutableStateOf(false) }
         val onButtonTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = { result ->
             if (result.lineCount > 1 && !anyButtonWraps) anyButtonWraps = true
         }
@@ -397,32 +418,46 @@ fun StudyCompletionBody(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
         ) {
+            // A labeled divider rather than a plain Spacer now marks off both ends of this button
+            // stack's "start something" group (Review Missed/New Session/Restart) - one above it,
+            // one between it and the "leave" group (Back to Sessions/Back to Home) below.
+            LabeledDivider(getText(R.string.completion_divider_start_restart), Modifier.fillMaxWidth(0.92f))
             when (buttonLayout) {
                 CompletionButtonLayout.SINGLE_COLUMN -> {
+                    // Review Missed gets its own row above New Session/Restart now rather than
+                    // sitting paired next to Restart - New Session took over that paired slot
+                    // instead (see TWO_COLUMN below for the side-by-side version of this same
+                    // reshuffle).
                     if (showMissedCardsButton) {
                         CompletionReviewMissedButton(reviewMissedLabel, onReviewMissed, Modifier.fillMaxWidth(0.92f), anyButtonWraps, onButtonTextLayout)
                     }
+                    CompletionNewSessionButton(newSessionLabel, onNewSession, Modifier.fillMaxWidth(0.92f), anyButtonWraps, onButtonTextLayout)
                     CompletionRestartButton(restartLabel, onRestart, Modifier.fillMaxWidth(0.92f), anyButtonWraps, onButtonTextLayout)
+                }
+                CompletionButtonLayout.TWO_COLUMN -> {
+                    if (showMissedCardsButton) {
+                        CompletionReviewMissedButton(reviewMissedLabel, onReviewMissed, Modifier.fillMaxWidth(0.92f), anyButtonWraps, onButtonTextLayout)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(0.92f), horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
+                        CompletionNewSessionButton(newSessionLabel, onNewSession, Modifier.weight(1f), anyButtonWraps, onButtonTextLayout)
+                        CompletionRestartButton(restartLabel, onRestart, Modifier.weight(1f), anyButtonWraps, onButtonTextLayout)
+                    }
+                }
+            }
+            LabeledDivider(getText(R.string.completion_divider_leave_session), Modifier.fillMaxWidth(0.92f))
+            when (buttonLayout) {
+                CompletionButtonLayout.SINGLE_COLUMN -> {
                     CompletionBackButton(backSessionsLabel, onBackToSessions, Modifier.fillMaxWidth(0.92f), anyButtonWraps, onButtonTextLayout)
                     CompletionBackButton(backHomeLabel, onBackToHome, Modifier.fillMaxWidth(0.92f), anyButtonWraps, onButtonTextLayout)
                 }
                 CompletionButtonLayout.TWO_COLUMN -> {
-                    if (showMissedCardsButton) {
-                        Row(modifier = Modifier.fillMaxWidth(0.92f), horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                            CompletionReviewMissedButton(reviewMissedLabel, onReviewMissed, Modifier.weight(1f), anyButtonWraps, onButtonTextLayout)
-                            CompletionRestartButton(restartLabel, onRestart, Modifier.weight(1f), anyButtonWraps, onButtonTextLayout)
-                        }
-                    } else {
-                        CompletionRestartButton(restartLabel, onRestart, Modifier.fillMaxWidth(0.92f), anyButtonWraps, onButtonTextLayout)
-                    }
                     Row(modifier = Modifier.fillMaxWidth(0.92f), horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
                         CompletionBackButton(backSessionsLabel, onBackToSessions, Modifier.weight(1f), anyButtonWraps, onButtonTextLayout)
                         CompletionBackButton(backHomeLabel, onBackToHome, Modifier.weight(1f), anyButtonWraps, onButtonTextLayout)
                     }
                 }
             }
-
-            Spacer(Modifier.height(dimensions.spacingSmall))
+            HorizontalDivider(modifier = Modifier.fillMaxWidth(0.92f), color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
 }
@@ -846,6 +881,22 @@ private fun CompletionButtonContent(
     }
 }
 
+/** A [HorizontalDivider] pair with [text] centered between them - marks off one end of the
+ *  completion screen's "start something"/"leave" button groups (see the Column above). */
+@Composable
+private fun LabeledDivider(text: String, modifier: Modifier = Modifier) {
+    val dimensions = LocalStudiareDimensions.current
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+    ) {
+        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
 @Composable
 private fun CompletionRestartButton(
     label: String,
@@ -891,6 +942,26 @@ private fun CompletionReviewMissedButton(
 }
 
 @Composable
+private fun CompletionNewSessionButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    forceTwoLines: Boolean = false,
+    onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = {}
+) {
+    val dimensions = LocalStudiareDimensions.current
+    val interactionSource = remember { MutableInteractionSource() }
+    FilledTonalButton(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        modifier = modifier.defaultMinSize(minHeight = 56.dp).pressSquish(interactionSource),
+        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+    ) {
+        CompletionButtonContent(Icons.Default.Add, label, forceTwoLines, onTextLayout)
+    }
+}
+
+@Composable
 private fun CompletionBackButton(
     label: String,
     onClick: () -> Unit,
@@ -911,312 +982,74 @@ private fun CompletionBackButton(
 }
 
 
+/**
+ * The study session's own inline "edit this card" entry point — now a thin wrapper around
+ * [net.ericclark.studiare.screens.Dialogs.CardEditDialog] (Simple Editor's per-card editing
+ * surface) instead of a second, hand-rolled editor UI. The two had drifted apart: this one never
+ * grew the ability to reorder front/back notes that the shared [net.ericclark.studiare.screens.UI_Components.CardEditor]
+ * already has. Clone/Move/Use Template/Clear Data are left null here (hidden) — there's no deck
+ * list or template-set data in scope mid-session, and those aren't actions this entry point ever
+ * offered — but Save and Delete both work, the latter via the session-aware
+ * [FlashcardViewModel.deleteCard] (not [FlashcardViewModel.deleteSingleCard], which doesn't know
+ * about the active session's shuffled queue).
+ */
 @Composable
 fun EditCardDialog(
     cardToEdit: Card,
     viewModel: FlashcardViewModel,
     onDismiss: () -> Unit
 ) {
-    val dimensions = LocalStudiareDimensions.current
-    var front by remember { mutableStateOf(cardToEdit.front) }
-    var frontRichText by remember { mutableStateOf(cardToEdit.frontRichText) }
-    var isFrontRichText by remember { mutableStateOf(!cardToEdit.frontRichText.isNullOrBlank()) }
-    var back by remember { mutableStateOf(cardToEdit.back) }
-    var backRichText by remember { mutableStateOf(cardToEdit.backRichText) }
-    var isBackRichText by remember { mutableStateOf(!cardToEdit.backRichText.isNullOrBlank()) }
-    var frontNotes by remember { mutableStateOf(cardToEdit.frontNotes) }
-    var backNotes by remember { mutableStateOf(cardToEdit.backNotes) }
-    var difficulty by remember { mutableStateOf(cardToEdit.difficulty) }
-
-    val coroutineScope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    // --- NEW: Tag State ---
-    var tags by remember { mutableStateOf(cardToEdit.tags) }
-
-    var richTextTarget by remember { mutableStateOf<String?>(null) }
-    var richTextHtml by remember { mutableStateOf("") }
-    var richTextTitle by remember { mutableStateOf("") }
-
-    // Collect all tags to pass to the picker
+    val editState = remember(cardToEdit.id) { cardToEdit.toEditorState() }
     val allTags by viewModel.tags.collectAsState()
     val tagNormalization by viewModel.tagNormalization.collectAsState()
-
-    // Determine tags in the current deck for "Quick Select" (Context aware)
-    val studyState = viewModel.studyState
-    val currentDeckTags = remember(studyState) {
-        studyState?.deckWithCards?.cards?.flatMap { it.tags }?.toSet() ?: emptySet()
+    val deckWithCards = viewModel.studyState?.deckWithCards
+    val currentDeckTags = remember(deckWithCards) {
+        deckWithCards?.cards?.flatMap { it.tags }?.toSet() ?: emptySet()
     }
 
-    AnimatedDialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Card(
-            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(dimensions.paddingLarge)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        getText(R.string.edit_card),
-                        style = MaterialTheme.typography.headlineSmall,
-                    )
-
-                    val closeInteractionSource = remember { MutableInteractionSource() }
-                    TooltipIconButton(description = getText(R.string.discard_changes),
-                        onClick = onDismiss,
-                        interactionSource = closeInteractionSource,
-                        modifier = Modifier.pressSquish(closeInteractionSource, 0.85f)
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = getText(R.string.discard_changes))
-                    }
-                }
-                Spacer(Modifier.height(dimensions.spacingMedium))
-
-                CardSideEditor(
-                    sideLabel = CardSide.FRONT.asString(),
-                    plainText = front,
-                    onPlainTextChange = { front = it },
-                    isRichText = isFrontRichText,
-                    onToggleRichText = { isRich ->
-                        isFrontRichText = isRich
-                        if (!isRich) {
-                            frontRichText = null
-                            front = front.replace(Regex("<[^>]*>"), "").replace("&nbsp;", " ").trim()
-                        }
-                    },
-                    onEditRichTextClick = {
-                        richTextHtml = frontRichText ?: front
-                        richTextTitle = "Edit Front (Rich Text)"
-                        richTextTarget = "front"
-                    },
-                    actionIcon = {
-                        TooltipIconButton(description = getText(R.string.add_front_note), onClick = {
-                            frontNotes = frontNotes + NoteField(name = "Front Note", content = "", type = MediaType.PLAIN_TEXT)
-                        }) {
-                            Icon(Icons.Default.Add, contentDescription = getText(R.string.add_front_note), tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                )
-
-                frontNotes.forEachIndexed { index, note ->
-                    val enterTransition = remember { androidx.compose.animation.core.MutableTransitionState(false) }.apply { targetState = true }
-                    AnimatedVisibility(
-                        visibleState = enterTransition,
-                        enter = fadeIn() + expandVertically(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
-                    ) {
-                        DynamicNoteEditor(
-                            note = note,
-                            noteIndex = index,
-                            onNoteChange = { updatedNote ->
-                                val newList = frontNotes.toMutableList()
-                                newList[index] = updatedNote
-                                frontNotes = newList
-                            },
-                            onEditRichTextClick = {
-                                richTextHtml = note.content
-                                richTextTitle = "Edit ${note.name}"
-                                richTextTarget = "frontNote_$index"
-                            },
-                            onRemove = {
-                                val removedNote = frontNotes[index]
-                                val newList = frontNotes.toMutableList()
-                                newList.removeAt(index)
-                                frontNotes = newList
-
-                                coroutineScope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    val result = snackbarHostState.showSnackbar("Note removed", "Undo")
-                                    if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
-                                        val restoreList = frontNotes.toMutableList()
-                                        restoreList.add(index.coerceIn(0, restoreList.size), removedNote)
-                                        frontNotes = restoreList
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(dimensions.spacingSmall))
-
-                CardSideEditor(
-                    sideLabel = CardSide.BACK.asString(),
-                    plainText = back,
-                    onPlainTextChange = { back = it },
-                    isRichText = isBackRichText,
-                    onToggleRichText = { isRich ->
-                        isBackRichText = isRich
-                        if (!isRich) {
-                            backRichText = null
-                            back = back.replace(Regex("<[^>]*>"), "").replace("&nbsp;", " ").trim()
-                        }
-                    },
-                    onEditRichTextClick = {
-                        richTextHtml = backRichText ?: back
-                        richTextTitle = "Edit Back (Rich Text)"
-                        richTextTarget = "back"
-                    },
-                    actionIcon = {
-                        TooltipIconButton(description = getText(R.string.add_back_note), onClick = {
-                            backNotes = backNotes + NoteField(name = "Back Note", content = "", type = MediaType.PLAIN_TEXT)
-                        }) {
-                            Icon(Icons.Default.Add, contentDescription = getText(R.string.add_back_note), tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                )
-
-                backNotes.forEachIndexed { index, note ->
-                    val enterTransition = remember { androidx.compose.animation.core.MutableTransitionState(false) }.apply { targetState = true }
-                    AnimatedVisibility(
-                        visibleState = enterTransition,
-                        enter = fadeIn() + expandVertically(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium))
-                    ) {
-                        DynamicNoteEditor(
-                            note = note,
-                            noteIndex = index,
-                            onNoteChange = { updatedNote ->
-                                val newList = backNotes.toMutableList()
-                                newList[index] = updatedNote
-                                backNotes = newList
-                            },
-                            onEditRichTextClick = {
-                                richTextHtml = note.content
-                                richTextTitle = "Edit ${note.name}"
-                                richTextTarget = "backNote_$index"
-                            },
-                            onRemove = {
-                                val removedNote = backNotes[index]
-                                val newList = backNotes.toMutableList()
-                                newList.removeAt(index)
-                                backNotes = newList
-
-                                coroutineScope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    val result = snackbarHostState.showSnackbar("Note removed", "Undo")
-                                    if (result == androidx.compose.material3.SnackbarResult.ActionPerformed) {
-                                        val restoreList = backNotes.toMutableList()
-                                        restoreList.add(index.coerceIn(0, restoreList.size), removedNote)
-                                        backNotes = restoreList
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(dimensions.spacingSmall))
-
-                // --- NEW: Tag Row Component ---
-                Text(getText(R.string.tags), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(bottom = 4.dp))
-                CardTagRow(
-                    cardTags = tags,
-                    allTags = allTags,
-                    currentDeckTags = currentDeckTags,
-                    tagNormalization = tagNormalization,
-                    onUpdateTags = { newTags -> tags = newTags.toList() },
-                    onCreateTag = { name, color ->
-                        viewModel.saveTagDefinition(TagDefinition(name = name, color = color))
-                    },
-                    onRenameTag = { tag, oldName ->
-                        viewModel.renameTag(tag, oldName)
-                        if (tag.name != oldName && oldName in tags) {
-                            tags = tags.map { if (it == oldName) tag.name else it }
-                        }
-                    },
-                    onDeleteTag = { tag -> viewModel.deleteTagDefinition(tag) },
-                    onSetTagNormalization = { viewModel.setTagNormalization(it) }
-                )
-
-                Spacer(Modifier.height(dimensions.spacingSmall))
-
-                val currentCardFromState = viewModel.studyState?.deckWithCards?.cards?.find { it.id == cardToEdit.id } ?: cardToEdit
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    DifficultySlider(
-                        label = getText(R.string.difficulty),
-                        difficulty = difficulty,
-                        onDifficultyChange = { difficulty = it },
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(dimensions.spacingMedium))
-                    Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall)) {
-                        MarkKnownButton(
-                            isKnown = currentCardFromState.isKnown,
-                            onClick = { viewModel.toggleCardKnownStatus(currentCardFromState) }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(dimensions.spacingLarge))
-
-                val saveInteractionSource = remember { MutableInteractionSource() }
-                Button(
-                    onClick = {
-                        val updatedCard = cardToEdit.copy(
-                            front = front.trim(),
-                            frontRichText = frontRichText?.trim()?.takeIf { it.isNotBlank() },
-                            back = back.trim(),
-                            backRichText = backRichText?.trim()?.takeIf { it.isNotBlank() },
-                            frontNotes = frontNotes,
-                            backNotes = backNotes,
-                            difficulty = difficulty,
-                            tags = tags // Save updated tags
-                        )
-                        viewModel.updateCard(updatedCard)
-                        onDismiss()
-                    },
-                    interactionSource = saveInteractionSource,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).pressSquish(saveInteractionSource),
-                    enabled = front.isNotBlank() && back.isNotBlank(),
-                    shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                ) {
-                    Text(getText(R.string.save_changes))
-                }
+    net.ericclark.studiare.screens.Dialogs.CardEditDialog(
+        cardState = editState,
+        cardNumber = 1,
+        totalCards = 1,
+        allTags = allTags,
+        currentDeckTags = currentDeckTags,
+        tagNormalization = tagNormalization,
+        onUpdateTags = { newTags -> editState.tags.value = newTags.toList() },
+        onCreateTag = { name, color -> viewModel.saveTagDefinition(TagDefinition(name = name, color = color)) },
+        onRenameTag = { tag, oldName ->
+            viewModel.renameTag(tag, oldName)
+            if (tag.name != oldName && oldName in editState.tags.value) {
+                editState.tags.value = editState.tags.value.map { if (it == oldName) tag.name else it }
             }
-        }
-        if (richTextTarget != null) {
-            RichTextEditorDialog(
-                initialHtml = richTextHtml,
-                title = richTextTitle,
-                onDismiss = { richTextTarget = null },
-                onSave = { savedHtml ->
-                    val plainText = savedHtml.replace(Regex("<[^>]*>"), "").replace("&nbsp;", " ").trim()
-                    when {
-                        richTextTarget == "front" -> {
-                            frontRichText = savedHtml
-                            front = plainText
-                        }
-                        richTextTarget == "back" -> {
-                            backRichText = savedHtml
-                            back = plainText
-                        }
-                        richTextTarget?.startsWith("frontNote_") == true -> {
-                            val index = richTextTarget!!.substringAfter("_").toInt()
-                            val currentList = frontNotes.toMutableList()
-                            currentList[index] = currentList[index].copy(content = savedHtml)
-                            frontNotes = currentList
-                        }
-                        richTextTarget?.startsWith("backNote_") == true -> {
-                            val index = richTextTarget!!.substringAfter("_").toInt()
-                            val currentList = backNotes.toMutableList()
-                            currentList[index] = currentList[index].copy(content = savedHtml)
-                            backNotes = currentList
-                        }
-                    }
-                    richTextTarget = null
-                }
-            )
-        }
-    }
+        },
+        onDeleteTag = { tag -> viewModel.deleteTagDefinition(tag) },
+        onSetTagNormalization = { viewModel.setTagNormalization(it) },
+        mode = net.ericclark.studiare.screens.Dialogs.CardEditDialogMode.Edit(
+            onSave = {
+                val updatedCard = cardToEdit.copy(
+                    front = editState.front.value.trim(),
+                    frontRichText = editState.frontRichTextInfo.value?.trim()?.takeIf { it.isNotBlank() },
+                    back = editState.back.value.trim(),
+                    backRichText = editState.backRichTextInfo.value?.trim()?.takeIf { it.isNotBlank() },
+                    frontNotes = editState.frontNotes.value,
+                    backNotes = editState.backNotes.value,
+                    difficulty = editState.difficulty.value,
+                    isKnown = editState.isKnown.value,
+                    tags = editState.tags.value,
+                    isSuspended = editState.isSuspended.value,
+                    flag = editState.flag.value,
+                    isPinned = editState.isPinned.value
+                )
+                viewModel.updateCard(updatedCard)
+                onDismiss()
+            },
+            onDelete = {
+                viewModel.deleteCard(cardToEdit.id)
+                onDismiss()
+            }
+        ),
+        onCancel = onDismiss,
+        normalizationType = deckWithCards?.deck?.normalizationType ?: NormalizationType.NONE,
+        textCorrections = deckWithCards?.deck?.textCorrections ?: TextCorrectionSettings()
+    )
 }

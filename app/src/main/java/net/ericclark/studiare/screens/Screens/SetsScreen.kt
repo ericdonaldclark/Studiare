@@ -98,7 +98,7 @@ import net.ericclark.studiare.screens.Dialogs.ManualSetEditorDialog
 import net.ericclark.studiare.screens.Dialogs.SetCreationAction
 import net.ericclark.studiare.screens.Dialogs.SetCreationDialogHost
 import net.ericclark.studiare.screens.UI_Components.DeckListItem
-import net.ericclark.studiare.screens.UI_Components.SubSetListItem
+import net.ericclark.studiare.screens.UI_Components.SetListItem
 import net.ericclark.studiare.screens.UI_Components.rememberDeckSessionActions
 
 @Composable
@@ -484,7 +484,7 @@ fun SetManagerScreen(
                                         },
                                         onTogglePin = { viewModel.toggleDeckPinned(set.deck) },
                                         showManageSetsButton = true,
-                                        tapOpensStudy = false,
+                                        tapOpensStudy = true,
                                         index = index,
                                         activeSession = sessionActions.latestFor(set.deck.id),
                                         onResumeSession = { sessionActions.resume(it) },
@@ -515,8 +515,9 @@ fun SetManagerScreen(
                                                 )
                                             ) {
                                                 items(subSets) { subset ->
-                                                    SubSetListItem(
-                                                        deck = subset,
+                                                    val subsetSummary = DeckSummary(subset.deck, subset.cards.size)
+                                                    SetListItem(
+                                                        deck = subsetSummary,
                                                         dimensions = dimensions,
                                                         onStudy = { autoOpen ->
                                                             if (isPane) {
@@ -529,6 +530,9 @@ fun SetManagerScreen(
                                                                 )
                                                             }
                                                         },
+                                                        onEdit = { setToEdit = subsetSummary },
+                                                        onDelete = { showDeleteDialog = subsetSummary },
+                                                        onTogglePin = { viewModel.toggleDeckPinned(subset.deck) },
                                                         onManageSets = {
                                                             if (isPane) {
                                                                 viewModel.pushPaneAfter("set:${parentDeck.deck.id}", net.ericclark.studiare.PaneDestination.SetManager(subset.deck.id))
