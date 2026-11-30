@@ -930,9 +930,10 @@ fun SetManagerScreen(
             // where a trail matters most - a single back tap only undoes one level at a time.
             Column(Modifier.fillMaxSize()) {
                 if (showBreadcrumbsInPane) {
+                    val paneStack by viewModel.paneStack.collectAsState()
                     BreadcrumbsBar(
                         currentDeck = parentDeck.deck,
-                        allDecks = allDecksWithCards.map { it.deck },
+                        ancestorDecks = net.ericclark.studiare.paneStackSetManagerAncestors(paneStack, allDecksWithCards.map { it.deck }, parentDeck.deck.id),
                         onNavigateHome = onNavigateHomeInPane,
                         onNavigateToDeck = onNavigateToDeckInPane
                     )
@@ -974,11 +975,9 @@ fun SetManagerScreen(
                         )
                         BreadcrumbsBar(
                             currentDeck = parentDeck.deck,
-                            allDecks = allDecksWithCards.map { it.deck },
+                            ancestorDecks = navController.realSetManagerAncestors(allDecksWithCards.map { it.deck }, parentDeck.deck.id),
                             onNavigateHome = { navController.navigate("deckList") { popUpTo(0) } },
-                            onNavigateToDeck = { deckId ->
-                                navController.navigateBreadcrumbTo(allDecksWithCards.map { it.deck }, deckId)
-                            }
+                            onNavigateToDeck = { deckId -> navController.navigateBreadcrumbTo(deckId) }
                         )
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(

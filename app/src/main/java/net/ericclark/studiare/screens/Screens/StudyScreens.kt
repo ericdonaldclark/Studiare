@@ -912,9 +912,10 @@ fun StudyModeSelectionScreen(
         // multi-pane layout already shows the ancestor decks as their own side-by-side panes.
         Column(Modifier.fillMaxSize()) {
             if (showBreadcrumbsInPane) {
+                val paneStack by viewModel.paneStack.collectAsState()
                 BreadcrumbsBar(
                     currentDeck = deck.deck,
-                    allDecks = allDecksState.map { it.deck },
+                    ancestorDecks = net.ericclark.studiare.paneStackSetManagerAncestors(paneStack, allDecksState.map { it.deck }, deck.deck.id),
                     onNavigateHome = onNavigateHomeInPane,
                     onNavigateToDeck = onNavigateToDeckInPane
                 )
@@ -957,11 +958,9 @@ fun StudyModeSelectionScreen(
                     )
                     BreadcrumbsBar(
                         currentDeck = deck.deck,
-                        allDecks = allDecksState.map { it.deck },
+                        ancestorDecks = navController.realSetManagerAncestors(allDecksState.map { it.deck }, deck.deck.id),
                         onNavigateHome = { navController.navigate("deckList") { popUpTo(0) } },
-                        onNavigateToDeck = { deckId ->
-                            navController.navigateBreadcrumbTo(allDecksState.map { it.deck }, deckId)
-                        }
+                        onNavigateToDeck = { deckId -> navController.navigateBreadcrumbTo(deckId) }
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 }

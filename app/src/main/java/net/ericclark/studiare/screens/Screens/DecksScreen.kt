@@ -1146,7 +1146,7 @@ fun DeckListScreen(
                                             // own pane side by side instead.
                                             showBreadcrumbsInPane = visiblePaneCount == 1,
                                             onNavigateHomeInPane = { viewModel.popToPane("deckList") },
-                                            onNavigateToDeckInPane = { deckId -> viewModel.navigateBreadcrumbToPane(allDecksWithCards.map { it.deck }, deckId) },
+                                            onNavigateToDeckInPane = { deckId -> viewModel.popToPane("set:$deckId") },
                                             onChromeChanged = { chrome ->
                                                 if (isActivePane) activePaneChrome =
                                                     chrome
@@ -1167,7 +1167,7 @@ fun DeckListScreen(
                                             isPane = true,
                                             showBreadcrumbsInPane = visiblePaneCount == 1,
                                             onNavigateHomeInPane = { viewModel.popToPane("deckList") },
-                                            onNavigateToDeckInPane = { deckId -> viewModel.navigateBreadcrumbToPane(allDecksWithCards.map { it.deck }, deckId) },
+                                            onNavigateToDeckInPane = { deckId -> viewModel.popToPane("set:$deckId") },
                                             onChromeChanged = { chrome ->
                                                 if (isActivePane) activePaneChrome =
                                                     chrome

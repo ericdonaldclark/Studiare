@@ -83,6 +83,7 @@ import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.launch
 import net.ericclark.studiare.BreadcrumbsBar
 import net.ericclark.studiare.navigateBreadcrumbTo
+import net.ericclark.studiare.realSetManagerAncestors
 import net.ericclark.studiare.CustomTopAppBar
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.R
@@ -497,11 +498,9 @@ fun SimpleEditorScreen(
                 deckWithCards?.let { deck ->
                     BreadcrumbsBar(
                         currentDeck = deck.deck,
-                        allDecks = allDecksState.map { it.deck },
+                        ancestorDecks = navController.realSetManagerAncestors(allDecksState.map { it.deck }, deck.deck.id),
                         onNavigateHome = { navController.navigate("deckList") { popUpTo(0) } },
-                        onNavigateToDeck = { deckId ->
-                            navController.navigateBreadcrumbTo(allDecksState.map { it.deck }, deckId)
-                        }
+                        onNavigateToDeck = { deckId -> navController.navigateBreadcrumbTo(deckId) }
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 }

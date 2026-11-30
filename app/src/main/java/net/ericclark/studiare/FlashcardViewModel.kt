@@ -73,6 +73,23 @@ sealed class PaneDestination(val paneKey: String) {
 }
 
 /**
+ * The pane-stack equivalent of [NavController.realSetManagerAncestors] (CommonCards.kt) - the
+ * deck ids with a genuine [PaneDestination.SetManager] pane currently on [paneStack], in stack
+ * order (root first), resolved to their [Deck] via [allDecks], with [currentDeckId] itself dropped
+ * from the end if the current pane happens to be one of the matches. Drives [BreadcrumbsBar]'s
+ * displayed trail (when shown inside a pane) from the real pane-stack history instead of the full
+ * `parentDeckId` hierarchy - a flat jump (e.g. Home's own nested-set carousel pushing straight to
+ * `StudyModeSelection` after `DeckList`, never pushing the parent deck's own `SetManager` pane)
+ * must NOT show that parent as an ancestor, since there's no real pane left to go back to.
+ */
+fun paneStackSetManagerAncestors(paneStack: List<PaneDestination>, allDecks: List<Deck>, currentDeckId: String): List<Deck> {
+    val matches = paneStack.mapNotNull { dest ->
+        (dest as? PaneDestination.SetManager)?.let { sm -> allDecks.find { it.id == sm.deckId } }
+    }
+    return if (matches.lastOrNull()?.id == currentDeckId) matches.dropLast(1) else matches
+}
+
+/**
  * The main ViewModel for the application. It handles business logic and delegates
  * infrastructure/syncing/audio/study operations to specialized Managers.
  */
@@ -616,27 +633,6 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // Rebuilds the full root-to-target ancestor chain as real panes (DeckList, then one
-    // SetManager per ancestor, ending on the target deck's own SetManager), then replaces the
-    // whole pane stack with it. Needed because a breadcrumb bar's ancestor segments are computed
-    // from each deck's own parentDeckId chain, not from what's actually in _paneStack - a flat
-    // jump (e.g. Home's own set carousel pushing straight to StudyModeSelection after "deckList",
-    // skipping the parent deck's own SetManager pane) leaves an ancestor shown in the breadcrumb
-    // with no matching pane for popToPane to find, so clicking it silently did nothing (popToPane
-    // returns the stack unchanged when its key isn't present). Mirrors
-    // NavController.navigateBreadcrumbTo (CommonCards.kt)'s same fix for the route-based screens.
-    fun navigateBreadcrumbToPane(allDecks: List<Deck>, targetDeckId: String) {
-        val ancestors = mutableListOf<Deck>()
-        var current = allDecks.find { it.id == targetDeckId }
-        while (current?.parentDeckId != null) {
-            val parent = allDecks.find { it.id == current!!.parentDeckId } ?: break
-            ancestors.add(0, parent)
-            current = parent
-        }
-        _paneStack.value = listOf(PaneDestination.DeckList) +
-            ancestors.map { PaneDestination.SetManager(it.id) } +
-            PaneDestination.SetManager(targetDeckId)
-    }
 
     // ── Settings screen navigation ────────────────────────────────────────────
     // Held here (not as rememberSaveable inside SettingsScreen) so it survives the Settings

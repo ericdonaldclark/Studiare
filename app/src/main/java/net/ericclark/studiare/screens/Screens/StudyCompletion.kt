@@ -243,14 +243,12 @@ fun StudyCompletionScreen(navController: NavController, viewModel: FlashcardView
                 if (state.deckWithCards != null) {
                     BreadcrumbsBar(
                         currentDeck = state.deckWithCards!!.deck,
-                        allDecks = allDecksState.map { it.deck },
+                        ancestorDecks = navController.realSetManagerAncestors(allDecksState.map { it.deck }, state.deckWithCards!!.deck.id),
                         onNavigateHome = {
                             exitAndNavigate { navController.navigate("deckList") { popUpTo(0) } }
                         },
                         onNavigateToDeck = { deckId ->
-                            exitAndNavigate {
-                                navController.navigateBreadcrumbTo(allDecksState.map { it.deck }, deckId)
-                            }
+                            exitAndNavigate { navController.navigateBreadcrumbTo(deckId) }
                         }
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

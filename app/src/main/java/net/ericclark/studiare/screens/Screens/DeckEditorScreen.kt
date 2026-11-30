@@ -69,6 +69,7 @@ import net.ericclark.studiare.components.*
 import net.ericclark.studiare.BuildConfig
 import net.ericclark.studiare.BreadcrumbsBar
 import net.ericclark.studiare.navigateBreadcrumbTo
+import net.ericclark.studiare.realSetManagerAncestors
 import net.ericclark.studiare.CustomTopAppBar
 import net.ericclark.studiare.LocalNavAnimatedVisibilityScope
 import kotlinx.coroutines.flow.first
@@ -1258,11 +1259,9 @@ fun DeckEditorScreen(
             deckWithCards?.let { deck ->
                 BreadcrumbsBar(
                     currentDeck = deck.deck,
-                    allDecks = allDecksState.map { it.deck },
+                    ancestorDecks = navController.realSetManagerAncestors(allDecksState.map { it.deck }, deck.deck.id),
                     onNavigateHome = { navController.navigate("deckList") { popUpTo(0) } },
-                    onNavigateToDeck = { deckId ->
-                        navController.navigateBreadcrumbTo(allDecksState.map { it.deck }, deckId)
-                    }
+                    onNavigateToDeck = { deckId -> navController.navigateBreadcrumbTo(deckId) }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
