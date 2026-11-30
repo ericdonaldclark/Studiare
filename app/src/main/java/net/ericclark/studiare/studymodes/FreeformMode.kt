@@ -118,7 +118,7 @@ fun FreeformScreen(
                 title = { AdaptiveSessionTitle(state, suppressTimerPill = sheetTab != null && net.ericclark.studiare.LocalIsDesktopWidth.current) },
                 onOpenSessionSheet = { sheetTab = it },
                 navigationIcon = {
-                    TooltipIconButton(description = getText(R.string.back), onClick = { navController.popBackStack() }) {
+                    TooltipIconButton(description = getText(R.string.back), onClick = { viewModel.attemptLeaveStudySession { navController.popBackStack() } }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back))
                     }
                 },

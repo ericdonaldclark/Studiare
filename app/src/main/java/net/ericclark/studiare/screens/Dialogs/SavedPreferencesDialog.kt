@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Emergency
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -78,9 +80,14 @@ private fun displayValue(entry: PreferenceEntry): String {
 /** Full-screen table of every saved preference. Booleans flip inline; other types open a small edit dialog. */
 @Composable
 fun SavedPreferencesDialog(viewModel: FlashcardViewModel, onDismiss: () -> Unit) {
-    val entries by viewModel.savedPreferences.collectAsState()
+    val allEntries by viewModel.savedPreferences.collectAsState()
     var editing by remember { mutableStateOf<PreferenceEntry?>(null) }
     var confirmResetAll by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val entries = remember(allEntries, searchQuery) {
+        if (searchQuery.isBlank()) allEntries
+        else allEntries.filter { it.name.contains(searchQuery, ignoreCase = true) }
+    }
     val rowShade = MaterialTheme.colorScheme.surfaceContainerHigh
 
     // Bypasses AnimatedDialog (this full-screen table doesn't need the fade), so it needs its own
@@ -113,6 +120,22 @@ fun SavedPreferencesDialog(viewModel: FlashcardViewModel, onDismiss: () -> Unit)
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text(getText(R.string.pref_search_placeholder)) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Filled.Clear, contentDescription = getText(R.string.pref_search_clear))
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                     )
 
                     // Table header

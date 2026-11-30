@@ -98,7 +98,7 @@ import net.ericclark.studiare.screens.Dialogs.ManualSetEditorDialog
 import net.ericclark.studiare.screens.Dialogs.SetCreationAction
 import net.ericclark.studiare.screens.Dialogs.SetCreationDialogHost
 import net.ericclark.studiare.screens.UI_Components.DeckListItem
-import net.ericclark.studiare.screens.UI_Components.SubSetListItem
+import net.ericclark.studiare.screens.UI_Components.SetListItem
 import net.ericclark.studiare.screens.UI_Components.rememberDeckSessionActions
 
 @Composable
@@ -108,6 +108,9 @@ fun SetManagerScreen(
     sets: List<DeckSummary>,
     viewModel: FlashcardViewModel,
     isPane: Boolean = false,
+    showBreadcrumbsInPane: Boolean = false,
+    onNavigateHomeInPane: () -> Unit = {},
+    onNavigateToDeckInPane: (String) -> Unit = {},
     onChromeChanged: (PaneChrome) -> Unit = {}
 ) {
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
@@ -235,7 +238,7 @@ fun SetManagerScreen(
                 onChromeChanged(
                     PaneChrome(
                         title = { Text(screenTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        actions = {
+                        sheetButton = {
                             net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
                                 onClick = { sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                             )
@@ -481,7 +484,7 @@ fun SetManagerScreen(
                                         },
                                         onTogglePin = { viewModel.toggleDeckPinned(set.deck) },
                                         showManageSetsButton = true,
-                                        tapOpensStudy = false,
+                                        tapOpensStudy = true,
                                         index = index,
                                         activeSession = sessionActions.latestFor(set.deck.id),
                                         onResumeSession = { sessionActions.resume(it) },
@@ -512,8 +515,9 @@ fun SetManagerScreen(
                                                 )
                                             ) {
                                                 items(subSets) { subset ->
-                                                    SubSetListItem(
-                                                        deck = subset,
+                                                    val subsetSummary = DeckSummary(subset.deck, subset.cards.size)
+                                                    SetListItem(
+                                                        deck = subsetSummary,
                                                         dimensions = dimensions,
                                                         onStudy = { autoOpen ->
                                                             if (isPane) {
@@ -526,6 +530,9 @@ fun SetManagerScreen(
                                                                 )
                                                             }
                                                         },
+                                                        onEdit = { setToEdit = subsetSummary },
+                                                        onDelete = { showDeleteDialog = subsetSummary },
+                                                        onTogglePin = { viewModel.toggleDeckPinned(subset.deck) },
                                                         onManageSets = {
                                                             if (isPane) {
                                                                 viewModel.pushPaneAfter("set:${parentDeck.deck.id}", net.ericclark.studiare.PaneDestination.SetManager(subset.deck.id))
@@ -651,7 +658,8 @@ fun SetManagerScreen(
                             val canMerge = selection.selected.size >= 2 &&
                                 allDecksWithCards.filter { it.deck.id in selection.selected }.map { it.deck.parentDeckId }.distinct().size == 1
                             val cloneMerge = listOfNotNull(clone, merge.takeIf { canMerge })
-                            val others = listOf(
+                            val selectedDecks = allDecksWithCards.filter { it.deck.id in selection.selected }.map { it.deck }
+                            val pinAction = if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedDecks) { it.isPinned }) {
                                 net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                     id = "unpin",
                                     icon = Icons.Outlined.PushPin,
@@ -661,7 +669,8 @@ fun SetManagerScreen(
                                             allDecksWithCards.find { it.deck.id == id }?.let { viewModel.setDeckPinned(it.deck, false) }
                                         }
                                     }
-                                ),
+                                )
+                            } else {
                                 net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                     id = "pin",
                                     icon = Icons.Default.PushPin,
@@ -671,7 +680,10 @@ fun SetManagerScreen(
                                             allDecksWithCards.find { it.deck.id == id }?.let { viewModel.setDeckPinned(it.deck, true) }
                                         }
                                     }
-                                ),
+                                )
+                            }
+                            val others = listOf(
+                                pinAction,
                                 net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                     id = "edit",
                                     icon = Icons.Default.Edit,
@@ -910,17 +922,35 @@ fun SetManagerScreen(
         } // <-- THIS is the brace that was missing: closes `val paneContent = { padding -> ... }`
 
         if (isPane) {
-            // Title lives in the shared app bar (via PaneChrome), not in the pane.
-            Box(Modifier.fillMaxSize()) {
-                net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetHost(
-                    viewModel = viewModel,
-                    screenId = ShortcutScreen.SETS,
-                    sheetTab = sortShortcutsSheetTab,
-                    onTabChange = { sortShortcutsSheetTab = it },
-                    onDismiss = { sortShortcutsSheetTab = null },
-                    padding = PaddingValues(0.dp),
-                    sortContent = deckSortContent
-                ) { innerPadding -> paneContent(innerPadding) }
+            // Title lives in the shared app bar (via PaneChrome), not in the pane. The breadcrumb
+            // trail is a separate concern from that title, though - it's only worth the space on
+            // a narrow/single-pane layout (showBreadcrumbsInPane, set by the caller), since the
+            // wide multi-pane layout already shows the ancestor decks as their own side-by-side
+            // panes. Sets can nest arbitrarily deep (sets of sets), so this is exactly the layout
+            // where a trail matters most - a single back tap only undoes one level at a time.
+            Column(Modifier.fillMaxSize()) {
+                if (showBreadcrumbsInPane) {
+                    val paneStack by viewModel.paneStack.collectAsState()
+                    BreadcrumbsBar(
+                        currentDeck = parentDeck.deck,
+                        ancestorDecks = net.ericclark.studiare.paneStackSetManagerAncestors(paneStack, allDecksWithCards.map { it.deck }, parentDeck.deck.id),
+                        onNavigateHome = onNavigateHomeInPane,
+                        onNavigateToDeck = onNavigateToDeckInPane
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetHost(
+                        viewModel = viewModel,
+                        screenId = ShortcutScreen.SETS,
+                        sheetTab = sortShortcutsSheetTab,
+                        onTabChange = { sortShortcutsSheetTab = it },
+                        onDismiss = { sortShortcutsSheetTab = null },
+                        padding = PaddingValues(0.dp),
+                        sortContent = deckSortContent,
+                        title = getText(R.string.sets)
+                    ) { innerPadding -> paneContent(innerPadding) }
+                }
             }
         } else {
             Scaffold(
@@ -936,7 +966,7 @@ fun SetManagerScreen(
                                     Icon(Icons.Default.ArrowBack, contentDescription = getText(R.string.back))
                                 }
                             },
-                            actions = {
+                            sheetButton = {
                                 net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
                                     onClick = { sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                                 )
@@ -945,13 +975,9 @@ fun SetManagerScreen(
                         )
                         BreadcrumbsBar(
                             currentDeck = parentDeck.deck,
-                            allDecks = allDecksWithCards.map { it.deck },
+                            ancestorDecks = navController.realSetManagerAncestors(allDecksWithCards.map { it.deck }, parentDeck.deck.id),
                             onNavigateHome = { navController.navigate("deckList") { popUpTo(0) } },
-                            onNavigateToDeck = { deckId ->
-                                navController.navigate("setManager/$deckId") {
-                                    popUpTo("deckList") { inclusive = false }
-                                }
-                            }
+                            onNavigateToDeck = { deckId -> navController.navigateBreadcrumbTo(deckId) }
                         )
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant.copy(
@@ -968,7 +994,8 @@ fun SetManagerScreen(
                     onTabChange = { sortShortcutsSheetTab = it },
                     onDismiss = { sortShortcutsSheetTab = null },
                     padding = padding,
-                    sortContent = deckSortContent
+                    sortContent = deckSortContent,
+                    title = getText(R.string.sets)
                 ) { innerPadding -> paneContent(innerPadding) }
             }
         }

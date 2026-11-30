@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.res.stringResource
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import net.ericclark.studiare.data.*
+import androidx.navigation.NavController
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -601,20 +602,16 @@ fun MediaThumbnail(note: NoteField, onClick: () -> Unit, contentColor: Color) {
 @Composable
 fun BreadcrumbsBar(
     currentDeck: Deck,
-    allDecks: List<Deck>,
+    // The real ancestor decks actually on the navigation history right now (root first) - see
+    // [realSetManagerAncestors]/`paneStackSetManagerAncestors`, never the full `parentDeckId`
+    // hierarchy, so this bar (and what clicking a crumb does) always agrees with what the
+    // hardware back button does.
+    ancestorDecks: List<Deck>,
     onNavigateHome: () -> Unit,
     onNavigateToDeck: (String) -> Unit
 ) {
     val dimensions = LocalStudiareDimensions.current
-    val path = remember(currentDeck, allDecks) {
-        val list = mutableListOf<Deck>()
-        var current: Deck? = currentDeck
-        while (current != null) {
-            list.add(0, current)
-            current = allDecks.find { it.id == current!!.parentDeckId }
-        }
-        list
-    }
+    val path = remember(currentDeck, ancestorDecks) { ancestorDecks + currentDeck }
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -671,6 +668,46 @@ fun BreadcrumbsBar(
                 }
             }
         }
+    }
+}
+
+/**
+ * [BreadcrumbsBar]'s own `onNavigateToDeck` wiring for NavHost-route-based screens. Every ancestor
+ * [BreadcrumbsBar] shows now comes from [realSetManagerAncestors] - i.e. is guaranteed to already
+ * be a real `setManager/{id}` entry sitting on this NavController's own back stack right now - so
+ * clicking one is just popping back up to it; nothing needs to be rebuilt or guessed at.
+ *
+ * This used to rebuild the whole root-to-target ancestor chain from scratch (one `navigate()` per
+ * level) because [BreadcrumbsBar] used to compute its displayed trail from each deck's own
+ * `parentDeckId`, independent of what was actually on the back stack - so an ancestor could be
+ * shown (and clicked) even when reached via a flat jump that never pushed a real entry for it.
+ * That's no longer true: the displayed trail and the real back stack now always agree.
+ */
+fun NavController.navigateBreadcrumbTo(targetDeckId: String) {
+    popBackStack("setManager/$targetDeckId", inclusive = false)
+}
+
+/**
+ * The deck ids with a genuine `setManager/{id}` entry on this NavController's back stack right
+ * now, in stack order (root first) - resolved to their [Deck] via [allDecks], and with
+ * [currentDeckId] itself dropped from the end if the current screen's own entry happens to be one
+ * of the matches (viewing a Set Manager for [currentDeckId] shouldn't show itself as its own
+ * ancestor). Drives [BreadcrumbsBar]'s displayed trail from the real navigation history instead of
+ * the full `parentDeckId` hierarchy, so an ancestor only ever appears - and is only ever clickable
+ * - when there's really somewhere to go back to (a flat jump that skipped pushing a deck's own
+ * `setManager/` entry, e.g. Home's nested-set carousel jumping straight to Study Hub, must NOT
+ * show that deck as an ancestor).
+ */
+@Composable
+fun NavController.realSetManagerAncestors(allDecks: List<Deck>, currentDeckId: String): List<Deck> {
+    val entries by currentBackStack.collectAsState()
+    return remember(entries, allDecks, currentDeckId) {
+        val matches = entries.mapNotNull { entry ->
+            if (entry.destination.route?.startsWith("setManager/") == true) {
+                entry.arguments?.getString("deckId")?.let { id -> allDecks.find { it.id == id } }
+            } else null
+        }
+        if (matches.lastOrNull()?.id == currentDeckId) matches.dropLast(1) else matches
     }
 }
 

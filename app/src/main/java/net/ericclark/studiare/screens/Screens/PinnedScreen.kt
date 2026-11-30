@@ -276,7 +276,7 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
             CustomTopAppBar(
                 viewModel = viewModel,
                 title = { Text(getText(R.string.pinned), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) },
-                actions = {
+                sheetButton = {
                     net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
                         onClick = { sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                     )
@@ -342,7 +342,8 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
             onTabChange = { sortShortcutsSheetTab = it },
             onDismiss = { sortShortcutsSheetTab = null },
             padding = padding,
-            sortContent = pinnedSortContent
+            sortContent = pinnedSortContent,
+            title = getText(R.string.pinned)
         ) { padding ->
         if (!hasAnyPinnedContent) {
             Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {

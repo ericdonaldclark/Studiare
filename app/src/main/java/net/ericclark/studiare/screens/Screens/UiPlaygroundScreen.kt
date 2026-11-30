@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -54,7 +55,8 @@ private enum class PlaygroundExperiment(val label: String) {
     SESSION_PRESET_CARD("Preset Card"),
     COMPLETION_SCREEN("Completion Screen"),
     TEXT_NORMALIZATION("Text Normalization"),
-    DECK_TILE_REDESIGN("Deck Tile Redesign")
+    DECK_TILE_REDESIGN("Deck Tile Redesign"),
+    SCROLL_FIELD("Scroll Field")
 }
 
 @Composable
@@ -94,6 +96,7 @@ fun UiPlaygroundScreen(navController: NavController, viewModel: FlashcardViewMod
                 PlaygroundExperiment.COMPLETION_SCREEN -> StudyCompletionPlayground()
                 PlaygroundExperiment.TEXT_NORMALIZATION -> TextNormalizationPlayground()
                 PlaygroundExperiment.DECK_TILE_REDESIGN -> DeckTileRedesignPlayground()
+                PlaygroundExperiment.SCROLL_FIELD -> ScrollFieldPlayground()
             }
         }
     }
@@ -565,6 +568,7 @@ private fun StudyCompletionPlayground() {
                     onRestartSame = { toast("Restart (same order) tapped") },
                     onRestartReshuffled = { toast("Restart (reshuffled) tapped") },
                     onRestartMissedOnly = { toast("Restart (missed only) tapped") },
+                    onNewSession = { toast("New Session tapped") },
                     onBackToSessions = { toast("Back to Sessions tapped") },
                     onBackToHome = { toast("Back to Home tapped") },
                     modifier = Modifier
@@ -617,6 +621,142 @@ private fun TextNormalizationPlayground() {
             initialCorrections = currentCorrections,
             onDismiss = { showDialog = false },
             onConfirm = { newType, newCorrections -> currentType = newType; currentCorrections = newCorrections; showDialog = false }
+        )
+    }
+}
+
+/** Seconds/Minutes/Hours options for [ScrollFieldPlayground]'s unit field - local to this
+ *  experiment only, not wired to any real duration setting yet. */
+private enum class ScrollFieldUnit(val label: String, val maxValue: Float) {
+    SECONDS("Seconds", 59f),
+    MINUTES("Minutes", 59f),
+    HOURS("Hours", 23f)
+}
+
+/**
+ * Tries the real Material 3 [ScrollField] component (new in the 1.5.0 library this app already
+ * pulls in - a wheel-style picker, not a hand-rolled stand-in) as an alternative to a dropdown for
+ * Seconds/Minutes/Hours: the neighboring options are partially visible above/below the selected
+ * one and scroll/snap into place, the same shape as [TimeScrollFieldSample]/[UnitScrollFieldSample]
+ * in the library's own samples. The number stays a plain, static display; only the unit picker is
+ * the experiment here.
+ */
+@Composable
+private fun ScrollFieldPlayground() {
+    val dimensions = LocalStudiareDimensions.current
+    val unitState = rememberScrollFieldState(itemCount = ScrollFieldUnit.entries.size, index = ScrollFieldUnit.entries.indexOf(ScrollFieldUnit.MINUTES))
+    val unit = ScrollFieldUnit.entries[unitState.selectedOption]
+    var value by remember(unit) { mutableFloatStateOf(5f) }
+    val scrollFieldColors = ScrollFieldDefaults.colors()
+    // Live control for the ScrollField's visible window height (see the comment at its own
+    // modifier below for why this - not ScrollFieldDefaults.ItemHeight, the spacing between
+    // items - is the one knob the public API actually exposes). Defaults to the shorter height
+    // from the last round; the full range goes from barely taller than one item's own slot up to
+    // the library's own default ScrollFieldHeight.
+    var scrollFieldHeight by remember { mutableFloatStateOf(84f) }
+    // A second ScrollField, used here as the control for the first one's own font size (12sp to
+    // 60sp in steps of 2) - a meta-demo of the same component, not a separate experiment.
+    val fontSizeOptions = remember { (12..60 step 2).toList() }
+    val fontSizeState = rememberScrollFieldState(itemCount = fontSizeOptions.size, index = fontSizeOptions.indexOf(24))
+    val unitFontSize = fontSizeOptions[fontSizeState.selectedOption].sp
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge).verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(dimensions.spacingLarge)
+    ) {
+        PlaygroundSectionLabel("Scroll Field — a wheel of unit options, not a dropdown")
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier.defaultMinSize(minWidth = 96.dp, minHeight = 56.dp)
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = dimensions.paddingMedium, vertical = dimensions.paddingSmall),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        String.format("%.2f", value),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // scrollFieldHeight (adjustable below) can go shorter than
+            // ScrollFieldDefaults.ScrollFieldHeight (120.dp) on purpose: the item slot spacing
+            // itself (ScrollFieldDefaults.ItemHeight, 52.dp) is internal to the library and isn't
+            // exposed as a parameter on the public ScrollField composable, so that can't actually
+            // be tightened - only how much of each neighboring item peeks through this window
+            // can be. A shorter window over the same 52.dp-apart items is exactly "more clipped,"
+            // since less of each neighbor's slot fits inside it.
+            ScrollField(
+                state = unitState,
+                contentDescription = "Select unit",
+                modifier = Modifier.size(width = 120.dp, height = scrollFieldHeight.dp),
+                fieldAccessibilityDescription = { index -> ScrollFieldUnit.entries[index].label }
+            ) { index, selected, enabled ->
+                Box(modifier = Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = ScrollFieldUnit.entries[index].label,
+                        style = TextStyle(fontSize = unitFontSize, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal),
+                        color = when {
+                            enabled && selected -> scrollFieldColors.selectedContentColor
+                            enabled && !selected -> scrollFieldColors.contentColor
+                            !enabled && selected -> scrollFieldColors.disabledSelectedContentColor
+                            else -> scrollFieldColors.disabledContentColor
+                        }
+                    )
+                }
+            }
+        }
+
+        PlaygroundSectionLabel("Font Size (${fontSizeOptions[fontSizeState.selectedOption]}sp) — drives the unit wheel's own text size above")
+        ScrollField(
+            state = fontSizeState,
+            contentDescription = "Select font size",
+            modifier = Modifier.size(width = 120.dp, height = 84.dp),
+            fieldAccessibilityDescription = { index -> "${fontSizeOptions[index]}sp" }
+        ) { index, selected, enabled ->
+            Box(modifier = Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "${fontSizeOptions[index]}sp",
+                    style = if (selected) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                    color = when {
+                        enabled && selected -> scrollFieldColors.selectedContentColor
+                        enabled && !selected -> scrollFieldColors.contentColor
+                        !enabled && selected -> scrollFieldColors.disabledSelectedContentColor
+                        else -> scrollFieldColors.disabledContentColor
+                    }
+                )
+            }
+        }
+
+        PlaygroundSectionLabel("Visible Height (${scrollFieldHeight.roundToInt()}.dp) — ScrollFieldDefaults.ItemHeight is 52.dp, ScrollFieldHeight default is 120.dp")
+        Slider(
+            value = scrollFieldHeight,
+            onValueChange = { scrollFieldHeight = it },
+            valueRange = 40f..120f,
+            modifier = Modifier.fillMaxWidth(0.9f)
+        )
+
+        PlaygroundSectionLabel("Same value/range as a plain Slider, for comparison")
+        Slider(
+            value = value,
+            onValueChange = { value = it },
+            valueRange = 0f..unit.maxValue,
+            modifier = Modifier.fillMaxWidth(0.9f)
+        )
+
+        Text(
+            "Scroll/flick the wheel to cycle units - it wraps around endlessly in either direction, same as the library's own time/unit scroll field samples.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

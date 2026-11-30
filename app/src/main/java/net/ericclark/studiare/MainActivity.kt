@@ -180,6 +180,12 @@ val LocalWindowHeightSizeClass = compositionLocalOf<WindowHeightSizeClass> { err
 // Deliberately a custom threshold (DESKTOP_MIN_WIDTH_DP, above WindowWidthSizeClass.Expanded's
 // own 840dp) rather than reusing a stock size class, so it needs its own CompositionLocal.
 val LocalIsDesktopWidth = compositionLocalOf<Boolean> { error("No desktop-width flag provided") }
+// Whether the app's side sheets (SessionSheetHost/SortShortcutsSheetHost/ShortcutsSheetHost/
+// DeckEditorSheetHost) and their opening icon should sit on the screen's leading (left, in LTR)
+// edge instead of the trailing (right) edge - a user setting, default false, under
+// Settings > Customization. Defaults to false (rather than erroring) so a context that never
+// provides it - e.g. a @Preview - just gets the default trailing placement.
+val LocalSideSheetOnLeft = compositionLocalOf { false }
 // Lets AnimatedDialog (CommonDialogs.kt) draw the debug WindowSizeOverlay inside its own Dialog
 // window too — a Compose Dialog opens a separate Android Window that paints above the activity's,
 // so the overlay's original single top-level placement in this file was invisible behind any
@@ -268,6 +274,7 @@ class MainActivity : ComponentActivity() {
             val appReduceMotion by viewModel.reduceMotion.collectAsState()
             val reducedMotionActive = systemReducedMotion || appReduceMotion
             val disableCardFlip by viewModel.disableCardFlipAnimations.collectAsState()
+            val sideSheetOnLeft by viewModel.sideSheetOnLeft.collectAsState()
 
             val content = @Composable {
                 // Initialize our Shortcut Engine States
@@ -290,6 +297,7 @@ class MainActivity : ComponentActivity() {
                     LocalWindowWidthSizeClass provides widthSizeClass,
                     LocalWindowHeightSizeClass provides heightSizeClass,
                     LocalIsDesktopWidth provides isDesktopWidth,
+                    LocalSideSheetOnLeft provides sideSheetOnLeft,
                     LocalHintMode provides isHintMode,
                     LocalShortcutRegistry provides shortcutRegistry,
                     LocalHintOverlay provides hintOverlay,
@@ -398,11 +406,18 @@ fun AppNavigation(
     // Recents and Settings from the dock are pushed on top of wherever you were, so Home can return
     // you there. Switching between the two replaces the one already open instead of stacking them.
     val dockRoutes = setOf("recents", "settings", "pinned")
+    // Wrapped in attemptLeaveStudySession (a no-op gate unless the current screen is a running
+    // Timed Session without Pause Outside Session on): the wide/desktop layout's NavigationRail —
+    // unlike the compact bottom bar, which hides itself entirely on every study-mode route — stays
+    // on screen the whole time, so this dock/rail tap is a real way to leave a study screen that
+    // the system back gesture/arrow gating in StudySessionScreenLifecycle doesn't cover on its own.
     val openDockRoute = { route: String ->
-        val replacing = currentRoute?.takeIf { it in dockRoutes }
-        navController.navigate(route) {
-            if (replacing != null) popUpTo(replacing) { inclusive = true }
-            launchSingleTop = true
+        viewModel.attemptLeaveStudySession {
+            val replacing = currentRoute?.takeIf { it in dockRoutes }
+            navController.navigate(route) {
+                if (replacing != null) popUpTo(replacing) { inclusive = true }
+                launchSingleTop = true
+            }
         }
     }
 
@@ -457,23 +472,26 @@ fun AppNavigation(
             openDockRoute("settings")
         }
     }
+    // See openDockRoute's comment above for why this is gated the same way.
     val goHome = {
-        if (currentRoute in dockRoutes) {
-            // First press returns to the screen the dock was opened from; the next press (from there) goes home
-            if (!navController.popBackStack()) {
-                navController.navigate("deckList") { popUpTo(currentRoute!!) { inclusive = true } }
-            }
-        } else if (!isAtHome) {
-            viewModel.popToPane("deckList")
-            if (currentRoute != "deckList" && currentRoute != null) {
-                // deckList is always already on the back stack beneath whatever full-screen
-                // study route we're on (those are pushed with a plain navigate(), never
-                // popUpTo/launchSingleTop), so popping back to it is correct and, unlike
-                // navigate(route) { popUpTo(route) { saveState = true }; restoreState = true },
-                // reliably works here — that combo was a no-op when the target route was
-                // already further down the same back stack instead of the current top.
-                if (!navController.popBackStack("deckList", inclusive = false)) {
-                    navigateTo("deckList")
+        viewModel.attemptLeaveStudySession {
+            if (currentRoute in dockRoutes) {
+                // First press returns to the screen the dock was opened from; the next press (from there) goes home
+                if (!navController.popBackStack()) {
+                    navController.navigate("deckList") { popUpTo(currentRoute!!) { inclusive = true } }
+                }
+            } else if (!isAtHome) {
+                viewModel.popToPane("deckList")
+                if (currentRoute != "deckList" && currentRoute != null) {
+                    // deckList is always already on the back stack beneath whatever full-screen
+                    // study route we're on (those are pushed with a plain navigate(), never
+                    // popUpTo/launchSingleTop), so popping back to it is correct and, unlike
+                    // navigate(route) { popUpTo(route) { saveState = true }; restoreState = true },
+                    // reliably works here — that combo was a no-op when the target route was
+                    // already further down the same back stack instead of the current top.
+                    if (!navController.popBackStack("deckList", inclusive = false)) {
+                        navigateTo("deckList")
+                    }
                 }
             }
         }
@@ -502,7 +520,14 @@ fun AppNavigation(
                             viewModel.popPane()
                             return@onPreviewKeyEvent true
                         }
-                        if (navController.navigateUp()) return@onPreviewKeyEvent true
+                        // Gated the same way the back arrow/dock taps are (see openDockRoute's
+                        // comment) - Escape is another way to leave a study-mode screen entirely,
+                        // not just pop a pane within deckList. Still falls through un-consumed when
+                        // there's nothing to pop (navigateUp() returns false), same as before - and
+                        // is always consumed while the confirmation dialog itself is up.
+                        var escapeNavigatedUp = false
+                        viewModel.attemptLeaveStudySession { escapeNavigatedUp = navController.navigateUp() }
+                        if (escapeNavigatedUp || viewModel.showLeaveTimedSessionDialog) return@onPreviewKeyEvent true
                     }
                 }
                 false
@@ -729,10 +754,23 @@ fun AppNavigation(
  * study-mode route below.
  */
 @Composable
-private fun StudySessionScreenLifecycle(viewModel: FlashcardViewModel) {
+private fun StudySessionScreenLifecycle(viewModel: FlashcardViewModel, navController: androidx.navigation.NavController) {
     DisposableEffect(Unit) {
         viewModel.resumeSessionClock()
         onDispose { viewModel.pauseSessionClock() }
+    }
+
+    // There's no legitimate reason to leave a running Timed Session for the rest of the app (unlike
+    // backgrounding the whole app, which has its own separate real-world reasons) when Pause Outside
+    // Session is off - the hardware/gesture back action is gated here, in the one place shared by
+    // every study-mode route, rather than per-screen. Each screen's own in-app-bar back arrow routes
+    // through the same net.ericclark.studiare.FlashcardViewModel.attemptLeaveStudySession call.
+    androidx.activity.compose.BackHandler {
+        viewModel.attemptLeaveStudySession { navController.popBackStack() }
+    }
+
+    if (viewModel.showLeaveTimedSessionDialog) {
+        net.ericclark.studiare.components.TimedSessionLeaveConfirmationDialog(viewModel)
     }
 }
 
@@ -991,7 +1029,7 @@ fun StudiareNavGraph(
                 }
                 composable("flashcardStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.FlashcardScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1000,7 +1038,7 @@ fun StudiareNavGraph(
                 }
                 composable("flashcardQuizStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.FlashcardQuizScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1009,7 +1047,7 @@ fun StudiareNavGraph(
                 }
                 composable("mcStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.MultipleChoiceScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1018,7 +1056,7 @@ fun StudiareNavGraph(
                 }
                 composable("typingScoredStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.TypingScoredScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1027,7 +1065,7 @@ fun StudiareNavGraph(
                 }
                 composable("matchingStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.MatchingScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1036,7 +1074,7 @@ fun StudiareNavGraph(
                 }
                 composable("typingStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.TypingScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1053,7 +1091,7 @@ fun StudiareNavGraph(
                 }
                 composable("audioStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.AudioStudyScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1062,7 +1100,7 @@ fun StudiareNavGraph(
                 }
                 composable("typedListenStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.TypedListenScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1071,7 +1109,7 @@ fun StudiareNavGraph(
                 }
                 composable("spokenListenStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.SpokenListenScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1080,7 +1118,7 @@ fun StudiareNavGraph(
                 }
                 composable("hearMatchStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.HearMatchScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1089,7 +1127,7 @@ fun StudiareNavGraph(
                 }
                 composable("anagramStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.AnagramScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1098,7 +1136,7 @@ fun StudiareNavGraph(
                 }
                 composable("hangmanStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.HangmanScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1107,7 +1145,7 @@ fun StudiareNavGraph(
                 }
                 composable("memoryStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.MemoryScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1116,7 +1154,7 @@ fun StudiareNavGraph(
                 }
                 composable("crosswordStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.CrosswordScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1125,7 +1163,7 @@ fun StudiareNavGraph(
                 }
                 composable("wordSearchStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.WordSearchMode(
                             navController = navController,
                             viewModel = viewModel
@@ -1134,7 +1172,7 @@ fun StudiareNavGraph(
                 }
                 composable("freeformStudy") {
                     CompositionLocalProvider(LocalNavAnimatedVisibilityScope provides this@composable) {
-                        StudySessionScreenLifecycle(viewModel)
+                        StudySessionScreenLifecycle(viewModel, navController)
                         net.ericclark.studiare.studymodes.FreeformScreen(
                             navController = navController,
                             viewModel = viewModel
@@ -1184,7 +1222,8 @@ fun StudiareNavGraph(
                     deck = pending.deck,
                     viewModel = viewModel,
                     initialCategory = pending.category,
-                    presetId = pending.presetId
+                    presetId = pending.presetId,
+                    restoredSettings = pending.restoredSettings
                 )
             }
         }

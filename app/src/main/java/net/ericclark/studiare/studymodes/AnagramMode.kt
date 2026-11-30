@@ -140,8 +140,10 @@ fun AnagramScreen(
                 onOpenSessionSheet = { sheetTab = it },
                 navigationIcon = {
                     TooltipIconButton(description = getText(R.string.back), onClick = {
-                        viewModel.endStudySession()
-                        navController.popBackStack()
+                        viewModel.attemptLeaveStudySession {
+                            viewModel.endStudySession()
+                            navController.popBackStack()
+                        }
                     }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back)) }
                 },
                 actions = {

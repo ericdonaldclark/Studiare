@@ -45,37 +45,48 @@ fun ShortcutsSheetHost(
     content: @Composable (PaddingValues) -> Unit
 ) {
     val isWideLayout = LocalIsDesktopWidth.current
+    val sheetOnLeft = net.ericclark.studiare.LocalSideSheetOnLeft.current
 
     if (isWideLayout && isOpen) {
         Row(modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (sheetOnLeft) {
+                ShortcutsSheetPanel(viewModel, screenId, onDismiss)
+                VerticalDivider()
+            }
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 content(PaddingValues(0.dp))
             }
-            VerticalDivider()
-            ShortcutsSheetPanel(viewModel, screenId, onDismiss)
+            if (!sheetOnLeft) {
+                VerticalDivider()
+                ShortcutsSheetPanel(viewModel, screenId, onDismiss)
+            }
         }
     } else {
         content(padding)
         if (isOpen) {
-            ShortcutsSheetModal(viewModel, screenId, onDismiss)
+            ShortcutsSheetModal(viewModel, screenId, onDismiss, sheetOnLeft)
         }
     }
 }
 
 /** Compact/medium width: an edge-anchored overlay with a scrim, dismissible by tapping outside it. */
 @Composable
-private fun ShortcutsSheetModal(viewModel: FlashcardViewModel, screenId: ShortcutScreen, onDismiss: () -> Unit) {
+private fun ShortcutsSheetModal(viewModel: FlashcardViewModel, screenId: ShortcutScreen, onDismiss: () -> Unit, sheetOnLeft: Boolean) {
     val dimensions = LocalStudiareDimensions.current
     AnimatedDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        contentAlignment = Alignment.CenterEnd,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+        contentAlignment = if (sheetOnLeft) Alignment.CenterStart else Alignment.CenterEnd,
+        enter = slideInHorizontally(initialOffsetX = { if (sheetOnLeft) -it else it }) + fadeIn(),
+        exit = slideOutHorizontally(targetOffsetX = { if (sheetOnLeft) -it else it }) + fadeOut()
     ) {
         Surface(
             modifier = Modifier.fillMaxHeight().widthIn(max = 400.dp),
-            shape = RoundedCornerShape(topStart = dimensions.cornerRadiusLarge, bottomStart = dimensions.cornerRadiusLarge),
+            shape = if (sheetOnLeft) {
+                RoundedCornerShape(topEnd = dimensions.cornerRadiusLarge, bottomEnd = dimensions.cornerRadiusLarge)
+            } else {
+                RoundedCornerShape(topStart = dimensions.cornerRadiusLarge, bottomStart = dimensions.cornerRadiusLarge)
+            },
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp
         ) {

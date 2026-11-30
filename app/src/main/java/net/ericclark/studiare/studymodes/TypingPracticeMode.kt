@@ -131,7 +131,7 @@ fun TypingScreen(
                 title = { AdaptiveSessionTitle(state, suppressTimerPill = sheetTab != null && net.ericclark.studiare.LocalIsDesktopWidth.current) },
                 onOpenSessionSheet = { sheetTab = it },
                 navigationIcon = {
-                    TooltipIconButton(description = getText(R.string.back), onClick = { viewModel.endStudySession(); navController.popBackStack() }) {
+                    TooltipIconButton(description = getText(R.string.back), onClick = { viewModel.attemptLeaveStudySession { viewModel.endStudySession(); navController.popBackStack() } }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back))
                     }
                 },

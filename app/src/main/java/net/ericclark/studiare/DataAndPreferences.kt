@@ -10,6 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import net.ericclark.studiare.components.BackupFailureReason
 import net.ericclark.studiare.data.ActiveSession
 import net.ericclark.studiare.data.CrosswordWord
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -71,6 +72,9 @@ class PreferenceManager(context: Context) {
         val HAS_PROMPTED_HD_LANGUAGES = booleanPreferencesKey("has_prompted_hd_languages")
         val HD_PROMPT_DISMISSED_LANGUAGES = stringSetPreferencesKey("hd_prompt_dismissed_languages")
         val NOTIFICATION_PROMPT_SHOWN = booleanPreferencesKey("notification_prompt_shown")
+        val AUDIO_SESSION_NOTIFICATIONS_ENABLED = booleanPreferencesKey("audio_session_notifications_enabled")
+        val TIMED_SESSION_NOTIFICATIONS_ENABLED = booleanPreferencesKey("timed_session_notifications_enabled")
+        val HAS_PROMPTED_TIMED_SESSION_NOTIFICATIONS = booleanPreferencesKey("has_prompted_timed_session_notifications")
         // NEW: Key to track downloaded languages
         val DOWNLOADED_HD_LANGUAGES = stringSetPreferencesKey("downloaded_hd_languages")
         // Whisper speech-recognition model: which size ("tiny"/"base"/"small") the user has
@@ -91,6 +95,7 @@ class PreferenceManager(context: Context) {
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val DISABLE_CARD_FLIP_ANIMATIONS = booleanPreferencesKey("disable_card_flip_animations")
         val ALWAYS_OPEN_BULK_EDITOR = booleanPreferencesKey("always_open_bulk_editor")
+        val SIDE_SHEET_ON_LEFT = booleanPreferencesKey("side_sheet_on_left")
         val SHOW_PINNED_DECKS_FIRST = booleanPreferencesKey("show_pinned_decks_first")
         val PINNED_SCREEN_DECK_SORT_MODE = intPreferencesKey("pinned_screen_deck_sort_mode")
         val PINNED_SCREEN_CARD_SORT_MODE = intPreferencesKey("pinned_screen_card_sort_mode")
@@ -127,6 +132,8 @@ class PreferenceManager(context: Context) {
         val BACKUP_RETENTION_COUNT = intPreferencesKey("backup_retention_count")
         val BACKUP_LAST_RUN_AT = longPreferencesKey("backup_last_run_at")
         val BACKUP_LAST_RUN_SUCCESS = booleanPreferencesKey("backup_last_run_success")
+        val BACKUP_LAST_RUN_FAILURE_REASON = stringPreferencesKey("backup_last_run_failure_reason")
+        val BACKUP_NOTIFICATIONS_ENABLED = booleanPreferencesKey("backup_notifications_enabled")
         val DRIVE_BACKUP_ACCOUNT_EMAIL = stringPreferencesKey("drive_backup_account_email")
         val DRIVE_BACKUP_FOLDER_ID = stringPreferencesKey("drive_backup_folder_id")
         val DRIVE_BACKUP_NEEDS_REAUTH = booleanPreferencesKey("drive_backup_needs_reauth")
@@ -207,6 +214,7 @@ class PreferenceManager(context: Context) {
     val reduceMotionFlow: Flow<Boolean> = dataStore.data.map { it[REDUCE_MOTION] ?: false }.distinctUntilChanged()
     val disableCardFlipAnimationsFlow: Flow<Boolean> = dataStore.data.map { it[DISABLE_CARD_FLIP_ANIMATIONS] ?: false }.distinctUntilChanged()
     val alwaysOpenBulkEditorFlow: Flow<Boolean> = dataStore.data.map { it[ALWAYS_OPEN_BULK_EDITOR] ?: false }.distinctUntilChanged()
+    val sideSheetOnLeftFlow: Flow<Boolean> = dataStore.data.map { it[SIDE_SHEET_ON_LEFT] ?: false }.distinctUntilChanged()
     val showPinnedDecksFirstFlow: Flow<Boolean> = dataStore.data.map { it[SHOW_PINNED_DECKS_FIRST] ?: true }.distinctUntilChanged()
     val pinnedScreenDeckSortModeFlow: Flow<Int> = dataStore.data.map { it[PINNED_SCREEN_DECK_SORT_MODE] ?: DeckSortMode.A_TO_Z.value }.distinctUntilChanged()
     val pinnedScreenCardSortModeFlow: Flow<Int> = dataStore.data.map { it[PINNED_SCREEN_CARD_SORT_MODE] ?: DeckSortMode.A_TO_Z.value }.distinctUntilChanged()
@@ -306,6 +314,15 @@ class PreferenceManager(context: Context) {
     val backupLastRunSuccessFlow: Flow<Boolean?> = dataStore.data.map { preferences ->
         if (preferences.contains(BACKUP_LAST_RUN_AT)) preferences[BACKUP_LAST_RUN_SUCCESS] ?: false else null
     }.distinctUntilChanged()
+    // Only meaningful when backupLastRunSuccessFlow is false - cleared on a successful run.
+    val backupLastRunFailureReasonFlow: Flow<BackupFailureReason?> = dataStore.data.map { preferences ->
+        preferences[BACKUP_LAST_RUN_FAILURE_REASON]?.let { raw ->
+            runCatching { BackupFailureReason.valueOf(raw) }.getOrNull()
+        }
+    }.distinctUntilChanged()
+    // Only consulted for the periodic schedule's own runs (see ScheduledBackupWorker) - "Back up
+    // now" already gives the user immediate on-screen feedback, so it never posts a notification.
+    val backupNotificationsEnabledFlow: Flow<Boolean> = dataStore.data.map { it[BACKUP_NOTIFICATIONS_ENABLED] ?: false }.distinctUntilChanged()
     val driveBackupAccountEmailFlow: Flow<String?> = dataStore.data.map { it[DRIVE_BACKUP_ACCOUNT_EMAIL] }.distinctUntilChanged()
     val driveBackupFolderIdFlow: Flow<String?> = dataStore.data.map { it[DRIVE_BACKUP_FOLDER_ID] }.distinctUntilChanged()
     val driveBackupNeedsReauthFlow: Flow<Boolean> = dataStore.data.map { it[DRIVE_BACKUP_NEEDS_REAUTH] ?: false }.distinctUntilChanged()
@@ -324,6 +341,7 @@ class PreferenceManager(context: Context) {
     }
 
     suspend fun setScheduledBackupEnabled(enabled: Boolean) { dataStore.edit { it[SCHEDULED_BACKUP_ENABLED] = enabled } }
+    suspend fun setBackupNotificationsEnabled(enabled: Boolean) { dataStore.edit { it[BACKUP_NOTIFICATIONS_ENABLED] = enabled } }
     suspend fun setScheduledBackupIntervalUnit(unit: Int) { dataStore.edit { it[SCHEDULED_BACKUP_INTERVAL_UNIT] = unit } }
     suspend fun setScheduledBackupIntervalCount(count: Int) { dataStore.edit { it[SCHEDULED_BACKUP_INTERVAL_COUNT] = count } }
     suspend fun setBackupDestination(destination: Int) { dataStore.edit { it[BACKUP_DESTINATION] = destination } }
@@ -331,10 +349,11 @@ class PreferenceManager(context: Context) {
         dataStore.edit { settings -> if (uri == null) settings.remove(LOCAL_BACKUP_FOLDER_URI) else settings[LOCAL_BACKUP_FOLDER_URI] = uri }
     }
     suspend fun setBackupRetentionCount(count: Int) { dataStore.edit { it[BACKUP_RETENTION_COUNT] = count } }
-    suspend fun recordBackupRun(success: Boolean) {
+    suspend fun recordBackupRun(success: Boolean, failureReason: BackupFailureReason? = null) {
         dataStore.edit { settings ->
             settings[BACKUP_LAST_RUN_AT] = System.currentTimeMillis()
             settings[BACKUP_LAST_RUN_SUCCESS] = success
+            if (failureReason == null) settings.remove(BACKUP_LAST_RUN_FAILURE_REASON) else settings[BACKUP_LAST_RUN_FAILURE_REASON] = failureReason.name
         }
     }
     suspend fun setDriveBackupAccountEmail(email: String?) {
@@ -565,6 +584,7 @@ class PreferenceManager(context: Context) {
     suspend fun setReduceMotion(enabled: Boolean) { dataStore.edit { it[REDUCE_MOTION] = enabled } }
     suspend fun setDisableCardFlipAnimations(enabled: Boolean) { dataStore.edit { it[DISABLE_CARD_FLIP_ANIMATIONS] = enabled } }
     suspend fun setAlwaysOpenBulkEditor(enabled: Boolean) { dataStore.edit { it[ALWAYS_OPEN_BULK_EDITOR] = enabled } }
+    suspend fun setSideSheetOnLeft(enabled: Boolean) { dataStore.edit { it[SIDE_SHEET_ON_LEFT] = enabled } }
     suspend fun setShowPinnedDecksFirst(enabled: Boolean) { dataStore.edit { it[SHOW_PINNED_DECKS_FIRST] = enabled } }
     suspend fun setPinnedScreenDeckSortMode(mode: Int) { dataStore.edit { it[PINNED_SCREEN_DECK_SORT_MODE] = mode } }
     suspend fun setPinnedScreenCardSortMode(mode: Int) { dataStore.edit { it[PINNED_SCREEN_CARD_SORT_MODE] = mode } }
@@ -599,6 +619,20 @@ class PreferenceManager(context: Context) {
 
     val notificationPromptShownFlow: Flow<Boolean> = dataStore.data.map { it[NOTIFICATION_PROMPT_SHOWN] ?: false }.distinctUntilChanged()
     suspend fun setNotificationPromptShown(shown: Boolean) { dataStore.edit { it[NOTIFICATION_PROMPT_SHOWN] = shown } }
+
+    // Per-feature notification toggles (off by default) - independent of the app's overall
+    // POST_NOTIFICATIONS permission, so the user can turn off just one kind of notification
+    // without touching system settings. See rememberNotificationGatedToggle (SettingsNotifications.kt).
+    val audioSessionNotificationsEnabledFlow: Flow<Boolean> = dataStore.data.map { it[AUDIO_SESSION_NOTIFICATIONS_ENABLED] ?: false }.distinctUntilChanged()
+    suspend fun setAudioSessionNotificationsEnabled(enabled: Boolean) { dataStore.edit { it[AUDIO_SESSION_NOTIFICATIONS_ENABLED] = enabled } }
+
+    val timedSessionNotificationsEnabledFlow: Flow<Boolean> = dataStore.data.map { it[TIMED_SESSION_NOTIFICATIONS_ENABLED] ?: false }.distinctUntilChanged()
+    suspend fun setTimedSessionNotificationsEnabled(enabled: Boolean) { dataStore.edit { it[TIMED_SESSION_NOTIFICATIONS_ENABLED] = enabled } }
+
+    // Timed Session's own "asked once" flag - Audio reuses notificationPromptShown above instead,
+    // since that already serves exactly this role for SessionMode.AUDIO today.
+    val hasPromptedTimedSessionNotificationsFlow: Flow<Boolean> = dataStore.data.map { it[HAS_PROMPTED_TIMED_SESSION_NOTIFICATIONS] ?: false }.distinctUntilChanged()
+    suspend fun setHasPromptedTimedSessionNotifications(shown: Boolean) { dataStore.edit { it[HAS_PROMPTED_TIMED_SESSION_NOTIFICATIONS] = shown } }
 
     // --- Saved preferences (debug table) ---
     // Every key declared in the companion object is found by reflection, so a new key shows up in the table with no
@@ -667,6 +701,7 @@ class PreferenceManager(context: Context) {
         REDUCE_MOTION.name to "false",
         DISABLE_CARD_FLIP_ANIMATIONS.name to "false",
         ALWAYS_OPEN_BULK_EDITOR.name to "false",
+        SIDE_SHEET_ON_LEFT.name to "false",
         SHOW_PINNED_DECKS_FIRST.name to "true",
         PINNED_SCREEN_DECK_SORT_MODE.name to DeckSortMode.A_TO_Z.value.toString(),
         PINNED_SCREEN_CARD_SORT_MODE.name to DeckSortMode.A_TO_Z.value.toString(),

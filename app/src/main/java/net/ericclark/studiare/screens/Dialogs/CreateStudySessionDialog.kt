@@ -8,7 +8,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +44,9 @@ import androidx.core.content.ContextCompat
 import androidx.navigation.NavController
 import net.ericclark.studiare.*
 import net.ericclark.studiare.data.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import net.ericclark.studiare.ui.theme.StudiareDimensions
 import net.ericclark.studiare.ui.theme.pressSquish
@@ -91,28 +99,41 @@ fun CreateStudySessionDialog(
     // screen's own Pin button creates one — see loadedPresetId below): pre-populates every field
     // from the preset's stored config, in an editing-this-preset mode.
     presetId: String? = null,
+    // Non-null only when arriving via the Study Completion screen's "New Session" button - the
+    // just-finished session's own settings, offered (not applied) via the restored-settings banner
+    // below the tab row. See PendingCreateSession's own doc comment for why this is a separate,
+    // much lighter-weight channel than presetId.
+    restoredSettings: SessionPreset? = null,
 ) {
     // A plain overlay shown by AppNavigation (a sibling of the NavHost, not one of its own
     // destinations) rather than its own nav destination - so the screen that requested it stays
     // composed and visibly dimmed behind it, same as every other dialog in the app
-    // (StudySessionDialogHost.kt still owns the usesVoices()/VoicePromptState/VoiceDownloadPrompts
-    // helpers used below). Starting a session is a "go somewhere new" action though, unlike most of
-    // those dialogs, so onDismiss/onStartSession below still navigate/clear state directly rather
-    // than taking callbacks from a caller - there's only ever the one caller (AppNavigation).
+    // (StudySessionDialogHost.kt still owns the usesVoices() helper; the HD voice/Whisper/
+    // notification first-run prompts themselves live in SessionSetupFlow.kt). Starting a session
+    // is a "go somewhere new" action though, unlike most of those dialogs, so onDismiss/
+    // onStartSession below still navigate/clear state directly rather than taking callbacks from a
+    // caller - there's only ever the one caller (AppNavigation).
     val allTagDefinitions by viewModel.tags.collectAsState()
     val availableTags by produceState(initialValue = emptyList<String>(), key1 = deck.deck.id) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             deck.cards.flatMap { it.tags }.distinct().sorted()
         }
     }
+    val context = LocalContext.current
     val modeDefaults = viewModel.modeDefaultSettings.collectAsState().value
     val notificationPromptShown = viewModel.notificationPromptShown.collectAsState().value
-    val onNotificationPromptShown = { viewModel.markNotificationPromptShown() }
+    val hasPromptedTimedSessionNotifications = viewModel.hasPromptedTimedSessionNotifications.collectAsState().value
+    val hasPromptedWhisperModel = viewModel.hasPromptedWhisperModel.collectAsState().value
+    val whisperModelSize = viewModel.whisperModelSize.collectAsState().value
     val onCategoryChosen: (StudyCategory) -> Unit = { viewModel.setLastStudyCategory(it) }
     val onDismiss: () -> Unit = { viewModel.clearPendingCreateSession() }
 
-    val voicePrompt = rememberVoicePromptState()
-    VoiceDownloadPrompts(state = voicePrompt, viewModel = viewModel)
+    // Consolidates what used to be three independently-wired prompts (HD voice, Whisper/speech
+    // recognition, Audio's own notification explainer) plus a new Timed Session one - see
+    // SessionSetupFlow.kt. Shown (one step at a time) between tapping "Start Session" and actually
+    // starting it, only for whichever of those are still pending for this particular session.
+    val sessionSetup = rememberSessionSetupState()
+    SessionSetupHost(state = sessionSetup, viewModel = viewModel)
 
     // --- Preset loading (decision C in the plan file) ---
     // loadedPresetId starts from the nav arg and is reassigned to a freshly-Pinned preset's own
@@ -133,6 +154,7 @@ fun CreateStudySessionDialog(
     // own startedCategory.
     var category by rememberSaveable { mutableStateOf(loadedPreset?.displayCategory() ?: initialCategory) }
     LaunchedEffect(category) { onCategoryChosen(category) }
+    val scope = rememberCoroutineScope()
 
     val onStartSession: (
         mode: SessionMode, isWeighted: Boolean, numCards: Int, quizPromptSide: CardSide, numAnswers: Int,
@@ -160,17 +182,37 @@ fun CreateStudySessionDialog(
                 config = config,
                 freeformLayoutVertical = freeformVerticalLayout
             ) {
-                // Dismiss the overlay and navigate forward from whatever screen was already
-                // underneath it - that screen was never pushed over, so there's nothing to pop.
-                viewModel.clearPendingCreateSession()
+                // Navigate first, then dismiss the overlay only once the destination's own
+                // slide+fade entrance (MainActivity.kt's NavHost, ~300ms) has had time to finish -
+                // this overlay (CreateStudySessionDialog/the Session Setup flow) is a plain sibling
+                // of the NavHost, not one of its destinations, so it keeps covering the screen the
+                // whole time regardless of what the NavHost is doing underneath. Clearing it
+                // immediately used to uncover the screen that was already there (the deck's Study
+                // Hub) for a frame or two before the new route's content caught up, both as a
+                // visible flash back to it and, worse, during the exact frames the destination's
+                // own first-composition sizing hadn't settled yet (an oversized card). Keeping the
+                // overlay up those extra milliseconds means it's already gone showing a fully
+                // settled destination instead - trading the slide-in transition being visible
+                // (hidden behind the overlay the whole time) for not showing either glitch at all.
                 navController.navigate(route)
+                scope.launch {
+                    delay(350)
+                    viewModel.clearPendingCreateSession()
+                }
             }
         }
-        if (mode.usesVoices() && viewModel.pendingVoiceLanguages().isNotEmpty()) {
-            voicePrompt.request(startAction)
-        } else {
-            startAction()
-        }
+        val pendingSteps = pendingSessionSetupSteps(
+            mode = mode,
+            timedSessionEnabled = config.timedSessionEnabled,
+            micPermissionGranted = microphonePermissionGranted(context),
+            pendingVoiceLanguages = viewModel.pendingVoiceLanguages(),
+            hasPromptedWhisperModel = hasPromptedWhisperModel,
+            whisperModelSize = whisperModelSize,
+            notificationPromptShown = notificationPromptShown,
+            hasPromptedTimedSessionNotifications = hasPromptedTimedSessionNotifications,
+            notificationPermissionGranted = notificationPermissionGranted(context)
+        )
+        sessionSetup.request(pendingSteps, onFinished = startAction)
     }
 
     val dimensions = LocalStudiareDimensions.current
@@ -322,7 +364,75 @@ fun CreateStudySessionDialog(
     val hasCards = if (isWeighted) weightedTotal > 0 else availableCardsCount > 0
     val isButtonEnabled = hasCards && !isMcModeInvalid
 
-    val context = LocalContext.current
+    // --- Restored-settings banner (Study Completion's "New Session" button) --- restoredSettings
+    // never pre-populates anything on its own (see the param's own doc comment) - this only
+    // computes whether applying it NOW would actually change something currently shown (for the
+    // banner's own visibility) and performs that change on demand when its Apply button is tapped.
+    // optionValues != restoredModeDefaults alone covers every mode-specific scalar (numberOfAnswers,
+    // showCorrectLetters, maxMemoryTiles, gridDensity, freeformLayoutVertical, quizPromptSide,
+    // difficulty weighting, and the rest) since those are all derived from optionValues rather than
+    // their own separate vars - only the fields below live outside it.
+    val restoredModeDefaults = remember(restoredSettings) { restoredSettings?.toModeDefaultSettings() }
+    val restoredSettingsDiffer = restoredSettings != null && (
+        category != restoredSettings.displayCategory() ||
+        selectedMode != restoredSettings.sessionMode ||
+        numberOfCards != restoredSettings.numCards ||
+        limitAnswerPool != restoredSettings.limitAnswerPool ||
+        isGraded != restoredSettings.isGraded ||
+        allowMultipleGuesses != restoredSettings.allowMultipleGuesses ||
+        selectionMode != restoredSettings.selectionMode ||
+        selectedTags != restoredSettings.selectedTags ||
+        selectedDifficulties.toList() != restoredSettings.selectedDifficulties ||
+        excludeKnown != restoredSettings.excludeKnown ||
+        alphabetStart != restoredSettings.alphabetStart ||
+        alphabetEnd != restoredSettings.alphabetEnd ||
+        filterSide != restoredSettings.filterSide ||
+        cardOrderStart != restoredSettings.cardOrderStart ||
+        cardOrderEnd != restoredSettings.cardOrderEnd ||
+        timeValue != restoredSettings.timeValue ||
+        timeUnit != restoredSettings.timeUnit ||
+        filterType != restoredSettings.filterType ||
+        reviewThreshold != restoredSettings.reviewCountThreshold ||
+        reviewDirection != restoredSettings.reviewCountDirection ||
+        scoreThreshold != restoredSettings.scoreThreshold ||
+        scoreDirection != restoredSettings.scoreDirection ||
+        sortMode != restoredSettings.sortMode ||
+        sortDirection != restoredSettings.sortDirection ||
+        sortSide != restoredSettings.sortSide ||
+        optionValues != restoredModeDefaults
+    )
+    val applyRestoredSettings: () -> Unit = {
+        restoredSettings?.let { restored ->
+            category = restored.displayCategory()
+            selectedMode = restored.sessionMode
+            optionValues = optionValues.overlaidWith(restoredModeDefaults)
+            limitAnswerPool = restored.limitAnswerPool
+            isGraded = restored.isGraded
+            allowMultipleGuesses = restored.allowMultipleGuesses
+            selectionMode = restored.selectionMode
+            selectedTags = restored.selectedTags
+            selectedDifficulties.clear()
+            selectedDifficulties.addAll(restored.selectedDifficulties)
+            excludeKnown = restored.excludeKnown
+            alphabetStart = restored.alphabetStart
+            alphabetEnd = restored.alphabetEnd
+            filterSide = restored.filterSide
+            cardOrderStart = restored.cardOrderStart
+            cardOrderEnd = restored.cardOrderEnd
+            timeValue = restored.timeValue
+            timeUnit = restored.timeUnit
+            filterType = restored.filterType
+            reviewThreshold = restored.reviewCountThreshold
+            reviewDirection = restored.reviewCountDirection
+            scoreThreshold = restored.scoreThreshold
+            scoreDirection = restored.scoreDirection
+            sortMode = restored.sortMode
+            sortDirection = restored.sortDirection
+            sortSide = restored.sortSide
+            numberOfCards = restored.numCards
+        }
+    }
+
     val toastMessage = viewModel.toastMessage
     LaunchedEffect(toastMessage) {
         if (toastMessage != null) {
@@ -330,9 +440,6 @@ fun CreateStudySessionDialog(
             viewModel.clearToastMessage()
         }
     }
-    var startSessionCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var showNotificationExplainer by remember { mutableStateOf(false) }
-
     // Shared by startSession and pinSession below - both need the exact same gathered
     // AutoSetConfig/effectiveAllowMultipleGuesses, just do different things with them afterward.
     fun buildSessionConfig(): Pair<AutoSetConfig, Boolean> {
@@ -428,18 +535,14 @@ fun CreateStudySessionDialog(
             freeformLayoutVertical != snapshot.freeformLayoutVertical
     } ?: false
 
+    // The HD voice / speech recognition / notification gating all now lives inside
+    // onStartSession itself (see SessionSetupFlow.kt), so this just gathers the config and calls it.
     val startSession: () -> Unit = {
         val (currentConfig, effectiveAllowMultipleGuesses) = buildSessionConfig()
-        val action =
-            { onStartSession(selectedMode, isWeighted, effectiveCardCount, quizPromptSide, numberOfAnswers,
-                showCorrectLetters, limitAnswerPool, isGraded, effectiveAllowMultipleGuesses,
-                maxMemoryTiles, gridDensity,
-                showCorrectWords, freeformLayoutVertical,currentConfig) }
-        if (selectedMode == SessionMode.AUDIO && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) action()
-            else if (!notificationPromptShown) { startSessionCallback = action; showNotificationExplainer = true }
-            else action() // Already explained: audio works in-app without the notification permission
-        } else action()
+        onStartSession(selectedMode, isWeighted, effectiveCardCount, quizPromptSide, numberOfAnswers,
+            showCorrectLetters, limitAnswerPool, isGraded, effectiveAllowMultipleGuesses,
+            maxMemoryTiles, gridDensity,
+            showCorrectWords, freeformLayoutVertical, currentConfig)
     }
 
     // The session-creation screen's Pin button: creates a new SessionPreset (a reusable
@@ -477,31 +580,6 @@ fun CreateStudySessionDialog(
             loadedPresetOverride = updated
             savedPresetSnapshot = PresetSnapshot(currentConfig, isWeighted, effectiveCardCount, quizPromptSide, numberOfAnswers, showCorrectLetters, limitAnswerPool, isGraded, effectiveAllowMultipleGuesses, maxMemoryTiles, gridDensity, freeformLayoutVertical)
         }
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(contract = ActivityResultContracts.RequestPermission()) { isGranted ->
-        startSessionCallback?.invoke()
-        startSessionCallback = null
-    }
-    if (showNotificationExplainer) {
-        // Explains the optional notification before the system asks for it. Either button starts the session.
-        ConfirmationDialog(
-            title = getText(R.string.notification_explainer_title),
-            text = getText(R.string.notification_explainer_desc),
-            confirmButtonText = getText(R.string.notification_explainer_allow),
-            onConfirm = {
-                showNotificationExplainer = false
-                onNotificationPromptShown()
-                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            },
-            dismissButtonText = getText(R.string.notification_explainer_not_now),
-            onDismiss = {
-                showNotificationExplainer = false
-                onNotificationPromptShown()
-                startSessionCallback?.invoke()
-                startSessionCallback = null
-            }
-        )
     }
 
     if (showPinPresetDialog) {
@@ -559,6 +637,20 @@ fun CreateStudySessionDialog(
                     tabs.forEach { id ->
                         Tab(selected = selectedTab == id, onClick = { selectedTab = id }, text = { Text(tabLabel(id)) })
                     }
+                }
+
+                // The boolean overload (not a MutableTransitionState) seeds its internal
+                // transition's initialState from `visible` itself, so if the banner is already
+                // due to show the moment the dialog first composes, that first appearance is
+                // instant - only a LATER flip of restoredSettingsDiffer (the user edits something
+                // into/out of matching) actually animates, which is exactly "animate it appearing
+                // and disappearing after the dialog is already open," not on open itself.
+                AnimatedVisibility(
+                    visible = restoredSettingsDiffer,
+                    enter = expandVertically(animationSpec = tween(300, easing = FastOutSlowInEasing)) + fadeIn(animationSpec = tween(300, easing = FastOutSlowInEasing)),
+                    exit = shrinkVertically(animationSpec = tween(200, easing = FastOutLinearInEasing)) + fadeOut(animationSpec = tween(200, easing = FastOutLinearInEasing))
+                ) {
+                    RestoredSettingsBanner(onApply = applyRestoredSettings)
                 }
 
                 Column(
@@ -663,7 +755,7 @@ fun CreateStudySessionDialog(
                     // Start Session alone gets the spotlight there.
                     val currentTabIndex = tabs.indexOf(selectedTab)
                     if (currentTabIndex in 0 until tabs.lastIndex) {
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = { selectedTab = tabs[currentTabIndex + 1] },
                             modifier = Modifier.defaultMinSize(minHeight = 56.dp),
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
@@ -673,6 +765,34 @@ fun CreateStudySessionDialog(
                     }
                     StartSessionButton(onStart = startSession, enabled = isButtonEnabled, dimensions = dimensions)
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Shown right under the tab row, on every tab, only while [CreateStudySessionDialog]'s current
+ * settings actually differ from the just-finished session it was opened from (see
+ * `restoredSettingsDiffer` there) - offers applying them instead of doing it silently, since this
+ * dialog otherwise opens exactly as if the caller had tapped Study Hub's own "+ Create Session."
+ */
+@Composable
+private fun RestoredSettingsBanner(onApply: () -> Unit) {
+    val dimensions = LocalStudiareDimensions.current
+    Surface(color = MaterialTheme.colorScheme.primaryContainer) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = dimensions.paddingLarge, vertical = dimensions.paddingSmall),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                getText(R.string.restore_previous_session_settings_desc),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onApply) {
+                Text(getText(R.string.restore_previous_session_settings_action))
             }
         }
     }

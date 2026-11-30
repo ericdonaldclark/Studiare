@@ -77,9 +77,14 @@ fun SortShortcutsSheetHost(
     onDismiss: () -> Unit,
     padding: PaddingValues,
     sortContent: @Composable () -> Unit,
+    // The sheet's headline - each caller's own screen name (e.g. "Decks", "Sets", "Study
+    // Sessions", "Pinned") rather than one generic title shared across every screen this host
+    // serves.
+    title: String,
     content: @Composable (PaddingValues) -> Unit
 ) {
     val isWideLayout = LocalIsDesktopWidth.current
+    val sheetOnLeft = net.ericclark.studiare.LocalSideSheetOnLeft.current
 
     if (isWideLayout) {
         // AnimatedVisibility's exit transition keeps composing its content for the duration of the
@@ -97,27 +102,36 @@ fun SortShortcutsSheetHost(
         val panelVisibleState = remember { MutableTransitionState(false) }
         panelVisibleState.targetState = sheetTab != null
 
+        val panel: @Composable () -> Unit = {
+            AnimatedVisibility(
+                visibleState = panelVisibleState,
+                enter = expandHorizontally(
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                    expandFrom = if (sheetOnLeft) Alignment.Start else Alignment.End
+                ) + fadeIn(animationSpec = motionScheme.defaultEffectsSpec()),
+                exit = shrinkHorizontally(
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                    shrinkTowards = if (sheetOnLeft) Alignment.Start else Alignment.End
+                ) + fadeOut(animationSpec = motionScheme.fastEffectsSpec())
+            ) {
+                Row {
+                    if (!sheetOnLeft) VerticalDivider()
+                    SortShortcutsSheetPanel(viewModel, screenId, lastSheetTab, onTabChange, onDismiss, sortContent, title, sheetOnLeft)
+                    if (sheetOnLeft) VerticalDivider()
+                }
+            }
+        }
         Row(modifier = Modifier.padding(padding).fillMaxSize()) {
+            if (sheetOnLeft) panel()
             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 content(PaddingValues(0.dp))
             }
-            AnimatedVisibility(
-                visibleState = panelVisibleState,
-                enter = expandHorizontally(animationSpec = motionScheme.defaultSpatialSpec(), expandFrom = Alignment.End) +
-                    fadeIn(animationSpec = motionScheme.defaultEffectsSpec()),
-                exit = shrinkHorizontally(animationSpec = motionScheme.defaultSpatialSpec(), shrinkTowards = Alignment.End) +
-                    fadeOut(animationSpec = motionScheme.fastEffectsSpec())
-            ) {
-                Row {
-                    VerticalDivider()
-                    SortShortcutsSheetPanel(viewModel, screenId, lastSheetTab, onTabChange, onDismiss, sortContent)
-                }
-            }
+            if (!sheetOnLeft) panel()
         }
     } else {
         content(padding)
         if (sheetTab != null) {
-            SortShortcutsSheetModal(viewModel, screenId, sheetTab, onTabChange, onDismiss, sortContent)
+            SortShortcutsSheetModal(viewModel, screenId, sheetTab, onTabChange, onDismiss, sortContent, title, sheetOnLeft)
         }
     }
 }
@@ -130,19 +144,25 @@ private fun SortShortcutsSheetModal(
     sheetTab: SortShortcutsSheetTab,
     onTabChange: (SortShortcutsSheetTab) -> Unit,
     onDismiss: () -> Unit,
-    sortContent: @Composable () -> Unit
+    sortContent: @Composable () -> Unit,
+    title: String,
+    sheetOnLeft: Boolean
 ) {
     val dimensions = LocalStudiareDimensions.current
     AnimatedDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        contentAlignment = Alignment.CenterEnd,
-        enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
-        exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+        contentAlignment = if (sheetOnLeft) Alignment.CenterStart else Alignment.CenterEnd,
+        enter = slideInHorizontally(initialOffsetX = { if (sheetOnLeft) -it else it }) + fadeIn(),
+        exit = slideOutHorizontally(targetOffsetX = { if (sheetOnLeft) -it else it }) + fadeOut()
     ) {
         Surface(
             modifier = Modifier.fillMaxHeight().widthIn(max = 400.dp),
-            shape = RoundedCornerShape(topStart = dimensions.cornerRadiusLarge, bottomStart = dimensions.cornerRadiusLarge),
+            shape = if (sheetOnLeft) {
+                RoundedCornerShape(topEnd = dimensions.cornerRadiusLarge, bottomEnd = dimensions.cornerRadiusLarge)
+            } else {
+                RoundedCornerShape(topStart = dimensions.cornerRadiusLarge, bottomStart = dimensions.cornerRadiusLarge)
+            },
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp
         ) {
@@ -153,6 +173,7 @@ private fun SortShortcutsSheetModal(
                 onTabChange = onTabChange,
                 onClose = onDismiss,
                 sortContent = sortContent,
+                title = title,
                 modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
             )
         }
@@ -167,7 +188,9 @@ private fun SortShortcutsSheetPanel(
     sheetTab: SortShortcutsSheetTab,
     onTabChange: (SortShortcutsSheetTab) -> Unit,
     onDismiss: () -> Unit,
-    sortContent: @Composable () -> Unit
+    sortContent: @Composable () -> Unit,
+    title: String,
+    sheetOnLeft: Boolean
 ) {
     val dimensions = LocalStudiareDimensions.current
     Surface(
@@ -181,6 +204,7 @@ private fun SortShortcutsSheetPanel(
             onTabChange = onTabChange,
             onClose = onDismiss,
             sortContent = sortContent,
+            title = title,
             modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
         )
     }
@@ -195,6 +219,7 @@ private fun SortShortcutsSheetBody(
     onTabChange: (SortShortcutsSheetTab) -> Unit,
     onClose: () -> Unit,
     sortContent: @Composable () -> Unit,
+    title: String,
     modifier: Modifier = Modifier
 ) {
     val dimensions = LocalStudiareDimensions.current
@@ -213,7 +238,7 @@ private fun SortShortcutsSheetBody(
 
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text(getText(R.string.sort_shortcuts_sheet_title), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             IconButton(onClick = onClose) {
                 Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized))
             }

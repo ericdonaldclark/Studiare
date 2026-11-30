@@ -1,5 +1,6 @@
 package net.ericclark.studiare.screens.UI_Components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -195,5 +196,39 @@ internal fun ModeDefaultsSettingsContent(viewModel: FlashcardViewModel, snackbar
             },
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) { Text(getText(R.string.reset_to_default)) }
+
+        // Global (not per category/mode, unlike everything above) - Timed Session can be turned
+        // on for any mode, so its notification toggle lives here rather than under one chip pair.
+        HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingMedium))
+        Text(
+            getText(R.string.timed_session_notifications_toggle),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(bottom = dimensions.paddingSmall)
+        )
+        run {
+            val timedSessionNotificationsEnabled by viewModel.timedSessionNotificationsEnabled.collectAsState()
+            val (gatedTimedNotificationsEnabled, onTimedNotificationsCheckedChange) =
+                net.ericclark.studiare.screens.UI_Components.rememberNotificationGatedToggle(
+                    checked = timedSessionNotificationsEnabled,
+                    onCheckedChange = { viewModel.setTimedSessionNotificationsEnabled(it) }
+                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onTimedNotificationsCheckedChange(!gatedTimedNotificationsEnabled) }
+                    .padding(vertical = dimensions.paddingSmall)
+            ) {
+                Text(
+                    getText(R.string.timed_session_notifications_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                StudiareSwitch(checked = gatedTimedNotificationsEnabled, onCheckedChange = onTimedNotificationsCheckedChange)
+            }
+        }
     }
 }

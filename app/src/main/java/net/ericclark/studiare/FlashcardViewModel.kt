@@ -73,6 +73,23 @@ sealed class PaneDestination(val paneKey: String) {
 }
 
 /**
+ * The pane-stack equivalent of [NavController.realSetManagerAncestors] (CommonCards.kt) - the
+ * deck ids with a genuine [PaneDestination.SetManager] pane currently on [paneStack], in stack
+ * order (root first), resolved to their [Deck] via [allDecks], with [currentDeckId] itself dropped
+ * from the end if the current pane happens to be one of the matches. Drives [BreadcrumbsBar]'s
+ * displayed trail (when shown inside a pane) from the real pane-stack history instead of the full
+ * `parentDeckId` hierarchy - a flat jump (e.g. Home's own nested-set carousel pushing straight to
+ * `StudyModeSelection` after `DeckList`, never pushing the parent deck's own `SetManager` pane)
+ * must NOT show that parent as an ancestor, since there's no real pane left to go back to.
+ */
+fun paneStackSetManagerAncestors(paneStack: List<PaneDestination>, allDecks: List<Deck>, currentDeckId: String): List<Deck> {
+    val matches = paneStack.mapNotNull { dest ->
+        (dest as? PaneDestination.SetManager)?.let { sm -> allDecks.find { it.id == sm.deckId } }
+    }
+    return if (matches.lastOrNull()?.id == currentDeckId) matches.dropLast(1) else matches
+}
+
+/**
  * The main ViewModel for the application. It handles business logic and delegates
  * infrastructure/syncing/audio/study operations to specialized Managers.
  */
@@ -426,6 +443,64 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     var studyState by mutableStateOf<StudyState?>(null)
         private set
 
+    // Confirmation gate for leaving a study-mode screen (back arrow or hardware/gesture back) while
+    // a Timed Session is running without Pause Outside Session on - see attemptLeaveStudySession.
+    var showLeaveTimedSessionDialog by mutableStateOf(false)
+        private set
+    private var pendingLeaveStudySessionAction: (() -> Unit)? = null
+
+    /**
+     * There's no genuine reason to leave a running Timed Session for the rest of the app - unlike
+     * backgrounding the whole app, which has its own separate real-world reasons - when Pause
+     * Outside Session is off, so this gates [onProceed] (the actual navigation) behind a
+     * confirmation dialog in that one case, and calls it immediately otherwise. Shared by every
+     * study-mode route's back arrow and the hardware/gesture back handler (see
+     * StudySessionScreenLifecycle in MainActivity.kt).
+     */
+    fun attemptLeaveStudySession(onProceed: () -> Unit) {
+        val state = studyState
+        val atRisk = state != null && !state.isComplete && state.timedSessionEnabled && !state.timedSessionPauseOutsideSession
+        if (atRisk) {
+            pendingLeaveStudySessionAction = onProceed
+            showLeaveTimedSessionDialog = true
+            // The countdown would otherwise keep running while the user decides what to do -
+            // see pauseTimedSessionCountdown's own doc comment for why this needs its own call
+            // rather than reusing pauseSessionClock.
+            studySessionManager.pauseTimedSessionCountdown()
+        } else {
+            onProceed()
+        }
+    }
+
+    /** "Leave (delete session)": discards the session outright (same pin-protects-from-deletion
+     *  policy as every other exit path - see [StudySessionManager.deleteCurrentStudySession]). */
+    fun confirmLeaveTimedSessionDelete() {
+        deleteCurrentStudySession()
+        completeLeaveStudySession()
+    }
+
+    /** "Leave (restart and save)": keeps the session, but resets its progress and both clocks back
+     *  to the start, so resuming it later is a genuine fresh attempt rather than a stale one. */
+    fun confirmLeaveTimedSessionRestartAndSave() {
+        studySessionManager.restartCurrentStudySession()
+        completeLeaveStudySession()
+    }
+
+    /** "Remain": closes the dialog without leaving, and resumes the countdown that was paused
+     *  while it was up (see [attemptLeaveStudySession]). */
+    fun dismissLeaveTimedSessionDialog() {
+        pendingLeaveStudySessionAction = null
+        showLeaveTimedSessionDialog = false
+        studySessionManager.resumeTimedSessionCountdown()
+    }
+
+    private fun completeLeaveStudySession() {
+        val proceed = pendingLeaveStudySessionAction
+        pendingLeaveStudySessionAction = null
+        showLeaveTimedSessionDialog = false
+        proceed?.invoke()
+    }
+
     // CreateStudySessionDialog is a plain overlay (shown by AppNavigation, a sibling of the
     // NavHost, not one of its destinations) rather than its own nav destination, so whatever
     // screen was already on screen stays composed and visible - and dimmed - behind it, instead of
@@ -436,8 +511,13 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     var pendingCreateSession by mutableStateOf<PendingCreateSession?>(null)
         private set
 
-    fun requestCreateSession(deck: DeckWithCards, category: StudyCategory, presetId: String? = null) {
-        pendingCreateSession = PendingCreateSession(deck, category, presetId)
+    fun requestCreateSession(
+        deck: DeckWithCards,
+        category: StudyCategory,
+        presetId: String? = null,
+        restoredSettings: SessionPreset? = null
+    ) {
+        pendingCreateSession = PendingCreateSession(deck, category, presetId, restoredSettings)
     }
 
     fun clearPendingCreateSession() {
@@ -553,6 +633,7 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+
     // ── Settings screen navigation ────────────────────────────────────────────
     // Held here (not as rememberSaveable inside SettingsScreen) so it survives the Settings
     // NavBackStackEntry being destroyed and recreated when you leave via another dock tab and
@@ -653,6 +734,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val disableCardFlipAnimations: StateFlow<Boolean> = preferenceManager.disableCardFlipAnimationsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    // Read in MainActivity's always-composing top-level content (like reduceMotion above) to
+    // drive LocalSideSheetOnLeft, so WhileSubscribed never actually unsubscribes in practice.
+    val sideSheetOnLeft: StateFlow<Boolean> = preferenceManager.sideSheetOnLeftFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     // Eagerly (not WhileSubscribed): these are read almost nowhere but Settings, so with
     // WhileSubscribed they'd all start their first real DataStore subscription together the
     // moment Settings first composes — ~10 flows launching their first collection at once was
@@ -749,6 +834,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
     val backupLastRunSuccess: StateFlow<Boolean?> = preferenceManager.backupLastRunSuccessFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val backupLastRunFailureReason: StateFlow<BackupFailureReason?> = preferenceManager.backupLastRunFailureReasonFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val backupNotificationsEnabled: StateFlow<Boolean> = preferenceManager.backupNotificationsEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val driveBackupAccountEmail: StateFlow<String?> = preferenceManager.driveBackupAccountEmailFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val driveBackupFolderId: StateFlow<String?> = preferenceManager.driveBackupFolderIdFlow
@@ -779,8 +868,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
                 when (event) {
                     Lifecycle.Event.ON_STOP -> {
                         studySessionManager.pauseSessionClock()
-                        studySessionManager.timedSessionNotificationSnapshot()?.let { snapshot ->
-                            TimedSessionNotificationService.start(getApplication(), snapshot)
+                        if (timedSessionNotificationsEnabled.value) {
+                            studySessionManager.timedSessionNotificationSnapshot()?.let { snapshot ->
+                                TimedSessionNotificationService.start(getApplication(), snapshot)
+                            }
                         }
                     }
                     Lifecycle.Event.ON_START -> {
@@ -822,6 +913,7 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
                             .apply { if (state.destination == BackupDestination.DRIVE) setRequiredNetworkType(NetworkType.CONNECTED) }
                             .build()
                         val request = PeriodicWorkRequestBuilder<ScheduledBackupWorker>(repeatInterval, timeUnit)
+                            .setInputData(androidx.work.workDataOf(ScheduledBackupWorker.EXTRA_IS_AUTOMATIC to true))
                             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, WorkRequest.MIN_BACKOFF_MILLIS, TimeUnit.MILLISECONDS)
                             .setConstraints(constraints)
                             .build()
@@ -1219,13 +1311,20 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { preferenceManager.clearDriveBackupConnection() }
     }
 
-    /** Enqueues an immediate one-off run of the exact same worker the periodic schedule uses. */
+    /** Enqueues an immediate one-off run of the exact same worker the periodic schedule uses.
+     *  Tagged as not-automatic (see [ScheduledBackupWorker.EXTRA_IS_AUTOMATIC]) so it never posts a
+     *  result notification - the user triggering this is already watching the screen for it. */
     fun triggerScheduledBackupNow() {
         val request = OneTimeWorkRequestBuilder<ScheduledBackupWorker>()
+            .setInputData(androidx.work.workDataOf(ScheduledBackupWorker.EXTRA_IS_AUTOMATIC to false))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, WorkRequest.MIN_BACKOFF_MILLIS, TimeUnit.MILLISECONDS)
             .build()
         WorkManager.getInstance(getApplication())
             .enqueueUniqueWork(ScheduledBackupWorker.MANUAL_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+    }
+
+    fun setBackupNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferenceManager.setBackupNotificationsEnabled(enabled) }
     }
 
     // --- Delegation to AuthAndSyncManager ---
@@ -1391,6 +1490,21 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     val notificationPromptShown: StateFlow<Boolean> = preferenceManager.notificationPromptShownFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     fun markNotificationPromptShown() { viewModelScope.launch { preferenceManager.setNotificationPromptShown(true) } }
+
+    // Per-feature notification toggles - see SessionSetupFlow.kt for where these get their
+    // first-run ask, and SettingsNotifications.kt's rememberNotificationGatedToggle for the
+    // permission-request flow both the Settings rows and the setup-flow steps share.
+    val audioSessionNotificationsEnabled: StateFlow<Boolean> = preferenceManager.audioSessionNotificationsEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun setAudioSessionNotificationsEnabled(enabled: Boolean) { viewModelScope.launch { preferenceManager.setAudioSessionNotificationsEnabled(enabled) } }
+
+    val timedSessionNotificationsEnabled: StateFlow<Boolean> = preferenceManager.timedSessionNotificationsEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun setTimedSessionNotificationsEnabled(enabled: Boolean) { viewModelScope.launch { preferenceManager.setTimedSessionNotificationsEnabled(enabled) } }
+
+    val hasPromptedTimedSessionNotifications: StateFlow<Boolean> = preferenceManager.hasPromptedTimedSessionNotificationsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun markTimedSessionNotificationPromptShown() { viewModelScope.launch { preferenceManager.setHasPromptedTimedSessionNotifications(true) } }
     // Debug: the saved-preferences table
     val savedPreferences: StateFlow<List<PreferenceEntry>> = preferenceManager.preferenceEntries
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -1806,6 +1920,7 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     fun setReduceMotion(enabled: Boolean) { viewModelScope.launch { preferenceManager.setReduceMotion(enabled) } }
     fun setDisableCardFlipAnimations(enabled: Boolean) { viewModelScope.launch { preferenceManager.setDisableCardFlipAnimations(enabled) } }
     fun setAlwaysOpenBulkEditor(enabled: Boolean) { viewModelScope.launch { preferenceManager.setAlwaysOpenBulkEditor(enabled) } }
+    fun setSideSheetOnLeft(enabled: Boolean) { viewModelScope.launch { preferenceManager.setSideSheetOnLeft(enabled) } }
     private fun markTutorialSeen() { viewModelScope.launch { preferenceManager.setHasSeenTutorial(true) } }
     fun setLastStudyCategory(category: StudyCategory) { viewModelScope.launch { preferenceManager.setLastStudyCategory(category.name) } }
     fun setSortTagsByDateCreated(enabled: Boolean) { viewModelScope.launch { preferenceManager.setSortTagsByDateCreated(enabled) } }

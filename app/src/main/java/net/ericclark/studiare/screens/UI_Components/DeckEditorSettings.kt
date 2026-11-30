@@ -216,7 +216,7 @@ fun <T> ExpressiveDropdownMenuField(
 }
 
 @Composable
-fun DeckStats(deckWithCards: DeckWithCards) {
+fun DeckStats(deckWithCards: DeckWithCards, showTitle: Boolean = true) {
     val dimensions = LocalStudiareDimensions.current
     val difficultyCounts = deckWithCards.cards.groupingBy { it.difficulty }.eachCount()
     val dateFormat = remember { SimpleDateFormat("MM/dd/yy, h:mm a", Locale.getDefault()) }
@@ -238,14 +238,18 @@ fun DeckStats(deckWithCards: DeckWithCards) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) // Stronger contrast
     ) {
         Column(modifier = Modifier.padding(vertical = dimensions.paddingSmall)) {
-            Text(
-                getText(R.string.deck_statistics),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.paddingLarge)
-            )
-            Spacer(Modifier.height(dimensions.spacingSmall))
+            // Omitted when this is already the Statistics tab's own headline (the Simple/Bulk
+            // Editor side sheet) - showing both duplicated the same text twice in the same tab.
+            if (showTitle) {
+                Text(
+                    getText(R.string.deck_statistics),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.paddingLarge)
+                )
+                Spacer(Modifier.height(dimensions.spacingSmall))
+            }
 
             var row = 0
             SettingsInfoRow(getText(R.string.date_created), dateFormat.format(Date(deckWithCards.deck.createdAt)), isAlternate = row++ % 2 == 1, alternateColor = alternateRowColor)
@@ -310,46 +314,6 @@ fun DeckStats(deckWithCards: DeckWithCards) {
             SettingsInfoRow("Daily New Card Limit", "${deckWithCards.deck.dailyNewCardLimit}", isAlternate = metaRow++ % 2 == 1, alternateColor = alternateRowColor)
             SettingsInfoRow("Daily Review Limit", "${deckWithCards.deck.dailyReviewLimit}", isAlternate = metaRow++ % 2 == 1, alternateColor = alternateRowColor)
             SettingsInfoRow("Pinned", if (deckWithCards.deck.isPinned) "Yes" else "No", isAlternate = metaRow++ % 2 == 1, alternateColor = alternateRowColor)
-        }
-    }
-}
-
-/** [DeckStats] in a dialog with a Close button — used by the Bulk Editor's toolbar (Simple Editor
- *  shows the bare [DeckStats] directly as its side sheet's Statistics tab instead). */
-@Composable
-fun DeckInfoDialog(deckWithCards: DeckWithCards, onDismiss: () -> Unit) {
-    val dimensions = LocalStudiareDimensions.current
-    // Previously: a bare Column with no Card/Surface of its own and no scroll modifier anywhere
-    // in the chain, so the platform's own dialog window chrome (different corner radius than the
-    // rest of the app) showed through, and content taller than the dialog was just hard-clipped
-    // with nothing to scroll. Matches the Card + fillMaxHeight(0.85f) + scrollable-column pattern
-    // used by AdvancedDeckEditorDialog/RichTextEditorDialog.
-    AnimatedDialog(
-        onDismissRequest = onDismiss,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Card(
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.85f),
-            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-        ) {
-            Column(modifier = Modifier.padding(top = dimensions.paddingSmall)) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    DeckStats(deckWithCards = deckWithCards)
-                }
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = dimensions.paddingLarge, vertical = dimensions.spacingMedium)
-                ) {
-                    Text(getText(R.string.close_capitalized))
-                }
-            }
         }
     }
 }

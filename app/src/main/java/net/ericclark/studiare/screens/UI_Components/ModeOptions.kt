@@ -235,7 +235,12 @@ private fun ValueStepper(
             onCommit = onTextCommit,
             isValid = isValid,
             allowDecimal = allowDecimal,
-            fontSize = 20.sp
+            fontSize = 20.sp,
+            // Capped the same way CountPicker caps its own pill: left uncapped, an unweighted
+            // Row child still gets the Row's full incoming max width, so the pill's inner
+            // fillMaxWidth Box would greedily claim the whole row and crowd the +/- buttons to
+            // its far edges instead of sitting snugly between them.
+            modifier = Modifier.widthIn(max = 120.dp)
         )
         Spacer(Modifier.width(dimensions.spacingSmall))
         TooltipFilledTonalIconButton(description = increaseDescription, onClick = onIncrease, enabled = canIncrease) {
@@ -532,7 +537,6 @@ object TimedSession : ModeOption(R.string.timed_session, dialogSection = true, s
             // Pause Timer Outside Session and Display Frequency live under Timed Session itself,
             // not as their own top-level options - see their own isVisible overrides (always
             // false) and the explanation on each.
-            HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingSmall))
             TimedSessionPauseOutsideSession.Control(values, context, onChange)
             TimedSessionDisplayUpdateSecondsUnder60.Control(values, context, onChange)
         }

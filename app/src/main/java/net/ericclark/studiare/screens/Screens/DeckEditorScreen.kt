@@ -38,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -66,6 +67,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavController
 import net.ericclark.studiare.components.*
 import net.ericclark.studiare.BuildConfig
+import net.ericclark.studiare.BreadcrumbsBar
+import net.ericclark.studiare.navigateBreadcrumbTo
+import net.ericclark.studiare.realSetManagerAncestors
 import net.ericclark.studiare.CustomTopAppBar
 import net.ericclark.studiare.LocalNavAnimatedVisibilityScope
 import kotlinx.coroutines.flow.first
@@ -745,7 +749,7 @@ fun DeckEditorScreen(
     // re-sorting the in-memory `cards` via applySorting), matching the Simple Editor's Sort tab's
     // own live-apply behavior, even though nothing is actually saved to the database until Save.
     val deckEditorStatisticsContent: @Composable () -> Unit = {
-        deckWithCards?.let { net.ericclark.studiare.screens.UI_Components.DeckStats(deckWithCards = it) }
+        deckWithCards?.let { net.ericclark.studiare.screens.UI_Components.DeckStats(deckWithCards = it, showTitle = false) }
     }
     val deckEditorSortContent: @Composable () -> Unit = {
         net.ericclark.studiare.screens.UI_Components.DeckCardOrderContent(
@@ -1171,6 +1175,7 @@ fun DeckEditorScreen(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
         floatingActionButtonPosition = if (windowWidthSizeClass == WindowWidthSizeClass.Compact) FabPosition.Center else FabPosition.End,
         topBar = {
+            Column {
             CustomTopAppBar(
                 viewModel = viewModel,
                 screenId = ShortcutScreen.DECK_EDITOR,
@@ -1241,6 +1246,8 @@ fun DeckEditorScreen(
                             Text(getText(R.string.simple_editor))
                         }
                     }
+                },
+                sheetButton = {
                     net.ericclark.studiare.screens.UI_Components.DeckEditorSheetButton(
                         onClick = {
                             deckEditorSheetTab = if (deckEditorSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.STATISTICS
@@ -1249,6 +1256,16 @@ fun DeckEditorScreen(
                 },
                 suppressShortcutsButton = true
             )
+            deckWithCards?.let { deck ->
+                BreadcrumbsBar(
+                    currentDeck = deck.deck,
+                    ancestorDecks = navController.realSetManagerAncestors(allDecksState.map { it.deck }, deck.deck.id),
+                    onNavigateHome = { navController.navigate("deckList") { popUpTo(0) } },
+                    onNavigateToDeck = { deckId -> navController.navigateBreadcrumbTo(deckId) }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
+            }
         },
         floatingActionButton = {
             if (selection.inSelectionMode) {
@@ -1260,7 +1277,16 @@ fun DeckEditorScreen(
                 // in/out as the selection count crosses between 1 and 2+ — kept close to the right
                 // edge too, so it surfaces right next to Select All/Close instead of appearing
                 // off-screen at a scrolled-away end of the list.
-                val cardActions = remember(selection.selected, filteredCards.toList(), selectionCards) {
+                // The 4th key is a value snapshot (not an identity one): selectionCards holds
+                // long-lived CardEditorState instances whose isPinned/isKnown are MutableStates
+                // mutated in place (setPinnedForSelection/setKnownForSelection below never replace
+                // the CardEditorState itself), so the list's own identity/structural equality never
+                // changes just from toggling one - without this, the pin/known action below would
+                // go stale (keep showing the action just clicked) until something else forced a
+                // different key, instead of flipping to the opposite action right away.
+                val selectedAttributeSnapshot = selectionCards.filter { it.id in selection.selected }
+                    .map { it.isPinned.value to it.isKnown.value }
+                val cardActions = remember(selection.selected, filteredCards.toList(), selectionCards, selectedAttributeSnapshot) {
                     val selectAll = SelectionAction(
                         id = "selectAll",
                         icon = Icons.Default.SelectAll,
@@ -1270,40 +1296,49 @@ fun DeckEditorScreen(
                     if (selection.selected.isEmpty()) {
                         listOf(selectAll)
                     } else {
-                        val others = listOf(
+                        val selectedCardStates = selectionCards.filter { it.id in selection.selected }
+                        val pinAction = if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedCardStates) { it.isPinned.value }) {
                             SelectionAction(
                                 id = "unpin",
                                 icon = Icons.Outlined.PushPin,
                                 label = getText(context, R.string.mark_as_not_pinned),
                                 onClick = { setPinnedForSelection(selection.selected, false) }
-                            ),
+                            )
+                        } else {
                             SelectionAction(
                                 id = "pin",
                                 icon = Icons.Default.PushPin,
                                 label = getText(context, R.string.mark_as_pinned),
                                 onClick = { setPinnedForSelection(selection.selected, true) }
-                            ),
+                            )
+                        }
+                        val knownAction = if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedCardStates) { it.isKnown.value }) {
                             SelectionAction(
                                 id = "unknown",
                                 icon = Icons.Default.Close,
                                 label = getText(context, R.string.mark_as_not_known),
                                 iconContent = {
                                     net.ericclark.studiare.components.MaterialSymbol(
-                                        codepoint = net.ericclark.studiare.components.MaterialSymbols.PRELIMINARY,
+                                        codepoint = net.ericclark.studiare.components.MaterialSymbols.PENDING,
                                         contentDescription = null,
                                         fill = 0f,
-                                        size = 30.dp
+                                        size = 24.dp
                                     )
                                 },
                                 onClick = { setKnownForSelection(selection.selected, false) }
-                            ),
+                            )
+                        } else {
                             SelectionAction(
                                 id = "known",
                                 icon = Icons.Default.Check,
                                 label = getText(context, R.string.mark_as_known),
                                 iconContent = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
                                 onClick = { setKnownForSelection(selection.selected, true) }
-                            ),
+                            )
+                        }
+                        val others = listOf(
+                            pinAction,
+                            knownAction,
                             SelectionAction(
                                 id = "tag",
                                 icon = Icons.Default.Label,
@@ -1461,7 +1496,8 @@ fun DeckEditorScreen(
             // Looser than the Simple Editor's own LocalIsDesktopWidth default - docks starting at
             // the same width this screen's old inline wide-screen stats column already appeared
             // at, so Deck Statistics stays visible under the same circumstances as before.
-            isWideLayout = windowWidthSizeClass != WindowWidthSizeClass.Compact
+            isWideLayout = windowWidthSizeClass != WindowWidthSizeClass.Compact,
+            title = getText(R.string.bulk_editor)
         ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize()) {
             // Gated on mainContentReady (see its declaration above) so the card list's genuinely
@@ -1791,7 +1827,8 @@ fun DeckEditorScreen(
         selectedDifficulty = filterDifficulty,
         onDifficultySelected = { d -> filterDifficulty = d },
         selectedKnownStates = filterKnownStates,
-        onToggleKnown = { k -> filterKnownStates = if (k in filterKnownStates) filterKnownStates - k else filterKnownStates + k }
+        onToggleKnown = { k -> filterKnownStates = if (k in filterKnownStates) filterKnownStates - k else filterKnownStates + k },
+        extraBottomSpacing = 32.dp
     )
 
     FloatingFilterOverlay(
@@ -1806,7 +1843,12 @@ fun DeckEditorScreen(
         selectedDifficulty = selectionFilterDifficulty,
         onDifficultySelected = { d -> selectionFilterDifficulty = d },
         selectedKnownStates = selectionFilterKnownStates,
-        onToggleKnown = { k -> selectionFilterKnownStates = if (k in selectionFilterKnownStates) selectionFilterKnownStates - k else selectionFilterKnownStates + k }
+        onToggleKnown = { k -> selectionFilterKnownStates = if (k in selectionFilterKnownStates) selectionFilterKnownStates - k else selectionFilterKnownStates + k },
+        // Taller than the non-selection overlay's clearance: selection mode's own bottom content
+        // (Scaffold's floatingActionButton slot here) stacks two rows - the scroll/filter/sort
+        // HorizontalFloatingToolbar, then the SelectionActionBar + Close FAB row below it - not
+        // the single-row toolbar the base 96.dp + 32.dp clearance was sized for.
+        extraBottomSpacing = 112.dp
     )
 
     if (showSelectionSortDialog) {

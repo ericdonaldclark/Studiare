@@ -240,6 +240,7 @@ class StudySessionManager(
     }
 
     fun restartSession(session: ActiveSession): ActiveSession {
+        val now = System.currentTimeMillis()
         val reset = session.copy(
             currentCardIndex = 0,
             furthestCardIndex = 0,
@@ -249,13 +250,42 @@ class StudySessionManager(
             isFlipped = false,
             firstTryCorrectCount = 0,
             hasAttempted = false,
-            lastAccessed = System.currentTimeMillis(),
+            lastAccessed = now,
             mcOptions = emptyMap(),
+            matchedPairs = emptyList(),
             incorrectCardIds = emptyList(),
-            wordSearchFoundWordIds = emptySet()
+            attemptedCardIds = emptyList(),
+            wordSearchFoundWordIds = emptySet(),
+            // Fresh clocks - without this, restarting a session that's already spent time (or
+            // already timed out) would carry that over and, for a Timed Session, could immediately
+            // time out again instead of genuinely starting over. See restartSameSession's matching
+            // comment, which already reset these for its own call sites.
+            accumulatedTimeSeconds = 0,
+            sessionResumedAt = now,
+            endedByTimeout = false,
+            timedSessionAccumulatedSeconds = 0,
+            timedSessionResumedAt = now,
+            // With "pause outside session" off, timedSessionResumedAt alone would start the
+            // countdown ticking in real time from this very instant - even though the session is
+            // dormant (just saved, not reopened) - so reopening it after any delay could land
+            // straight on "time's up" instead of the full fresh duration the user just asked to
+            // restart. This flag makes resumeStudySession re-anchor the clock to the moment it's
+            // actually reopened instead, exactly once.
+            timedSessionNeedsFreshStart = true
         )
         saveSession(reset)
         return reset
+    }
+
+    /** "Restart and save" from [FlashcardViewModel.attemptLeaveStudySession]'s confirmation
+     *  dialog: resets the in-progress session back to its start (same as [restartSession], just
+     *  looked up from the live [StudyState] instead of an [ActiveSession] the caller already has
+     *  on hand) and clears the live state so the screen can be left. */
+    fun restartCurrentStudySession() {
+        getStudyState()?.let { state ->
+            getAllActiveSessions().firstOrNull { it.id == state.sessionId }?.let { session -> restartSession(session) }
+        }
+        endStudySession()
     }
 
     fun resumeStudySession(session: ActiveSession) {
@@ -263,7 +293,10 @@ class StudySessionManager(
         val cardsInOrder = session.shuffledCardIds.mapNotNull { id -> deck.cards.find { it.id == id } }
         val resumeNow = System.currentTimeMillis()
 
-        saveSession(session.copy(lastAccessed = resumeNow))
+        // Consumed here, exactly once - see ActiveSession.timedSessionNeedsFreshStart's own doc
+        // comment for why a plain restart can't just rely on the usual "off = never reset the
+        // anchor" rule below.
+        saveSession(session.copy(lastAccessed = resumeNow, timedSessionNeedsFreshStart = false))
 
         val cwInputs = session.crosswordUserInputs.mapValues { it.value.first() }
         val completedIds = if (session.showCorrectWords) {
@@ -400,11 +433,13 @@ class StudySessionManager(
             timedSessionDisplayUpdateSecondsUnder60 = session.timedSessionDisplayUpdateSecondsUnder60,
             timedSessionDisplayUpdateSecondsOver60 = session.timedSessionDisplayUpdateSecondsOver60,
             timedSessionAccumulatedSeconds = session.timedSessionAccumulatedSeconds,
-            // Only reset to "now" if this timer actually pauses outside the session - when it
-            // doesn't, timedSessionResumedAt must stay exactly as persisted, since it's the fixed
-            // anchor real-time elapsed is measured from, and resetting it here would silently grant
-            // extra time for however long the session sat dormant.
-            timedSessionResumedAt = if (session.timedSessionPauseOutsideSession) resumeNow else session.timedSessionResumedAt,
+            // Only reset to "now" if this timer actually pauses outside the session, OR this
+            // specific session was just restarted and has never been reopened since
+            // (timedSessionNeedsFreshStart - see its own doc comment) - otherwise
+            // timedSessionResumedAt must stay exactly as persisted, since it's the fixed anchor
+            // real-time elapsed is measured from, and resetting it here would silently grant extra
+            // time for however long the session sat dormant.
+            timedSessionResumedAt = if (session.timedSessionPauseOutsideSession || session.timedSessionNeedsFreshStart) resumeNow else session.timedSessionResumedAt,
             endedByTimeout = session.endedByTimeout
         )
         setStudyState(newState)
@@ -507,6 +542,37 @@ class StudySessionManager(
         }
         updateAndSaveStudyState(updated)
         if (state.timedSessionEnabled && state.timedSessionPauseOutsideSession) scheduleTimeoutCheck()
+    }
+
+    /**
+     * Freezes Timed Session's own countdown clock unconditionally - regardless of "pause outside
+     * session" - and cancels its pending auto-end job. Used only while the leave-confirmation
+     * dialog from [net.ericclark.studiare.FlashcardViewModel.attemptLeaveStudySession] is up: that
+     * dialog only ever appears when "pause outside session" is off (an at-risk session already
+     * pauses itself otherwise), so [pauseSessionClock] alone wouldn't touch this clock at all - the
+     * user shouldn't lose countdown time just deciding what to do. Resumed by
+     * [resumeTimedSessionCountdown] on "Remain in session"; either "Leave" choice ends or resets
+     * the session instead, so there's nothing left to resume.
+     */
+    fun pauseTimedSessionCountdown() {
+        val state = getStudyState() ?: return
+        if (!state.timedSessionEnabled || state.isComplete) return
+        val now = System.currentTimeMillis()
+        updateAndSaveStudyState(
+            state.copy(
+                timedSessionAccumulatedSeconds = state.timedSessionAccumulatedSeconds + (now - state.timedSessionResumedAt) / 1000,
+                timedSessionResumedAt = now
+            )
+        )
+        cancelTimeoutCheck()
+    }
+
+    /** Undoes [pauseTimedSessionCountdown] - see its doc comment. */
+    fun resumeTimedSessionCountdown() {
+        val state = getStudyState() ?: return
+        if (!state.timedSessionEnabled || state.isComplete) return
+        updateAndSaveStudyState(state.copy(timedSessionResumedAt = System.currentTimeMillis()))
+        scheduleTimeoutCheck()
     }
 
     private var timeoutJob: kotlinx.coroutines.Job? = null

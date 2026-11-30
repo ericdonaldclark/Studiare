@@ -643,18 +643,31 @@ fun StudySplitButton(
     var expanded by remember { mutableStateOf(false) }
     val dimensions = LocalStudiareDimensions.current
 
-    // 1. Create the asymmetric shape for the Left (Leading) button
+    // M3's own split button spec uses a fixed 4.dp "inner corner" for the facing edge regardless
+    // of the button's overall size (SplitButtonSmallTokens.InnerCornerCornerSize) - a small fixed
+    // constant rather than this app's own cornerRadiusSmall, which scales with spacing mode
+    // (6/8/12.dp across Compact/Normal/Comfortable) and was too pronounced a curve once scaled up,
+    // especially in Comfortable mode.
+    val innerCorner = 4.dp
+
+    // 1. Create the asymmetric shape for the Left (Leading) button. The facing (end) corner is
+    // gently curved (innerCorner) rather than a flat 0.dp, so there's no straight edge to begin
+    // with. Fully static regardless of `expanded`: SplitButtonDefaults.LeadingButton has no
+    // `checked` parameter at all (only SplitButtonDefaults.TrailingButton does, since only the
+    // trailing button owns the toggle), so the leading button never reacts to the trailing one
+    // being pressed/expanded.
     val leadingShape = RoundedCornerShape(
         topStart = dimensions.cornerRadiusButton,
         bottomStart = dimensions.cornerRadiusButton,
-        topEnd = 0.dp,
-        bottomEnd = 0.dp
+        topEnd = innerCorner,
+        bottomEnd = innerCorner
     )
 
-    // 2. Create the asymmetric shape for the Right (Trailing) button
+    // 2. Create the asymmetric shape for the Right (Trailing) button - same gentle curve on its
+    // own facing (start) corner, matching the leading button's.
     val trailingShape = RoundedCornerShape(
-        topStart = 0.dp,
-        bottomStart = 0.dp,
+        topStart = innerCorner,
+        bottomStart = innerCorner,
         topEnd = dimensions.cornerRadiusButton,
         bottomEnd = dimensions.cornerRadiusButton
     )
@@ -664,7 +677,10 @@ fun StudySplitButton(
             leadingButton = {
                 SplitButtonDefaults.LeadingButton(
                     onClick = onStudyMain,
-                    // THE FIX: Wrap the shape in the required SplitButtonShapes object
+                    // checkedShape is never consulted here - LeadingButton has no `checked`
+                    // parameter at all, so it can't react to the trailing button being
+                    // pressed/expanded regardless of what's set here. Repeating `shape` rather
+                    // than leaving this an unexplained null.
                     shapes = androidx.compose.material3.SplitButtonShapes(
                         shape = leadingShape,
                         pressedShape = leadingShape,
@@ -698,11 +714,19 @@ fun StudySplitButton(
                 SplitButtonDefaults.TrailingButton(
                     checked = expanded,
                     onCheckedChange = { expanded = it },
-                    // THE FIX: Wrap the shape in the required SplitButtonShapes object
+                    // checkedShape was forced to the same flat trailingShape as the resting state,
+                    // which is the actual bug this whole component had: it silently threw away the
+                    // library's built-in "morph to a full circle when checked" animation (and, with
+                    // it, the checked-state tonal highlight, which Surface draws as a state-layer
+                    // tint keyed off the *shape* transition, not something set separately here) -
+                    // the chevron's own manual rotation (below) was the only motion left standing.
+                    // CircleShape is M3's own default checkedShape (SplitButtonDefaults.TrailingCheckedShape);
+                    // naming it explicitly here since trailingShape above already overrides shape/
+                    // pressedShape away from the library's own default.
                     shapes = androidx.compose.material3.SplitButtonShapes(
                         shape = trailingShape,
                         pressedShape = trailingShape,
-                        checkedShape = trailingShape
+                        checkedShape = CircleShape
                     )
                 ) {
                     val rotation by androidx.compose.animation.core.animateFloatAsState(

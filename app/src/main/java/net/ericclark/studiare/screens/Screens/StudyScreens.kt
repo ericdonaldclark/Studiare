@@ -78,6 +78,9 @@ fun StudyModeSelectionScreen(
     viewModel: FlashcardViewModel,
     autoOpen: String? = null,
     isPane: Boolean = false,
+    showBreadcrumbsInPane: Boolean = false,
+    onNavigateHomeInPane: () -> Unit = {},
+    onNavigateToDeckInPane: (String) -> Unit = {},
     onChromeChanged: (PaneChrome) -> Unit = {}
 ) {
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
@@ -370,7 +373,7 @@ fun StudyModeSelectionScreen(
         LaunchedEffect(deck.deck.name, activeSessions.isNotEmpty()) {
             onChromeChanged(PaneChrome(
                 title = { Text(deck.deck.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                actions = {
+                sheetButton = {
                     net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
                         onClick = { studyHubSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                     )
@@ -789,22 +792,25 @@ fun StudyModeSelectionScreen(
                                 label = getText(context, R.string.restart),
                                 onClick = { showBulkRestartDialog = selectedSessions }
                             ),
-                            net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                id = "unpin",
-                                icon = Icons.Outlined.PushPin,
-                                label = getText(context, R.string.unpin),
-                                onClick = {
-                                    selectedSessions.forEach { viewModel.unpinSession(it) }
-                                    selectedPresets.forEach { viewModel.unpinPreset(it) }
-                                    selection.exit()
-                                }
-                            ),
-                            net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                id = "pin",
-                                icon = Icons.Default.PushPin,
-                                label = getText(context, R.string.pin),
-                                onClick = { selectedSessions.forEach { viewModel.pinSession(it, it.name ?: "") } }
-                            ),
+                            if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedSessions) { it.isPinned }) {
+                                net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                    id = "unpin",
+                                    icon = Icons.Outlined.PushPin,
+                                    label = getText(context, R.string.unpin),
+                                    onClick = {
+                                        selectedSessions.forEach { viewModel.unpinSession(it) }
+                                        selectedPresets.forEach { viewModel.unpinPreset(it) }
+                                        selection.exit()
+                                    }
+                                )
+                            } else {
+                                net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                    id = "pin",
+                                    icon = Icons.Default.PushPin,
+                                    label = getText(context, R.string.pin),
+                                    onClick = { selectedSessions.forEach { viewModel.pinSession(it, it.name ?: "") } }
+                                )
+                            },
 
                             net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                 id = "delete",
@@ -900,17 +906,33 @@ fun StudyModeSelectionScreen(
     }
 
     if (isPane) {
-        // Title lives in the shared app bar (via PaneChrome), not in the pane.
-        Box(Modifier.fillMaxSize()) {
-            net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetHost(
-                viewModel = viewModel,
-                screenId = ShortcutScreen.STUDY_HUB,
-                sheetTab = studyHubSheetTab,
-                onTabChange = { studyHubSheetTab = it },
-                onDismiss = { studyHubSheetTab = null },
-                padding = PaddingValues(0.dp),
-                sortContent = studyHubSortContent
-            ) { innerPadding -> paneContent(innerPadding) }
+        // Title lives in the shared app bar (via PaneChrome), not in the pane. The breadcrumb
+        // trail is a separate concern from that title, though - it's only worth the space on a
+        // narrow/single-pane layout (showBreadcrumbsInPane, set by the caller), since the wide
+        // multi-pane layout already shows the ancestor decks as their own side-by-side panes.
+        Column(Modifier.fillMaxSize()) {
+            if (showBreadcrumbsInPane) {
+                val paneStack by viewModel.paneStack.collectAsState()
+                BreadcrumbsBar(
+                    currentDeck = deck.deck,
+                    ancestorDecks = net.ericclark.studiare.paneStackSetManagerAncestors(paneStack, allDecksState.map { it.deck }, deck.deck.id),
+                    onNavigateHome = onNavigateHomeInPane,
+                    onNavigateToDeck = onNavigateToDeckInPane
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetHost(
+                    viewModel = viewModel,
+                    screenId = ShortcutScreen.STUDY_HUB,
+                    sheetTab = studyHubSheetTab,
+                    onTabChange = { studyHubSheetTab = it },
+                    onDismiss = { studyHubSheetTab = null },
+                    padding = PaddingValues(0.dp),
+                    sortContent = studyHubSortContent,
+                    title = getText(R.string.study_sessions)
+                ) { innerPadding -> paneContent(innerPadding) }
+            }
         }
     } else {
         Scaffold(
@@ -927,7 +949,7 @@ fun StudyModeSelectionScreen(
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back))
                             }
                         },
-                        actions = {
+                        sheetButton = {
                             net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
                                 onClick = { studyHubSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                             )
@@ -936,13 +958,9 @@ fun StudyModeSelectionScreen(
                     )
                     BreadcrumbsBar(
                         currentDeck = deck.deck,
-                        allDecks = allDecksState.map { it.deck },
+                        ancestorDecks = navController.realSetManagerAncestors(allDecksState.map { it.deck }, deck.deck.id),
                         onNavigateHome = { navController.navigate("deckList") { popUpTo(0) } },
-                        onNavigateToDeck = { deckId ->
-                            navController.navigate("setManager/$deckId") {
-                                popUpTo("deckList") { inclusive = false }
-                            }
-                        }
+                        onNavigateToDeck = { deckId -> navController.navigateBreadcrumbTo(deckId) }
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 }
@@ -955,7 +973,8 @@ fun StudyModeSelectionScreen(
                 onTabChange = { studyHubSheetTab = it },
                 onDismiss = { studyHubSheetTab = null },
                 padding = padding,
-                sortContent = studyHubSortContent
+                sortContent = studyHubSortContent,
+                title = getText(R.string.study_sessions)
             ) { innerPadding -> paneContent(innerPadding) }
         }
     }

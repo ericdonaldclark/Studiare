@@ -33,7 +33,7 @@ object MaterialSymbols {
     const val SCHEDULE = ''
     const val SETTINGS = ''
     const val CHECK_CIRCLE = ''
-    const val PRELIMINARY = ''
+    const val PENDING = ''
     const val SIDE_NAVIGATION = '\ue9e2'
 }
 

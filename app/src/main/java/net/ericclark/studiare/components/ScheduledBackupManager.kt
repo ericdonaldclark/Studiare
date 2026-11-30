@@ -17,7 +17,38 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-data class BackupRunSummary(val success: Boolean)
+data class BackupRunSummary(val success: Boolean, val failureReason: BackupFailureReason? = null)
+
+/** Why a scheduled/manual backup run didn't produce a file - shown in Settings next to the failed
+ *  run's timestamp so the user knows what to check, instead of a one-size-fits-all message. */
+enum class BackupFailureReason {
+    /** Couldn't even build the export (e.g. the Anki package writer failed) - a bug, not something the user can fix from Settings. */
+    CONTENT_BUILD_FAILED,
+    /** Local: no folder chosen yet. Drive: never connected. */
+    NO_DESTINATION_CONFIGURED,
+    /** Local only: the chosen folder no longer exists, isn't a folder, or its grant was revoked. */
+    DESTINATION_UNAVAILABLE,
+    /** Local only: the folder exists but the file couldn't be created/written (e.g. storage full). */
+    WRITE_FAILED,
+    /** Drive only: authorization failed or needs the user's consent again (see driveBackupNeedsReauth). */
+    DRIVE_AUTH_FAILED,
+    /** Drive only: authorized, but creating the backup folder or uploading the file failed (e.g. no network). */
+    DRIVE_UPLOAD_FAILED,
+    /** An unexpected exception was thrown partway through - no more specific reason available. */
+    UNKNOWN
+}
+
+/** The user-facing explanation string for a failed run - shared by Settings' inline explanation
+ *  and [BackupResultNotifier]'s notification text, so the two always agree. */
+fun BackupFailureReason?.explanationStringRes(): Int = when (this) {
+    BackupFailureReason.CONTENT_BUILD_FAILED -> net.ericclark.studiare.R.string.backup_failed_reason_content_build_failed
+    BackupFailureReason.NO_DESTINATION_CONFIGURED -> net.ericclark.studiare.R.string.backup_failed_reason_no_destination_configured
+    BackupFailureReason.DESTINATION_UNAVAILABLE -> net.ericclark.studiare.R.string.backup_failed_reason_destination_unavailable
+    BackupFailureReason.WRITE_FAILED -> net.ericclark.studiare.R.string.backup_failed_reason_write_failed
+    BackupFailureReason.DRIVE_AUTH_FAILED -> net.ericclark.studiare.R.string.backup_failed_reason_drive_auth_failed
+    BackupFailureReason.DRIVE_UPLOAD_FAILED -> net.ericclark.studiare.R.string.backup_failed_reason_drive_upload_failed
+    BackupFailureReason.UNKNOWN, null -> net.ericclark.studiare.R.string.backup_failed_reason_unknown
+}
 
 /** What actually gets written — built once per run, then handed to whichever destination is enabled. */
 private data class BackupContent(val bytes: ByteArray, val mimeType: String, val fileExtension: String)
@@ -65,18 +96,19 @@ class ScheduledBackupManager(private val context: Context) {
 
         val content = buildBackupContent(prefs.backupFormatFlow.first(), decksWithCards, tags, templateSets)
         if (content == null) {
-            prefs.recordBackupRun(false)
-            return@withContext BackupRunSummary(false)
+            prefs.recordBackupRun(false, BackupFailureReason.CONTENT_BUILD_FAILED)
+            return@withContext BackupRunSummary(false, BackupFailureReason.CONTENT_BUILD_FAILED)
         }
 
         val dateFormat = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.getDefault())
         val fileBaseName = "$BACKUP_FILE_PREFIX${dateFormat.format(Date())}"
 
         val destination = prefs.backupDestinationFlow.first()
-        val success = runCatching {
+        val failureReason = runCatching {
             if (destination == BackupDestination.DRIVE) writeDriveBackup(fileBaseName, content, prefs) else writeLocalBackup(fileBaseName, content, prefs)
-        }.getOrDefault(false)
-        prefs.recordBackupRun(success)
+        }.getOrDefault(BackupFailureReason.UNKNOWN)
+        val success = failureReason == null
+        prefs.recordBackupRun(success, failureReason)
 
         if (success) {
             val now = System.currentTimeMillis()
@@ -85,7 +117,7 @@ class ScheduledBackupManager(private val context: Context) {
             }
         }
 
-        BackupRunSummary(success)
+        BackupRunSummary(success, failureReason)
     }
 
     /** Anki formats write through [buildAnkiPackage]'s own destination-`Uri` writer, so they're staged to a temp cache file first and read back as bytes. */
@@ -111,13 +143,14 @@ class ScheduledBackupManager(private val context: Context) {
         else -> BackupContent(buildDecksJson(decksToExport, tags, templateSets).toByteArray(), "application/json", "json")
     }
 
-    private suspend fun writeLocalBackup(fileBaseName: String, content: BackupContent, prefs: PreferenceManager): Boolean {
-        val folderUriString = prefs.localBackupFolderUriFlow.first() ?: return false
-        val folder = DocumentFile.fromTreeUri(context, Uri.parse(folderUriString)) ?: return false
-        if (!folder.exists() || !folder.isDirectory) return false
-        val newFile = folder.createFile(content.mimeType, "$fileBaseName.${content.fileExtension}") ?: return false
+    /** Returns null on success, or the specific reason it failed. */
+    private suspend fun writeLocalBackup(fileBaseName: String, content: BackupContent, prefs: PreferenceManager): BackupFailureReason? {
+        val folderUriString = prefs.localBackupFolderUriFlow.first() ?: return BackupFailureReason.NO_DESTINATION_CONFIGURED
+        val folder = DocumentFile.fromTreeUri(context, Uri.parse(folderUriString)) ?: return BackupFailureReason.DESTINATION_UNAVAILABLE
+        if (!folder.exists() || !folder.isDirectory) return BackupFailureReason.DESTINATION_UNAVAILABLE
+        val newFile = folder.createFile(content.mimeType, "$fileBaseName.${content.fileExtension}") ?: return BackupFailureReason.WRITE_FAILED
         val written = context.contentResolver.openOutputStream(newFile.uri)?.use { it.write(content.bytes) }
-        if (written == null) return false
+        if (written == null) return BackupFailureReason.WRITE_FAILED
 
         val retention = prefs.backupRetentionCountFlow.first()
         if (retention != BackupRetention.UNLIMITED) {
@@ -127,26 +160,28 @@ class ScheduledBackupManager(private val context: Context) {
                 .drop(retention)
                 .forEach { it.delete() }
         }
-        return true
+        return null
     }
 
-    private suspend fun writeDriveBackup(fileBaseName: String, content: BackupContent, prefs: PreferenceManager): Boolean {
-        val authResult = DriveBackupClient.authorize(context) ?: return false
+    /** Returns null on success, or the specific reason it failed. */
+    private suspend fun writeDriveBackup(fileBaseName: String, content: BackupContent, prefs: PreferenceManager): BackupFailureReason? {
+        if (prefs.driveBackupAccountEmailFlow.first() == null) return BackupFailureReason.NO_DESTINATION_CONFIGURED
+        val authResult = DriveBackupClient.authorize(context) ?: return BackupFailureReason.DRIVE_AUTH_FAILED
         if (authResult.hasResolution()) {
             // Access was revoked outside the app (e.g. the user's Google Account permissions page);
             // a headless worker has no Activity to show the consent screen again.
             prefs.setDriveBackupNeedsReauth(true)
-            return false
+            return BackupFailureReason.DRIVE_AUTH_FAILED
         }
         prefs.setDriveBackupNeedsReauth(false)
-        val accessToken = authResult.accessToken ?: return false
+        val accessToken = authResult.accessToken ?: return BackupFailureReason.DRIVE_AUTH_FAILED
 
         val existingFolderId = prefs.driveBackupFolderIdFlow.first()
-        val folderId = DriveBackupClient.ensureBackupFolder(accessToken, existingFolderId) ?: return false
+        val folderId = DriveBackupClient.ensureBackupFolder(accessToken, existingFolderId) ?: return BackupFailureReason.DRIVE_UPLOAD_FAILED
         if (folderId != existingFolderId) prefs.setDriveBackupFolderId(folderId)
 
         val fileName = "$fileBaseName.${content.fileExtension}"
-        if (!DriveBackupClient.uploadBackup(accessToken, folderId, fileName, content.mimeType, content.bytes)) return false
+        if (!DriveBackupClient.uploadBackup(accessToken, folderId, fileName, content.mimeType, content.bytes)) return BackupFailureReason.DRIVE_UPLOAD_FAILED
 
         val retention = prefs.backupRetentionCountFlow.first()
         if (retention != BackupRetention.UNLIMITED) {
@@ -155,6 +190,6 @@ class ScheduledBackupManager(private val context: Context) {
                 .drop(retention)
                 .forEach { DriveBackupClient.deleteFile(accessToken, it.id) }
         }
-        return true
+        return null
     }
 }
