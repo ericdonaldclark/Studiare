@@ -431,6 +431,7 @@ fun SetListItem(
                 RoundedCornerShape(dimensions.cornerRadiusMedium)
             )
             .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
+            .onRightClick { showOverflow = true }
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
@@ -673,7 +674,7 @@ fun StudySplitButton(
         bottomEnd = dimensions.cornerRadiusButton
     )
 
-    Box(modifier = modifier) {
+    Box(modifier = modifier.onRightClick { expanded = true }) {
         SplitButtonLayout(
             leadingButton = {
                 SplitButtonDefaults.LeadingButton(

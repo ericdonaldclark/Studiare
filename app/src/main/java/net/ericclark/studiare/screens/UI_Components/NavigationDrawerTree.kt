@@ -3,6 +3,7 @@ package net.ericclark.studiare.screens.UI_Components
 import net.ericclark.studiare.screens.UI_Components.SessionInfoDialog
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.onRightClick
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -445,6 +446,7 @@ internal fun TreeNodeDetail(
                     ElevatedCard(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
+                            .onRightClick { sessionMenuId = session.id }
                             .combinedClickable(
                                 interactionSource = sessionInteractionSource,
                                 indication = androidx.compose.foundation.LocalIndication.current,
@@ -623,6 +625,7 @@ internal fun TreeChildRow(
                 if (shortcutIndex in 0..8) it.withShortcut(keyMap[shortcutIndex], "${shortcutIndex + 1}") { onClick() } else it
             }
             .clip(RoundedCornerShape(12.dp))
+            .onRightClick { showOverflow = true }
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.foundation.LocalIndication.current,

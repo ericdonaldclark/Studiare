@@ -196,7 +196,7 @@ fun CommonFlashcard(
     var renderTags by remember { mutableStateOf(tags) }
 
     var renderIsFlipped by remember { mutableStateOf(isFlipped) }
-    var fullScreenNote by remember { mutableStateOf<NoteField?>(null) }
+    var showFullScreenViewer by remember { mutableStateOf(false) }
 
     var prevIndex by remember { mutableIntStateOf(cardIndex) }
     var prevIsFlipped by remember { mutableStateOf(isFlipped) }
@@ -307,7 +307,8 @@ fun CommonFlashcard(
             .background(containerColor)
             .combinedClickable(
                 onClick = { if (!doubleTapToFlip) onFlip() },
-                onDoubleClick = if (doubleTapToFlip) onFlip else null
+                onDoubleClick = if (doubleTapToFlip) onFlip else null,
+                onLongClick = { showFullScreenViewer = true }
             )
             .cardSwipeGestures(
                 canPrevious = showBackNavigation && !completelyHideNavigation,
@@ -411,7 +412,7 @@ fun CommonFlashcard(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
                         ) {
                             mediaNotes.forEach { note ->
-                                MediaThumbnail(note = note, onClick = { fullScreenNote = note }, contentColor = contentColor)
+                                MediaThumbnail(note = note, contentColor = contentColor)
                             }
                         }
                     }
@@ -492,10 +493,18 @@ fun CommonFlashcard(
                 }
             }
         }
-        if (fullScreenNote != null) {
-            FullScreenMediaViewerDialog(
-                note = fullScreenNote!!,
-                onDismiss = { fullScreenNote = null }
+        if (showFullScreenViewer) {
+            val currentText = if (isBackVisible) renderBackText else renderFrontText
+            val isCurrentRichText = if (isBackVisible) renderIsBackRichText else renderIsFrontRichText
+            val currentNotes = if (isBackVisible) renderBackNotes else renderFrontNotes
+            FullScreenCardViewerDialog(
+                text = currentText,
+                isRichText = isCurrentRichText,
+                notes = currentNotes,
+                tags = renderTags,
+                containerColor = containerColor,
+                contentColor = contentColor,
+                onDismiss = { showFullScreenViewer = false }
             )
         }
     }
@@ -574,10 +583,10 @@ fun QuizCardContent(
 }
 
 @Composable
-fun MediaThumbnail(note: NoteField, onClick: () -> Unit, contentColor: Color) {
+fun MediaThumbnail(note: NoteField, contentColor: Color) {
     val dimensions = LocalStudiareDimensions.current
     Surface(
-        modifier = Modifier.size(64.dp).clickable(onClick = onClick),
+        modifier = Modifier.size(64.dp),
         shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
         color = contentColor.copy(alpha = 0.1f),
         border = androidx.compose.foundation.BorderStroke(1.dp, contentColor.copy(alpha = 0.2f))
