@@ -83,6 +83,9 @@ import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.launch
 import net.ericclark.studiare.BreadcrumbsBar
 import net.ericclark.studiare.navigateBreadcrumbTo
+import net.ericclark.studiare.highlightFlash
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
 import net.ericclark.studiare.realSetManagerAncestors
 import net.ericclark.studiare.CustomTopAppBar
 import net.ericclark.studiare.FlashcardViewModel
@@ -213,6 +216,10 @@ fun SimpleEditorScreen(
     var showLinkageDialog by remember { mutableStateOf(false) }
     var filterQuery by remember { mutableStateOf("") }
     val lazyGridState = rememberLazyGridState()
+    // Universal search's "jump to card" hand-off — see the matching comment in
+    // DeckEditorScreen.kt's own LaunchedEffect. Resolved further down, once displayedCards (the
+    // grid's actual item order) exists.
+    var highlightedCardId by remember { mutableStateOf<String?>(null) }
     // Restores position only if Bulk Editor's toggle button just handed one off for this deck
     // (see goToBulkEditor's capture above) — any other way of arriving here (Decks list, back
     // navigation, etc.) finds nothing to consume and keeps the grid's normal default position.
@@ -260,6 +267,20 @@ fun SimpleEditorScreen(
         val tagFiltered = if (filterTags.isEmpty()) textFiltered else textFiltered.filter { it.tags.any { tag -> tag in filterTags } }
         val difficultyFiltered = if (filterDifficulty == null) tagFiltered else tagFiltered.filter { it.difficulty.value == filterDifficulty }
         if (filterKnownStates.isEmpty()) difficultyFiltered else difficultyFiltered.filter { it.isKnown in filterKnownStates }
+    }
+
+    val simpleEditorScrollDensity = LocalDensity.current
+    LaunchedEffect(deckWithCards?.deck?.id) {
+        val deckId = deckWithCards?.deck?.id ?: return@LaunchedEffect
+        val pendingHighlightCardId = viewModel.consumePendingHighlight(deckId) ?: return@LaunchedEffect
+        val index = displayedCards.indexOfFirst { it.id == pendingHighlightCardId }
+        if (index >= 0) {
+            // Negative scrollOffset leaves a gap above the card instead of scrolling it flush
+            // against the very top of the screen/app bar.
+            val marginPx = with(simpleEditorScrollDensity) { 32.dp.toPx() }.roundToInt()
+            lazyGridState.scrollToItem(index, scrollOffset = -marginPx)
+            highlightedCardId = pendingHighlightCardId
+        }
     }
 
     fun blankEditorState(): CardEditorState {
@@ -735,7 +756,8 @@ fun SimpleEditorScreen(
                             toEditorState = { it.toEditorState() },
                             onClick = { if (selection.inSelectionMode) selection.toggle(card.id) else editingCard = card },
                             selected = selection.isSelected(card.id),
-                            onLongClick = { selection.enterWith(card.id) }
+                            onLongClick = { selection.enterWith(card.id) },
+                            highlighted = highlightedCardId == card.id
                         )
                     }
                 }
@@ -1038,13 +1060,14 @@ internal fun CardTile(
     toEditorState: (CardEntity) -> CardEditorState,
     onClick: () -> Unit,
     selected: Boolean = false,
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    highlighted: Boolean = false
 ) {
     val dimensions = LocalStudiareDimensions.current
     var showInfo by remember { mutableStateOf(false) }
     SelectableTileOverlay(selected = selected, modifier = Modifier.fillMaxWidth()) {
     Card(
-        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        modifier = Modifier.fillMaxWidth().highlightFlash(highlighted, dimensions.cornerRadiusMedium).combinedClickable(onClick = onClick, onLongClick = onLongClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         FlippableCardShell(

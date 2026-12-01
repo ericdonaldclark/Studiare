@@ -62,6 +62,7 @@ fun DeckListItem(
     deck: DeckSummary,
     dimensions: StudiareDimensions,
     setsCount: Int,
+    modifier: Modifier = Modifier,
     onStudy: (String?) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -127,7 +128,7 @@ fun DeckListItem(
         ),
         shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .pressSquish(cardInteractionSource, 0.98f)
             .let {

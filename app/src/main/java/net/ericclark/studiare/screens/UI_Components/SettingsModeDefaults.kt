@@ -200,6 +200,7 @@ internal fun ModeDefaultsSettingsContent(viewModel: FlashcardViewModel, snackbar
         // Global (not per category/mode, unlike everything above) - Timed Session can be turned
         // on for any mode, so its notification toggle lives here rather than under one chip pair.
         HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingMedium))
+        Column(modifier = net.ericclark.studiare.rememberSettingsRowHighlight(viewModel, "mode_defaults", null, R.string.timed_session_notifications_toggle, dimensions.cornerRadiusMedium)) {
         Text(
             getText(R.string.timed_session_notifications_toggle),
             style = MaterialTheme.typography.titleSmall,
@@ -229,6 +230,7 @@ internal fun ModeDefaultsSettingsContent(viewModel: FlashcardViewModel, snackbar
                 )
                 StudiareSwitch(checked = gatedTimedNotificationsEnabled, onCheckedChange = onTimedNotificationsCheckedChange)
             }
+        }
         }
     }
 }

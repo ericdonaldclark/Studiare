@@ -116,6 +116,58 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     fun consumeSimpleEditorScrollHandoff(deckId: String): Pair<Int, Int>? = simpleEditorScrollHandoff.remove(deckId)
     fun setSimpleEditorScrollHandoff(deckId: String, index: Int, offset: Int) { simpleEditorScrollHandoff[deckId] = index to offset }
 
+    // --- Universal search "jump to item" hand-off ---
+    // Same one-shot shape as the scroll hand-offs above, but keyed by (parent id, item id)
+    // instead of a raw scroll position - the destination screen resolves the item's current
+    // index itself once its list is loaded, then scrolls to it and flashes it, rather than being
+    // told a position that could already be stale by the time it gets there.
+    private var pendingHighlight: Pair<String, String>? = null
+    // A screen that's already mounted when setPendingHighlight is called (e.g. the Decks screen's
+    // own grid, reached from its own search icon rather than by navigating to it) won't naturally
+    // re-run a LaunchedEffect(Unit) consumption the way a freshly-navigated-to screen does - this
+    // strictly-increasing counter gives such a screen something to key its own LaunchedEffect on
+    // instead, so it re-checks every time a new highlight is requested, not just once on mount.
+    private val _pendingHighlightVersion = MutableStateFlow(0)
+    val pendingHighlightVersion: StateFlow<Int> = _pendingHighlightVersion
+
+    fun setPendingHighlight(parentId: String, itemId: String) {
+        pendingHighlight = parentId to itemId
+        _pendingHighlightVersion.update { it + 1 }
+    }
+    // --- Universal search "recent searches" ---
+    val recentSearches: StateFlow<List<String>> = preferenceManager.recentSearchesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Records [query] as the most recent search, deduping case-insensitively (an existing entry
+     * moves to the front rather than duplicating) and capping the stored list at 10. */
+    fun addRecentSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val updated = (listOf(trimmed) + recentSearches.value.filterNot { it.equals(trimmed, ignoreCase = true) }).take(10)
+            preferenceManager.setRecentSearches(updated)
+        }
+    }
+
+    fun clearRecentSearches() { viewModelScope.launch { preferenceManager.setRecentSearches(emptyList()) } }
+    fun consumePendingHighlight(parentId: String): String? {
+        val (pendingParentId, itemId) = pendingHighlight ?: return null
+        if (pendingParentId != parentId) return null
+        pendingHighlight = null
+        return itemId
+    }
+
+    /** Like [consumePendingHighlight], but for a shared [parentId] many independent callers check
+     * at once (e.g. every individual Settings row, all watching "settings-row") — only clears the
+     * pending highlight, and returns true, when [itemId] matches too, so the one caller it was
+     * actually meant for is the only one that consumes it. */
+    fun consumePendingHighlightIfMatches(parentId: String, itemId: String): Boolean {
+        val (pendingParentId, pendingItemId) = pendingHighlight ?: return false
+        if (pendingParentId != parentId || pendingItemId != itemId) return false
+        pendingHighlight = null
+        return true
+    }
+
     // --- BYOB Credentials & State ---
     private val credentialManager = FirebaseCredentialManager(application)
 

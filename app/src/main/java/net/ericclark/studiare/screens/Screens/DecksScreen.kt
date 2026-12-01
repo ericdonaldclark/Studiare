@@ -156,6 +156,10 @@ fun DeckListScreen(
         }
     }
 
+    // Universal search
+    var showUniversalSearch by remember { mutableStateOf(false) }
+    var tutorialTopicToShow by remember { mutableStateOf<String?>(null) }
+
     // Collection States
     var showCollectionDialog by remember { mutableStateOf(false) }
     val selectedCollectionId by viewModel.selectedCollectionId.collectAsState()
@@ -262,6 +266,35 @@ fun DeckListScreen(
         onDismiss = { showExportDialog = false },
         viewModel = viewModel
     )
+
+    if (showUniversalSearch) {
+        val searchCandidates = net.ericclark.studiare.screens.UI_Components.rememberSearchCandidates(viewModel) +
+            net.ericclark.studiare.screens.UI_Components.rememberStaticSearchCandidates()
+        val recentSearches by viewModel.recentSearches.collectAsState()
+        net.ericclark.studiare.screens.UI_Components.UniversalSearchOverlay(
+            candidates = searchCandidates,
+            recentSearches = recentSearches,
+            onClearRecentSearches = { viewModel.clearRecentSearches() },
+            onSearchCommitted = { query -> viewModel.addRecentSearch(query) },
+            onNavigate = { result ->
+                net.ericclark.studiare.screens.UI_Components.navigateToSearchResult(
+                    result = result,
+                    viewModel = viewModel,
+                    navController = navController,
+                    allDecks = allDecksWithCards.map { it.deck },
+                    onOpenTutorialTopic = { topicId -> tutorialTopicToShow = topicId }
+                )
+            },
+            onDismiss = { showUniversalSearch = false }
+        )
+    }
+
+    tutorialTopicToShow?.let { topicId ->
+        net.ericclark.studiare.screens.Dialogs.TutorialDialog(
+            onDismiss = { tutorialTopicToShow = null },
+            startTopicId = topicId
+        )
+    }
 
     if (showCollectionDialog) {
         CollectionPickerDialog(
@@ -640,10 +673,25 @@ fun DeckListScreen(
                                 }
                             }
                         },
+                        // Universal search sits just ahead of the combined Sort + Shortcuts side
+                        // sheet button, on compact widths as its own icon (expanded+ widths get a
+                        // small docked bar in the actions slot below instead) — both move with
+                        // the side sheet to whichever edge LocalSideSheetOnLeft picks.
+                        actions = {
+                            if (windowWidthSizeClass != WindowWidthSizeClass.Compact) {
+                                net.ericclark.studiare.screens.UI_Components.UniversalSearchBar(
+                                    onClick = { showUniversalSearch = true },
+                                    modifier = Modifier.padding(end = 8.dp)
+                                )
+                            }
+                        },
                         // Import/Export moved into the Add Deck FAB's menu; the combined
                         // Sort + Shortcuts side sheet button stays directly in the app bar on
                         // every layout (no more overflow menu).
                         sheetButton = {
+                            if (windowWidthSizeClass == WindowWidthSizeClass.Compact) {
+                                net.ericclark.studiare.screens.UI_Components.UniversalSearchIcon(onClick = { showUniversalSearch = true })
+                            }
                             net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
                                 onClick = { sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT },
                                 modifier = Modifier.withShortcut(Key.A, "A", id = "decks.sort") {
@@ -681,7 +729,7 @@ fun DeckListScreen(
                             }
 
                             (event.isCtrlPressed && event.key == Key.F) || event.key == Key.Slash -> {
-                                // Focus search bar when implemented in the future
+                                showUniversalSearch = true
                                 return@onPreviewKeyEvent true
                             }
 

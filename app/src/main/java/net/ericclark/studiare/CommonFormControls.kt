@@ -773,6 +773,7 @@ fun CardCountSection(
 @Composable
 fun DialogSection(
     title: String,
+    modifier: Modifier = Modifier,
     subtitle: String? = null,
     isExpanded: Boolean? = null,
     onToggle: (() -> Unit)? = null,
@@ -797,7 +798,7 @@ fun DialogSection(
     val isCollapsible = isExpanded != null && subtitle != null && onToggle != null
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .animateContentSize()
     ) {

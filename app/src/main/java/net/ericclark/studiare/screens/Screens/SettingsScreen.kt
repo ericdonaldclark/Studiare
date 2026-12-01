@@ -74,8 +74,13 @@ import net.ericclark.studiare.*
 import net.ericclark.studiare.components.explanationStringRes
 import net.ericclark.studiare.components.DriveBackupClient
 import net.ericclark.studiare.components.ScheduledBackupWorker
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import net.ericclark.studiare.BuildConfig
 import net.ericclark.studiare.R
+import net.ericclark.studiare.highlightFlash
 import net.ericclark.studiare.components.speech.WhisperModelSize
 import net.ericclark.studiare.components.TagChip
 import net.ericclark.studiare.components.TagCleanupDialog
@@ -1214,7 +1219,8 @@ private fun HelpCategoryContent(viewModel: FlashcardViewModel) {
         Button(
             onClick = { viewModel.requestShowTutorial() },
             interactionSource = replayTutorialInteractionSource,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).pressSquish(replayTutorialInteractionSource),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).pressSquish(replayTutorialInteractionSource)
+                .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "help", R.string.replay_tutorial, dimensions.cornerRadiusButton)),
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) {
             Text(getText(R.string.replay_tutorial))
@@ -1230,7 +1236,8 @@ private fun HelpCategoryContent(viewModel: FlashcardViewModel) {
                 Toast.makeText(context, importSampleDeckConfirmation, Toast.LENGTH_SHORT).show()
             },
             interactionSource = importSampleDeckInteractionSource,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).pressSquish(importSampleDeckInteractionSource),
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).pressSquish(importSampleDeckInteractionSource)
+                .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "help", R.string.import_sample_deck, dimensions.cornerRadiusButton)),
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) {
             Text(getText(R.string.import_sample_deck))
@@ -1337,13 +1344,17 @@ private fun TroubleshootingCategoryContent(viewModel: FlashcardViewModel, navCon
     var showFieldMapper by showFieldMapperState
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        SettingSwitchItem(getText(R.string.show_size_overlay), getText(R.string.show_size_overlay_desc), showSizeOverlay) { viewModel.setShowSizeOverlay(it) }
+        SettingSwitchItem(
+            getText(R.string.show_size_overlay), getText(R.string.show_size_overlay_desc), showSizeOverlay,
+            rememberSettingsRowHighlight(viewModel, "app_tools_info", "debug", R.string.show_size_overlay, dimensions.cornerRadiusMedium)
+        ) { viewModel.setShowSizeOverlay(it) }
         var showSavedPreferences by remember { mutableStateOf(false) }
         val savedPrefsInteractionSource = remember { MutableInteractionSource() }
         Button(
             onClick = { showSavedPreferences = true },
             interactionSource = savedPrefsInteractionSource,
-            modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(if (isWideSettingsLayout) 0.5f else 1f).defaultMinSize(minHeight = 56.dp).pressSquish(savedPrefsInteractionSource),
+            modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(if (isWideSettingsLayout) 0.5f else 1f).defaultMinSize(minHeight = 56.dp).pressSquish(savedPrefsInteractionSource)
+                .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "debug", R.string.manage_saved_preferences, dimensions.cornerRadiusButton)),
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) {
             Text(getText(R.string.manage_saved_preferences))
@@ -1358,7 +1369,8 @@ private fun TroubleshootingCategoryContent(viewModel: FlashcardViewModel, navCon
         Button(
             onClick = { throw RuntimeException("Test Crash from Settings") },
             interactionSource = forceCrashInteractionSource,
-            modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(if (isWideSettingsLayout) 0.5f else 1f).defaultMinSize(minHeight = 56.dp).pressSquish(forceCrashInteractionSource),
+            modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(if (isWideSettingsLayout) 0.5f else 1f).defaultMinSize(minHeight = 56.dp).pressSquish(forceCrashInteractionSource)
+                .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "debug", R.string.force_crash, dimensions.cornerRadiusButton)),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) {
@@ -1371,7 +1383,8 @@ private fun TroubleshootingCategoryContent(viewModel: FlashcardViewModel, navCon
         Button(
             onClick = { showFieldMapper = true },
             interactionSource = fieldMapperInteractionSource,
-            modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(if (isWideSettingsLayout) 0.5f else 1f).defaultMinSize(minHeight = 56.dp).pressSquish(fieldMapperInteractionSource),
+            modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(if (isWideSettingsLayout) 0.5f else 1f).defaultMinSize(minHeight = 56.dp).pressSquish(fieldMapperInteractionSource)
+                .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "debug", R.string.field_mapper, dimensions.cornerRadiusButton)),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) {
@@ -1386,7 +1399,8 @@ private fun TroubleshootingCategoryContent(viewModel: FlashcardViewModel, navCon
         Button(
             onClick = { navController.navigate("uiPlayground") },
             interactionSource = uiPlaygroundInteractionSource,
-            modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(if (isWideSettingsLayout) 0.5f else 1f).defaultMinSize(minHeight = 56.dp).pressSquish(uiPlaygroundInteractionSource),
+            modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(if (isWideSettingsLayout) 0.5f else 1f).defaultMinSize(minHeight = 56.dp).pressSquish(uiPlaygroundInteractionSource)
+                .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "debug", R.string.ui_playground, dimensions.cornerRadiusButton)),
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) {
             Text(getText(R.string.ui_playground))
@@ -1488,6 +1502,21 @@ private fun TagsCategoryContent(
     var templateToApply by templateToApplyState
     var templateToDelete by templateToDeleteState
 
+    // Universal search's "jump to tag/template" hand-off. Which of the two this resolves to
+    // depends on which list the pending id actually belongs to - a tag id and a template id are
+    // both UUIDs with no shared namespace, so checking each list in turn is unambiguous. Unlike
+    // the Decks screen's plain-Column grid, this doesn't need to track its own scroll container:
+    // BringIntoViewRequester finds whichever scrollable ancestor is already wrapping this content
+    // (one of three different call sites depending on layout - see SettingsScreen's own
+    // verticalScroll usages) without this composable needing to know which one it is.
+    var highlightedTagId by remember { mutableStateOf<String?>(null) }
+    var highlightedTemplateId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(tags, templateSets) {
+        val pendingId = viewModel.consumePendingHighlight("tags") ?: return@LaunchedEffect
+        if (tags.any { it.id == pendingId }) highlightedTagId = pendingId
+        else if (templateSets.any { it.id == pendingId }) highlightedTemplateId = pendingId
+    }
+
     Column {
         Text(
             getText(R.string.tags_section_title),
@@ -1515,6 +1544,13 @@ private fun TagsCategoryContent(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val sortedTags = if (sortTagsByDateCreated) tags.sortedByDescending { it.createdAt } else tags.sortedBy { it.name.lowercase() }
                 sortedTags.forEach { tag ->
+                    val tagRowRequester = remember(tag.id) { BringIntoViewRequester() }
+                    var tagRowSize by remember(tag.id) { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+                    val isTagHighlighted = highlightedTagId == tag.id
+                    val tagRowMarginPx = with(LocalDensity.current) { 32.dp.toPx() }
+                    LaunchedEffect(isTagHighlighted, tagRowSize) {
+                        if (isTagHighlighted) tagRowRequester.bringIntoViewWithMargin(tagRowSize, tagRowMarginPx)
+                    }
                     // A plain Row, not ListItem — see TemplateSettingsRow's own doc comment on
                     // why, and kept the same padding/structure as that row so the two sections'
                     // trailing buttons land at identical x/y positions.
@@ -1522,6 +1558,9 @@ private fun TagsCategoryContent(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .onSizeChanged { tagRowSize = it }
+                            .bringIntoViewRequester(tagRowRequester)
+                            .highlightFlash(isTagHighlighted, dimensions.cornerRadiusMedium)
                             .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                             // Less inset on the end than the start — pushes the buttons back out
@@ -1568,6 +1607,7 @@ private fun TagsCategoryContent(
         }
 
         Spacer(Modifier.height(dimensions.spacingLarge))
+        Column(modifier = rememberSettingsRowHighlight(viewModel, "tags", null, R.string.tag_text_normalization, dimensions.cornerRadiusMedium)) {
         Text(
             getText(R.string.tag_text_normalization),
             style = MaterialTheme.typography.titleSmall,
@@ -1599,6 +1639,7 @@ private fun TagsCategoryContent(
                 Text(getText(R.string.tag_text_normalization), modifier = Modifier.align(Alignment.Center))
                 Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.align(Alignment.CenterEnd))
             }
+        }
         }
 
         if (showTagNormalizationDialog) {
@@ -1648,9 +1689,20 @@ private fun TagsCategoryContent(
                     val usedByDecks = remember(templateSet.id, allDecksForTemplates) {
                         allDecksForTemplates.filter { deck -> deck.cards.any { cardHasAllTemplateFields(it, templateSet) } }.map { it.deck.name }
                     }
+                    val templateRowRequester = remember(templateSet.id) { BringIntoViewRequester() }
+                    var templateRowSize by remember(templateSet.id) { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+                    val isTemplateHighlighted = highlightedTemplateId == templateSet.id
+                    val templateRowMarginPx = with(LocalDensity.current) { 32.dp.toPx() }
+                    LaunchedEffect(isTemplateHighlighted, templateRowSize) {
+                        if (isTemplateHighlighted) templateRowRequester.bringIntoViewWithMargin(templateRowSize, templateRowMarginPx)
+                    }
                     TemplateSettingsRow(
                         templateSet = templateSet,
                         usedByDecks = usedByDecks,
+                        modifier = Modifier
+                            .onSizeChanged { templateRowSize = it }
+                            .bringIntoViewRequester(templateRowRequester)
+                            .highlightFlash(isTemplateHighlighted, dimensions.cornerRadiusMedium),
                         onEdit = { templateToEdit = templateSet; showTemplateEditor = true },
                         onDelete = { templateToDelete = templateSet },
                         onApply = { templateToApply = templateSet }
@@ -1685,7 +1737,8 @@ private fun TemplateSettingsRow(
     usedByDecks: List<String>,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
-    onApply: () -> Unit
+    onApply: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val dimensions = LocalStudiareDimensions.current
 
@@ -1696,7 +1749,7 @@ private fun TemplateSettingsRow(
     // only way to actually center them against the full two-line height.
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -1772,7 +1825,7 @@ private fun AudioVoiceCategoryContent(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = dimensions.paddingSmall)
         )
-        Column {
+        Column(modifier = rememberSettingsRowHighlight(viewModel, "audio_voice", null, R.string.audio_output, dimensions.cornerRadiusMedium)) {
                 NotificationPermissionRow()
 
                 run {
@@ -1788,6 +1841,7 @@ private fun AudioVoiceCategoryContent(
                             .fillMaxWidth()
                             .clickable { onAudioNotificationsCheckedChange(!gatedAudioNotificationsEnabled) }
                             .padding(vertical = dimensions.paddingSmall)
+                            .then(rememberSettingsRowHighlight(viewModel, "audio_voice", null, R.string.audio_session_notifications_toggle, dimensions.cornerRadiusMedium))
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(getText(R.string.audio_session_notifications_toggle), style = MaterialTheme.typography.bodyLarge)
@@ -1885,7 +1939,7 @@ private fun AudioVoiceCategoryContent(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = dimensions.paddingSmall)
         )
-        Column {
+        Column(modifier = rememberSettingsRowHighlight(viewModel, "audio_voice", null, R.string.speech_recognition_category, dimensions.cornerRadiusMedium)) {
             Text(
                 getText(R.string.speech_recognition_desc),
                 style = MaterialTheme.typography.bodyMedium,
@@ -2000,6 +2054,7 @@ private fun CustomizationCategoryContent(
         // --- Theme ---
         SettingsSegmentedSetting(
             isWideScreen = isWideSettingsLayout,
+            modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.theme, dimensions.cornerRadiusMedium),
             title = { Text(getText(R.string.theme), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall)) }
         ) { segmentedModifier ->
             val themes = listOf(
@@ -2037,6 +2092,7 @@ private fun CustomizationCategoryContent(
         SettingsSegmentedSetting(
             isWideScreen = isWideSettingsLayout,
             description = currentSpacingDesc,
+            modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.spacing, dimensions.cornerRadiusMedium),
             title = { Text(getText(R.string.spacing), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall)) }
         ) { segmentedModifier ->
             val spacings = listOf(
@@ -2062,6 +2118,7 @@ private fun CustomizationCategoryContent(
         SettingsSegmentedSetting(
             isWideScreen = isWideSettingsLayout,
             description = getText(R.string.display_sets_desc),
+            modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.display_sets, dimensions.cornerRadiusMedium),
             title = { Text(getText(R.string.display_sets), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
         ) { segmentedModifier ->
             ConnectedButtonGroup(
@@ -2078,6 +2135,7 @@ private fun CustomizationCategoryContent(
         SettingsSegmentedSetting(
             isWideScreen = isWideSettingsLayout,
             description = getText(R.string.side_sheet_position_desc),
+            modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.side_sheet_position, dimensions.cornerRadiusMedium),
             title = { Text(getText(R.string.side_sheet_position), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
         ) { segmentedModifier ->
             ConnectedButtonGroup(
@@ -2096,6 +2154,7 @@ private fun CustomizationCategoryContent(
             SettingsSegmentedSetting(
                 isWideScreen = isWideSettingsLayout,
                 description = getText(R.string.tree_view_direction_desc),
+                modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.tree_view_direction, dimensions.cornerRadiusMedium),
                 title = { Text(getText(R.string.tree_view_direction), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
             ) { segmentedModifier ->
                 ConnectedButtonGroup(
@@ -2110,19 +2169,20 @@ private fun CustomizationCategoryContent(
         }
         HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingMedium))
         Text(getText(R.string.loading_header), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall))
-        SettingSwitchItem(getText(R.string.grid_loading_indicator), getText(R.string.grid_loading_indicator_desc), gridLoadingIndicator) { viewModel.setGridLoadingIndicator(it) }
-        SettingSwitchItem(getText(R.string.tree_loading_indicator), getText(R.string.tree_loading_indicator_desc), treeLoadingIndicator) { viewModel.setTreeLoadingIndicator(it) }
+        SettingSwitchItem(getText(R.string.grid_loading_indicator), getText(R.string.grid_loading_indicator_desc), gridLoadingIndicator, rememberSettingsRowHighlight(viewModel, "customization", null, R.string.grid_loading_indicator, dimensions.cornerRadiusMedium)) { viewModel.setGridLoadingIndicator(it) }
+        SettingSwitchItem(getText(R.string.tree_loading_indicator), getText(R.string.tree_loading_indicator_desc), treeLoadingIndicator, rememberSettingsRowHighlight(viewModel, "customization", null, R.string.tree_loading_indicator, dimensions.cornerRadiusMedium)) { viewModel.setTreeLoadingIndicator(it) }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingSmall))
         Text(getText(R.string.motion_header), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall))
-        SettingSwitchItem(getText(R.string.reduce_motion), getText(R.string.reduce_motion_desc), reduceMotion) { viewModel.setReduceMotion(it) }
-        SettingSwitchItem(getText(R.string.disable_card_flip_animations), getText(R.string.disable_card_flip_animations_desc), disableCardFlipAnimations) { viewModel.setDisableCardFlipAnimations(it) }
+        SettingSwitchItem(getText(R.string.reduce_motion), getText(R.string.reduce_motion_desc), reduceMotion, rememberSettingsRowHighlight(viewModel, "customization", null, R.string.reduce_motion, dimensions.cornerRadiusMedium)) { viewModel.setReduceMotion(it) }
+        SettingSwitchItem(getText(R.string.disable_card_flip_animations), getText(R.string.disable_card_flip_animations_desc), disableCardFlipAnimations, rememberSettingsRowHighlight(viewModel, "customization", null, R.string.disable_card_flip_animations, dimensions.cornerRadiusMedium)) { viewModel.setDisableCardFlipAnimations(it) }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingSmall))
         Text(getText(R.string.editor_header), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall))
         SettingsSegmentedSetting(
             isWideScreen = isWideSettingsLayout,
             description = getText(R.string.always_open_bulk_editor_desc),
+            modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.always_open_bulk_editor, dimensions.cornerRadiusMedium),
             title = { Text(getText(R.string.always_open_bulk_editor), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
         ) { segmentedModifier ->
             ConnectedButtonGroup(
@@ -2455,6 +2515,7 @@ private fun BackupSyncCategoryContent(
                             interactionSource = syncDecksInteractionSource,
                             indication = LocalIndication.current
                         ) { viewModel.setSyncDecksAndCards(!syncDecksAndCards) }
+                        .then(rememberSettingsRowHighlight(viewModel, "backup", null, R.string.sync_decks_cards, dimensions.cornerRadiusMedium))
                 )
 
                 // Toggle 2: Review Data
@@ -2476,6 +2537,7 @@ private fun BackupSyncCategoryContent(
                             interactionSource = syncReviewInteractionSource,
                             indication = LocalIndication.current
                         ) { viewModel.setSyncReviewData(!syncReviewData) }
+                        .then(rememberSettingsRowHighlight(viewModel, "backup", null, R.string.sync_review_data, dimensions.cornerRadiusMedium))
                 )
 
                 // Toggle 3: Saved Sessions
@@ -2497,6 +2559,7 @@ private fun BackupSyncCategoryContent(
                             interactionSource = syncSessionsInteractionSource,
                             indication = LocalIndication.current
                         ) { viewModel.setSyncSavedSessions(!syncSavedSessions) }
+                        .then(rememberSettingsRowHighlight(viewModel, "backup", null, R.string.sync_saved_sessions, dimensions.cornerRadiusMedium))
                 )
 
                 // Data Usage Section
@@ -2529,6 +2592,7 @@ private fun BackupSyncCategoryContent(
                                 interactionSource = syncWifiInteractionSource,
                                 indication = LocalIndication.current
                             ) { viewModel.setSyncOnlyOnWifi(!syncOnlyOnWifi) }
+                            .then(rememberSettingsRowHighlight(viewModel, "backup", null, R.string.sync_wifi_only, dimensions.cornerRadiusMedium))
                     )
                 }
             }
@@ -2695,6 +2759,7 @@ private fun AutomaticBackupsSection(viewModel: FlashcardViewModel) {
                 .fillMaxWidth()
                 .clickable { viewModel.setScheduledBackupEnabled(!scheduledBackupEnabled) }
                 .padding(vertical = dimensions.paddingSmall)
+                .then(rememberSettingsRowHighlight(viewModel, "backup", null, R.string.scheduled_backup_enable, dimensions.cornerRadiusMedium))
         ) {
             Text(getText(R.string.scheduled_backup_enable), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             StudiareSwitch(checked = scheduledBackupEnabled, onCheckedChange = { viewModel.setScheduledBackupEnabled(it) })
@@ -2717,6 +2782,7 @@ private fun AutomaticBackupsSection(viewModel: FlashcardViewModel) {
                 .fillMaxWidth()
                 .clickable(enabled = scheduledBackupEnabled) { onBackupNotificationsCheckedChange(!gatedBackupNotificationsEnabled) }
                 .padding(vertical = dimensions.paddingSmall)
+                .then(rememberSettingsRowHighlight(viewModel, "backup", null, R.string.backup_notifications_toggle, dimensions.cornerRadiusMedium))
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -2739,7 +2805,7 @@ private fun AutomaticBackupsSection(viewModel: FlashcardViewModel) {
 
         OutlinedButton(
             onClick = { showContentDialog = true },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(rememberSettingsRowHighlight(viewModel, "backup", null, R.string.select_format_and_content, dimensions.cornerRadiusButton)),
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) { Text(getText(R.string.select_format_and_content)) }
 
@@ -2767,28 +2833,34 @@ private fun AutomaticBackupsSection(viewModel: FlashcardViewModel) {
 
         Column {
             Spacer(Modifier.height(dimensions.spacingSmall))
-            Text(getText(R.string.backup_interval), style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(dimensions.spacingSmall))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                BackupIntervalStepper(value = intervalCount, onValueChange = { viewModel.setScheduledBackupIntervalCount(it) })
-                ExpressiveDropdownMenuField(
-                    options = intervalUnitOptions,
-                    selectedOption = intervalUnit,
-                    optionLabel = {
-                        when (it) {
-                            BackupIntervalUnit.HOURS -> getText(R.string.backup_interval_hours)
-                            BackupIntervalUnit.WEEKS -> getText(R.string.backup_interval_weeks)
-                            BackupIntervalUnit.MONTHS -> getText(R.string.backup_interval_months)
-                            else -> getText(R.string.backup_interval_days)
-                        }
-                    },
-                    onSelect = { viewModel.setScheduledBackupIntervalUnit(it) },
-                    modifier = Modifier.weight(1f)
-                )
+            Column(modifier = rememberSettingsRowHighlight(viewModel, "backup", null, R.string.backup_interval, dimensions.cornerRadiusMedium)) {
+                Text(getText(R.string.backup_interval), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(dimensions.spacingSmall))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
+                    BackupIntervalStepper(value = intervalCount, onValueChange = { viewModel.setScheduledBackupIntervalCount(it) })
+                    ExpressiveDropdownMenuField(
+                        options = intervalUnitOptions,
+                        selectedOption = intervalUnit,
+                        optionLabel = {
+                            when (it) {
+                                BackupIntervalUnit.HOURS -> getText(R.string.backup_interval_hours)
+                                BackupIntervalUnit.WEEKS -> getText(R.string.backup_interval_weeks)
+                                BackupIntervalUnit.MONTHS -> getText(R.string.backup_interval_months)
+                                else -> getText(R.string.backup_interval_days)
+                            }
+                        },
+                        onSelect = { viewModel.setScheduledBackupIntervalUnit(it) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
             Spacer(Modifier.height(dimensions.spacingMedium))
 
-            Text(getText(R.string.backup_destination), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                getText(R.string.backup_destination),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = rememberSettingsRowHighlight(viewModel, "backup", null, R.string.backup_destination, dimensions.cornerRadiusMedium)
+            )
             Spacer(Modifier.height(dimensions.spacingSmall))
 
             // Destination choice + whichever controls finish setting it up — grouped by a tonal
@@ -2895,22 +2967,24 @@ private fun AutomaticBackupsSection(viewModel: FlashcardViewModel) {
             }
             Spacer(Modifier.height(dimensions.spacingMedium))
 
-            Text(getText(R.string.retention_header), style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                getText(R.string.retention_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(dimensions.spacingSmall))
-            BackupIntervalStepper(
-                value = backupRetentionCount,
-                onValueChange = { viewModel.setBackupRetentionCount(it) },
-                min = BackupRetention.UNLIMITED,
-                max = 50,
-                skipZero = true,
-                valueLabel = { if (it == BackupRetention.UNLIMITED) getText(R.string.backup_retention_unlimited) else it.toString() }
-            )
+            Column(modifier = rememberSettingsRowHighlight(viewModel, "backup", null, R.string.retention_header, dimensions.cornerRadiusMedium)) {
+                Text(getText(R.string.retention_header), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    getText(R.string.retention_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(dimensions.spacingSmall))
+                BackupIntervalStepper(
+                    value = backupRetentionCount,
+                    onValueChange = { viewModel.setBackupRetentionCount(it) },
+                    min = BackupRetention.UNLIMITED,
+                    max = 50,
+                    skipZero = true,
+                    valueLabel = { if (it == BackupRetention.UNLIMITED) getText(R.string.backup_retention_unlimited) else it.toString() }
+                )
+            }
             Spacer(Modifier.height(dimensions.spacingMedium))
 
             val backUpNowInteractionSource = remember { MutableInteractionSource() }

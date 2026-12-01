@@ -44,10 +44,15 @@ import net.ericclark.studiare.ui.theme.*
 import net.ericclark.studiare.data.*
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 internal fun computeColumns(
     availableWidth: androidx.compose.ui.unit.Dp,
@@ -160,6 +165,41 @@ internal fun DeckSetGrid(
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
 
+    // Universal search's "jump to deck" hand-off — DeckListItem/the grid's outer scroll container
+    // both use plain Modifier.verticalScroll, not a lazy list, so (unlike Set Manager's
+    // LazyVerticalGrid) there's no animateScrollToItem to lean on: each tile records its own
+    // position relative to the scroll container as it's laid out, and once the target tile's
+    // position is known, the container scrolls to it directly.
+    var scrollContainerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val deckTileOffsets = remember { mutableStateMapOf<String, Int>() }
+    var pendingHighlightDeckId by remember { mutableStateOf<String?>(null) }
+    var highlightedDeckId by remember { mutableStateOf<String?>(null) }
+    // Keyed on the version counter, not Unit — this screen is very often already mounted (the
+    // search icon that triggers a jump lives right in its own app bar), so a one-shot
+    // LaunchedEffect(Unit) would only ever see whatever was pending *before* this composable was
+    // first created, never a highlight requested afterward.
+    val pendingHighlightVersion by viewModel.pendingHighlightVersion.collectAsState()
+    LaunchedEffect(pendingHighlightVersion) {
+        viewModel.consumePendingHighlight("deckList")?.let { pendingHighlightDeckId = it }
+    }
+    val deckScrollMarginPx = with(density) { 32.dp.toPx() }.roundToInt()
+    LaunchedEffect(pendingHighlightDeckId, deckTileOffsets[pendingHighlightDeckId], scrollContainerCoordinates) {
+        val id = pendingHighlightDeckId ?: return@LaunchedEffect
+        val y = deckTileOffsets[id] ?: return@LaunchedEffect
+        if (scrollContainerCoordinates == null) return@LaunchedEffect
+        // Leaves a gap above the tile (the app bar stays visible) instead of scrolling it flush
+        // against the very top of the screen.
+        scrollState.animateScrollTo((y - deckScrollMarginPx).coerceAtLeast(0))
+        highlightedDeckId = id
+        pendingHighlightDeckId = null
+    }
+    val onScrollContainerPositioned: (LayoutCoordinates) -> Unit = { scrollContainerCoordinates = it }
+    val onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { id, coords ->
+        scrollContainerCoordinates?.let { container ->
+            deckTileOffsets[id] = container.localPositionOf(coords, Offset.Zero).y.roundToInt()
+        }
+    }
+
     // Editing a set should go through the same Edit Set dialog the Set Manager screen uses, not
     // straight into the bulk editor - look up the heavy DeckWithCards for both the set and its
     // parent deck (same lookup SetManagerScreen does) once the user taps Edit on a set tile here.
@@ -227,7 +267,10 @@ internal fun DeckSetGrid(
                 selection = selection,
                 deckWidth = deckWidth,
                 displaySetsUnderDecks = displaySetsUnderDecks,
-                scrollState = scrollState
+                scrollState = scrollState,
+                highlightedDeckId = highlightedDeckId,
+                onScrollContainerPositioned = onScrollContainerPositioned,
+                onDeckTilePositioned = onDeckTilePositioned
             )
         } else {
             LegacyArrangement(
@@ -244,7 +287,10 @@ internal fun DeckSetGrid(
                 deckWidth = deckWidth,
                 displaySetsUnderDecks = displaySetsUnderDecks,
                 motionScheme = motionScheme,
-                scrollState = scrollState
+                scrollState = scrollState,
+                highlightedDeckId = highlightedDeckId,
+                onScrollContainerPositioned = onScrollContainerPositioned,
+                onDeckTilePositioned = onDeckTilePositioned
             )
         }
     }
@@ -269,7 +315,10 @@ internal fun LegacyArrangement(
     deckWidth: androidx.compose.ui.unit.Dp,
     displaySetsUnderDecks: Boolean,
     motionScheme: MotionScheme,
-    scrollState: ScrollState
+    scrollState: ScrollState,
+    highlightedDeckId: String? = null,
+    onScrollContainerPositioned: (LayoutCoordinates) -> Unit = {},
+    onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { _, _ -> }
 ) {
     val reducedMotion = LocalReducedMotion.current
 
@@ -279,6 +328,7 @@ internal fun LegacyArrangement(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
+                .onGloballyPositioned(onScrollContainerPositioned)
                 .padding(
                     start = dimensions.paddingLarge,
                     end = dimensions.paddingLarge,
@@ -301,12 +351,14 @@ internal fun LegacyArrangement(
                             Column(
                                 modifier = Modifier
                                     .width(deckWidth)
-                                    .animateBounds(lookaheadScope, boundsTransform = boundsTransform),
+                                    .animateBounds(lookaheadScope, boundsTransform = boundsTransform)
+                                    .onGloballyPositioned { onDeckTilePositioned(mainDeck.deck.id, it) },
                                 verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
                             ) {
                                 DeckListItem(
                                     deck = mainDeck,
                                     dimensions = dimensions,
+                                    modifier = Modifier.highlightFlash(highlightedDeckId == mainDeck.deck.id, dimensions.cornerRadiusMedium),
                                     setsCount = sets.size,
                                     onStudy = { autoOpen ->
                                         viewModel.pushPaneAfter("deckList", PaneDestination.StudyModeSelection(mainDeck.deck.id, autoOpen))
@@ -477,11 +529,14 @@ internal fun FlowArrangement(
     selection: SelectionController,
     deckWidth: androidx.compose.ui.unit.Dp,
     displaySetsUnderDecks: Boolean,
-    scrollState: ScrollState
+    scrollState: ScrollState,
+    highlightedDeckId: String? = null,
+    onScrollContainerPositioned: (LayoutCoordinates) -> Unit = {},
+    onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { _, _ -> }
 ) {
     LookaheadScope {
         val lookaheadScope = this
-        Box(modifier = Modifier.verticalScroll(scrollState)) {
+        Box(modifier = Modifier.verticalScroll(scrollState).onGloballyPositioned(onScrollContainerPositioned)) {
             // Uses the real FlowRow (not the local wrapper above) so each item can be aligned
             // within its own row: a row's height is naturally whichever item in it is tallest,
             // so a row that starts with a deck is deck-height with its sets bottom-aligned to
@@ -509,10 +564,12 @@ internal fun FlowArrangement(
                                 .width(deckWidth)
                                 .align(Alignment.Top)
                                 .animateBounds(lookaheadScope, boundsTransform = boundsTransform)
+                                .onGloballyPositioned { onDeckTilePositioned(mainDeck.deck.id, it) }
                         ) {
                             DeckListItem(
                                 deck = mainDeck,
                                 dimensions = dimensions,
+                                modifier = Modifier.highlightFlash(highlightedDeckId == mainDeck.deck.id, dimensions.cornerRadiusMedium),
                                 setsCount = sets.size,
                                 onStudy = { autoOpen ->
                                     viewModel.pushPaneAfter("deckList", PaneDestination.StudyModeSelection(mainDeck.deck.id, autoOpen))

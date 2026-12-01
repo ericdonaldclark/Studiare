@@ -3,6 +3,9 @@ package net.ericclark.studiare.screens.Screens
 import androidx.activity.compose.BackHandler
 import net.ericclark.studiare.ShortcutScreen
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.highlightFlash
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
 import net.ericclark.studiare.withShortcut
 import androidx.compose.ui.input.key.Key
 import androidx.compose.animation.AnimatedContent
@@ -1034,10 +1037,23 @@ fun DeckEditorScreen(
     // animateItem is still wanted for genuine later changes (add/delete/reorder a card), so it's
     // only suppressed for this one initial settle, not turned off altogether.
     var cardAnimationsEnabled by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    // Universal search's "jump to card" hand-off — same shape as the Simple Editor toggle's own
+    // scroll hand-off above, but resolved by card id (via FlashcardViewModel.consumePendingHighlight)
+    // instead of a raw index, since the index is only known once this screen's own card list exists.
+    var highlightedCardId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         val deckId = deckWithCards?.deck?.id
+        val pendingHighlightCardId = deckId?.let { viewModel.consumePendingHighlight(it) }
         val handoffPosition = deckId?.let { viewModel.consumeBulkEditorScrollHandoff(it) }
-        if (handoffPosition != null) {
+        val highlightIndex = pendingHighlightCardId?.let { id -> cards.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+        if (highlightIndex != null) {
+            // Negative scrollOffset leaves a gap above the card instead of scrolling it flush
+            // against the very top of the screen/app bar.
+            val marginPx = with(density) { 32.dp.toPx() }.roundToInt()
+            lazyListState.scrollToItem(highlightIndex, scrollOffset = -marginPx)
+            highlightedCardId = pendingHighlightCardId
+        } else if (handoffPosition != null) {
             lazyListState.scrollToItem(handoffPosition.first.coerceIn(0, (cards.size - 1).coerceAtLeast(0)), handoffPosition.second)
         } else {
             lazyListState.scrollToItem((cards.size - 1).coerceAtLeast(0), scrollOffset = Int.MAX_VALUE)
@@ -1732,11 +1748,11 @@ fun DeckEditorScreen(
                                         },
                                         snackbarHostState = snackbarHostState,
                                         coroutineScope = coroutineScope,
-                                        modifier = if (cardAnimationsEnabled) Modifier.animateItem(
+                                        modifier = (if (cardAnimationsEnabled) Modifier.animateItem(
                                             fadeInSpec = motionScheme.defaultEffectsSpec(),
                                             fadeOutSpec = motionScheme.defaultEffectsSpec(),
                                             placementSpec = motionScheme.defaultSpatialSpec()
-                                        ) else Modifier,
+                                        ) else Modifier).highlightFlash(highlightedCardId == cardState.id, dimensions.cornerRadiusMedium),
                                         normalizationType = normalizationType,
                                         textCorrections = textCorrections,
                                         nextCardFocusRequester = filteredCards.getOrNull(index + 1)?.frontFocusRequester,

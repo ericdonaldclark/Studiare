@@ -4,6 +4,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.rememberScrollState
@@ -37,7 +40,9 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import coil.compose.AsyncImage
@@ -709,6 +714,95 @@ fun NavController.realSetManagerAncestors(allDecks: List<Deck>, currentDeckId: S
         }
         if (matches.lastOrNull()?.id == currentDeckId) matches.dropLast(1) else matches
     }
+}
+
+/**
+ * A brief background-tint flash, used to draw the eye to an item universal search just jumped to
+ * (a deck/set tile, a card row, a tag/template row, a tutorial topic) once its destination screen
+ * has scrolled it into view. [highlighted] should flip to `true` exactly once per jump (e.g. via
+ * `rememberSaveable(itemId) { mutableStateOf(itemId == justJumpedToId) }`) - this modifier owns
+ * fading it back out on its own, so the caller never has to flip it back to `false` itself.
+ */
+@Composable
+fun Modifier.highlightFlash(highlighted: Boolean, cornerRadius: androidx.compose.ui.unit.Dp = 0.dp): Modifier {
+    var active by remember(highlighted) { mutableStateOf(highlighted) }
+    val alpha by animateFloatAsState(
+        targetValue = if (active) 0.35f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(if (active) 200 else 900),
+        label = "highlightFlash"
+    )
+    LaunchedEffect(highlighted) {
+        if (highlighted) {
+            active = true
+            delay(300)
+            active = false
+        }
+    }
+    val tint = MaterialTheme.colorScheme.primary
+    // drawWithContent, not .background() — a plain background() paints *behind* the content, so
+    // it was being completely hidden by the tile's own opaque background (a Card's internal
+    // Surface, or an explicit .background() call later in the same modifier chain). Drawing the
+    // tint as an overlay after drawContent() puts it on top of all of that instead.
+    // drawRoundRect (not drawRect) so the overlay matches the tile's own rounded corners instead
+    // of bleeding past them as a plain square.
+    return this.drawWithContent {
+        drawContent()
+        if (alpha > 0f) drawRoundRect(
+            color = tint.copy(alpha = alpha),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(cornerRadius.toPx())
+        )
+    }
+}
+
+/**
+ * A plain `bringIntoView()` scrolls just far enough that the item's own edge touches the
+ * viewport's edge flush, with nothing of the app bar/nav bar/surrounding content left visible
+ * beyond it. Expanding the requested rect by [marginPx] on every side leaves that breathing room
+ * instead. Shared by every universal-search "jump to X" highlight (Settings rows, Tag/Template
+ * rows) that uses [BringIntoViewRequester] rather than a lazy list's own `animateScrollToItem`.
+ */
+suspend fun BringIntoViewRequester.bringIntoViewWithMargin(itemSize: androidx.compose.ui.unit.IntSize, marginPx: Float) {
+    if (itemSize == androidx.compose.ui.unit.IntSize.Zero) return
+    bringIntoView(
+        androidx.compose.ui.geometry.Rect(-marginPx, -marginPx, itemSize.width + marginPx, itemSize.height + marginPx)
+    )
+}
+
+/**
+ * Universal search's "jump to setting" hand-off for one individual Settings row. Unlike every
+ * other result type, many of these rows share the same enclosing content composable and the same
+ * [FlashcardViewModel.pendingHighlightVersion] signal, so each row has to independently check
+ * whether *it* is the match — [FlashcardViewModel.consumePendingHighlightIfMatches] exists for
+ * exactly that, keyed by the same `"<categoryId>:<subCategoryId>:<labelResId>"` id format
+ * [net.ericclark.studiare.search.SettingsSearchRegistry] entries resolve to as their
+ * `SearchResult.id`. Call this with the row's own [labelResId] (the same one its registry entry
+ * uses) and merge the returned [Modifier] into the row's own modifier.
+ */
+@Composable
+fun rememberSettingsRowHighlight(
+    viewModel: FlashcardViewModel,
+    categoryId: String,
+    subCategoryId: String?,
+    labelResId: Int,
+    cornerRadius: androidx.compose.ui.unit.Dp = 0.dp
+): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    var isHighlighted by remember { mutableStateOf(false) }
+    var itemSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val version by viewModel.pendingHighlightVersion.collectAsState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(version) {
+        if (viewModel.consumePendingHighlightIfMatches("settings-row", "$categoryId:${subCategoryId ?: "null"}:$labelResId")) {
+            isHighlighted = true
+        }
+    }
+    LaunchedEffect(isHighlighted, itemSize) {
+        if (isHighlighted) requester.bringIntoViewWithMargin(itemSize, with(density) { 32.dp.toPx() })
+    }
+    return Modifier
+        .onSizeChanged { itemSize = it }
+        .bringIntoViewRequester(requester)
+        .highlightFlash(isHighlighted, cornerRadius)
 }
 
 /**

@@ -4,6 +4,9 @@
 
     <!-- One word -->
     <string name="cancel">Cancel</string>
+    <string name="clear">Clear</string>
+    <string name="universal_search">Search</string>
+    <string name="recent_searches">Recent searches</string>
     <string name="automatic">Automatic</string>
     <string name="manual">Manual</string>
     <string name="none">None</string>

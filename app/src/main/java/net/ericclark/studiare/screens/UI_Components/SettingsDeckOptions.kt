@@ -138,73 +138,81 @@ internal fun DeckOptionsCategoryContent(viewModel: FlashcardViewModel, snackbarH
             modifier = Modifier.padding(bottom = dimensions.spacingMedium)
         )
 
-        Text(getText(R.string.sort_card_order), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(dimensions.spacingSmall))
-        ExpressiveDropdownMenuField(
-            options = DeckSortMode.entries,
-            selectedOption = deckSortMode,
-            optionLabel = { it.asString() },
-            onSelect = { deckSortMode = it }
-        )
-        Spacer(Modifier.height(dimensions.spacingSmall))
-        DeckOptionsApplyButtonRow(setOf(DeckOptionField.CARD_ORDER)) { fields, s -> pendingApply = PendingApply(fields, s) }
-        Spacer(Modifier.height(dimensions.spacingMedium))
-
-        Text(getText(R.string.default_prompt_side), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(dimensions.spacingSmall))
-        ExpressiveDropdownMenuField(
-            options = listOf(CardSide.AUTO_BY_DECK, CardSide.AUTO_BY_CARD, CardSide.FRONT, CardSide.BACK),
-            selectedOption = defaultPromptSide,
-            optionLabel = { it.asString() },
-            onSelect = { defaultPromptSide = it }
-        )
-        Spacer(Modifier.height(dimensions.spacingSmall))
-        DeckOptionsApplyButtonRow(setOf(DeckOptionField.PROMPT_SIDE)) { fields, s -> pendingApply = PendingApply(fields, s) }
-        Spacer(Modifier.height(dimensions.spacingMedium))
-
-        Text(getText(R.string.language_set), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(dimensions.spacingSmall))
-        Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-            LanguageDropdown(
-                languages = availableLanguages,
-                selectedCode = frontLanguage,
-                onLanguageSelected = { frontLanguage = it },
-                label = getText(R.string.language_front)
+        Column(modifier = net.ericclark.studiare.rememberSettingsRowHighlight(viewModel, "deck_options", null, R.string.sort_card_order, dimensions.cornerRadiusMedium)) {
+            Text(getText(R.string.sort_card_order), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(dimensions.spacingSmall))
+            ExpressiveDropdownMenuField(
+                options = DeckSortMode.entries,
+                selectedOption = deckSortMode,
+                optionLabel = { it.asString() },
+                onSelect = { deckSortMode = it }
             )
-            LanguageDropdown(
-                languages = availableLanguages,
-                selectedCode = backLanguage,
-                onLanguageSelected = { backLanguage = it },
-                label = getText(R.string.language_back)
-            )
+            Spacer(Modifier.height(dimensions.spacingSmall))
+            DeckOptionsApplyButtonRow(setOf(DeckOptionField.CARD_ORDER)) { fields, s -> pendingApply = PendingApply(fields, s) }
         }
-        Spacer(Modifier.height(dimensions.spacingSmall))
-        DeckOptionsApplyButtonRow(setOf(DeckOptionField.LANGUAGE)) { fields, s -> pendingApply = PendingApply(fields, s) }
         Spacer(Modifier.height(dimensions.spacingMedium))
 
-        Text(getText(R.string.case_normalization), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(dimensions.spacingSmall))
-        Text(normalizationType.asString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(dimensions.spacingSmall))
-        FilledTonalButton(
-            onClick = { showTextNormalizationDialog = true },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-        ) {
-            // Text centered on the full button width, icon pinned to the trailing edge — matches
-            // DeckSettingsContent's own Text Normalization/Template Editor buttons, which use this
-            // exact layout to signal "opens in its own dialog" without crowding the label.
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Text(getText(R.string.case_normalization), modifier = Modifier.align(Alignment.Center))
-                Icon(
-                    Icons.AutoMirrored.Filled.OpenInNew,
-                    contentDescription = null,
-                    modifier = Modifier.align(Alignment.CenterEnd)
+        Column(modifier = net.ericclark.studiare.rememberSettingsRowHighlight(viewModel, "deck_options", null, R.string.default_prompt_side, dimensions.cornerRadiusMedium)) {
+            Text(getText(R.string.default_prompt_side), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(dimensions.spacingSmall))
+            ExpressiveDropdownMenuField(
+                options = listOf(CardSide.AUTO_BY_DECK, CardSide.AUTO_BY_CARD, CardSide.FRONT, CardSide.BACK),
+                selectedOption = defaultPromptSide,
+                optionLabel = { it.asString() },
+                onSelect = { defaultPromptSide = it }
+            )
+            Spacer(Modifier.height(dimensions.spacingSmall))
+            DeckOptionsApplyButtonRow(setOf(DeckOptionField.PROMPT_SIDE)) { fields, s -> pendingApply = PendingApply(fields, s) }
+        }
+        Spacer(Modifier.height(dimensions.spacingMedium))
+
+        Column(modifier = net.ericclark.studiare.rememberSettingsRowHighlight(viewModel, "deck_options", null, R.string.language_set, dimensions.cornerRadiusMedium)) {
+            Text(getText(R.string.language_set), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(dimensions.spacingSmall))
+            Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
+                LanguageDropdown(
+                    languages = availableLanguages,
+                    selectedCode = frontLanguage,
+                    onLanguageSelected = { frontLanguage = it },
+                    label = getText(R.string.language_front)
+                )
+                LanguageDropdown(
+                    languages = availableLanguages,
+                    selectedCode = backLanguage,
+                    onLanguageSelected = { backLanguage = it },
+                    label = getText(R.string.language_back)
                 )
             }
+            Spacer(Modifier.height(dimensions.spacingSmall))
+            DeckOptionsApplyButtonRow(setOf(DeckOptionField.LANGUAGE)) { fields, s -> pendingApply = PendingApply(fields, s) }
         }
-        Spacer(Modifier.height(dimensions.spacingSmall))
-        DeckOptionsApplyButtonRow(setOf(DeckOptionField.NORMALIZATION)) { fields, s -> pendingApply = PendingApply(fields, s) }
+        Spacer(Modifier.height(dimensions.spacingMedium))
+
+        Column(modifier = net.ericclark.studiare.rememberSettingsRowHighlight(viewModel, "deck_options", null, R.string.case_normalization, dimensions.cornerRadiusMedium)) {
+            Text(getText(R.string.case_normalization), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(dimensions.spacingSmall))
+            Text(normalizationType.asString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(dimensions.spacingSmall))
+            FilledTonalButton(
+                onClick = { showTextNormalizationDialog = true },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+            ) {
+                // Text centered on the full button width, icon pinned to the trailing edge — matches
+                // DeckSettingsContent's own Text Normalization/Template Editor buttons, which use this
+                // exact layout to signal "opens in its own dialog" without crowding the label.
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Text(getText(R.string.case_normalization), modifier = Modifier.align(Alignment.Center))
+                    Icon(
+                        Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    )
+                }
+            }
+            Spacer(Modifier.height(dimensions.spacingSmall))
+            DeckOptionsApplyButtonRow(setOf(DeckOptionField.NORMALIZATION)) { fields, s -> pendingApply = PendingApply(fields, s) }
+        }
 
         Spacer(Modifier.height(dimensions.spacingMedium))
         HorizontalDivider(modifier = Modifier.padding(bottom = dimensions.spacingMedium))

@@ -161,6 +161,8 @@ class PreferenceManager(context: Context) {
         val SESSION_TILE_SORT_DIRECTION = stringPreferencesKey("session_tile_sort_direction")
         val USE_CUSTOM_CATEGORY_ORDER = booleanPreferencesKey("use_custom_category_order")
         val CUSTOM_CATEGORY_ORDER = stringPreferencesKey("custom_category_order")
+        // "\u001F"-joined, most recent first, capped at 10 — see FlashcardViewModel.addRecentSearch.
+        val RECENT_SEARCHES = stringPreferencesKey("universal_search_recent_queries")
         val PRESET_POSITION = intPreferencesKey("preset_position")
         val USE_CUSTOM_MODE_ORDER = booleanPreferencesKey("use_custom_mode_order")
         val CUSTOM_MODE_ORDER = stringPreferencesKey("custom_mode_order")
@@ -282,6 +284,9 @@ class PreferenceManager(context: Context) {
     // Overrides categorySortMode/categorySortDirection above (but not groupByCategory) when enabled.
     val useCustomCategoryOrderFlow: Flow<Boolean> = dataStore.data.map { it[USE_CUSTOM_CATEGORY_ORDER] ?: false }.distinctUntilChanged()
     val customCategoryOrderFlow: Flow<String?> = dataStore.data.map { it[CUSTOM_CATEGORY_ORDER] }.distinctUntilChanged()
+    val recentSearchesFlow: Flow<List<String>> = dataStore.data
+        .map { it[RECENT_SEARCHES]?.split("\u001F")?.filter { s -> s.isNotBlank() } ?: emptyList() }
+        .distinctUntilChanged()
     val presetPositionFlow: Flow<Int> = dataStore.data.map { it[PRESET_POSITION] ?: PresetPosition.FIRST.value }.distinctUntilChanged()
     // Overrides modeSortMode/modeSortDirection (but not groupByMode) when enabled - same "custom
     // order wins" pattern as useCustomCategoryOrder above. The stored string is opaque here (one
@@ -431,6 +436,9 @@ class PreferenceManager(context: Context) {
     }
     suspend fun setCustomCategoryOrder(stored: String) {
         dataStore.edit { settings -> settings[CUSTOM_CATEGORY_ORDER] = stored }
+    }
+    suspend fun setRecentSearches(queries: List<String>) {
+        dataStore.edit { settings -> settings[RECENT_SEARCHES] = queries.joinToString("\u001F") }
     }
     suspend fun setPresetPosition(position: Int) {
         dataStore.edit { settings -> settings[PRESET_POSITION] = position }
