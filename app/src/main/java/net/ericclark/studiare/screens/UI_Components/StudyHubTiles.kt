@@ -351,6 +351,7 @@ fun SessionTile(
             .pressSquish(interactionSource)
             .border(if (isFocused) 6.dp else 0.dp, borderColor, RoundedCornerShape(dimensions.cornerRadiusMedium))
             .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
+            .onRightClick { showMenu = true }
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.foundation.LocalIndication.current,
@@ -758,6 +759,7 @@ fun SessionPresetCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
+            .onRightClick { showMenu = true }
             .combinedClickable(onLongClick = onLongClick) { if (selectionMode) onToggleSelect() else onCreateSession() },
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = dimensions.cardElevation),
         shape = RoundedCornerShape(dimensions.cornerRadiusMedium),

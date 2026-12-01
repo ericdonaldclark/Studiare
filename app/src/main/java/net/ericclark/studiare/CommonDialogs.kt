@@ -42,6 +42,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import net.ericclark.studiare.components.WindowSizeOverlay
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.text.font.FontStyle
+import com.mohamedrejeb.richeditor.model.rememberRichTextState
+import com.mohamedrejeb.richeditor.ui.material3.RichText
 
 /**
  * Shared "which page is active" logic for the dot indicators below any `LazyRow`-based carousel
@@ -409,57 +416,112 @@ fun ConfirmationDialog(
     }
 }
 
+/**
+ * Full-screen, scrollable view of one side of a study card — its main text plus every note field
+ * (text and media), all rendered at full size with full formatting (not the small inline
+ * thumbnails [MediaThumbnail] shows on the card itself). Opened by a long-press anywhere on the
+ * card in [CommonFlashcard], replacing the old per-thumbnail "view just this one media note"
+ * interaction.
+ */
 @Composable
-fun FullScreenMediaViewerDialog(note: NoteField, onDismiss: () -> Unit) {
-    // Bypasses AnimatedDialog (a full-screen, non-animated media viewer doesn't need the fade),
-    // so it needs its own copy of the "debug overlay shares this dialog's window" fix.
+fun FullScreenCardViewerDialog(
+    text: String,
+    isRichText: Boolean,
+    notes: List<NoteField>,
+    tags: List<TagDefinition>,
+    containerColor: Color,
+    contentColor: Color,
+    onDismiss: () -> Unit
+) {
+    // Bypasses AnimatedDialog (a full-screen, non-animated viewer doesn't need the fade), so it
+    // needs its own copy of the "debug overlay shares this dialog's window" fix.
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false)
     ) {
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-            // Close button
-            TooltipIconButton(description = getText(R.string.close_capitalized), onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)) {
-                Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized), tint = Color.White)
-            }
-            if (LocalShowSizeOverlay.current) {
-                // TopStart here, not TopEnd like everywhere else — the close button above already
-                // occupies this screen's top-end corner.
-                WindowSizeOverlay(Modifier.align(Alignment.TopStart))
-            }
+        Box(modifier = Modifier.fillMaxSize().background(containerColor)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = 72.dp, bottom = 48.dp, start = 24.dp, end = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (isRichText) {
+                    val state = rememberRichTextState()
+                    LaunchedEffect(text) { state.setHtml(text) }
+                    RichText(state = state, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center, color = contentColor)
+                } else {
+                    Text(text = text, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center, color = contentColor)
+                }
 
-            // Content
-            Box(modifier = Modifier.fillMaxSize().padding(top = 64.dp, bottom = 64.dp), contentAlignment = Alignment.Center) {
-                when (note.type) {
-                    MediaType.IMAGE -> {
-                        AsyncImage(
-                            model = note.content,
-                            contentDescription = note.name,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Fit
-                        )
-                    }
-                    MediaType.VIDEO -> {
-                        androidx.compose.ui.viewinterop.AndroidView(
-                            factory = { context ->
-                                android.widget.VideoView(context).apply {
-                                    setVideoPath(note.content)
-                                    val mediaController = android.widget.MediaController(context)
-                                    mediaController.setAnchorView(this)
-                                    setMediaController(mediaController)
-                                    start()
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    MediaType.AUDIO -> {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(100.dp))
-                            Spacer(Modifier.height(32.dp))
-                            var isPlaying by remember { mutableStateOf(false) }
-                            val mediaPlayer = remember { android.media.MediaPlayer() }
+                val textNotes = notes.filter { it.type == MediaType.PLAIN_TEXT || it.type == MediaType.RICH_TEXT || it.type == MediaType.HTML || it.type == MediaType.WEB_LINK }
+                val mediaNotes = notes.filter { it.type == MediaType.IMAGE || it.type == MediaType.VIDEO || it.type == MediaType.AUDIO }
 
+                if (textNotes.isNotEmpty() || mediaNotes.isNotEmpty()) Spacer(Modifier.height(32.dp))
+
+                textNotes.forEach { note ->
+                    when (note.type) {
+                        MediaType.PLAIN_TEXT -> {
+                            Text(
+                                text = "${note.name}\n${note.content}",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontStyle = FontStyle.Italic,
+                                textAlign = TextAlign.Center,
+                                color = contentColor.copy(alpha = 0.85f)
+                            )
+                        }
+                        MediaType.RICH_TEXT, MediaType.HTML -> {
+                            val state = rememberRichTextState()
+                            LaunchedEffect(note.content) { state.setHtml(note.content) }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(note.name, style = MaterialTheme.typography.labelMedium, color = contentColor.copy(alpha = 0.6f))
+                                RichText(state = state, style = MaterialTheme.typography.titleLarge, color = contentColor.copy(alpha = 0.85f))
+                            }
+                        }
+                        MediaType.WEB_LINK -> {
+                            Text(
+                                text = "${note.name}\n${note.content}",
+                                style = MaterialTheme.typography.titleLarge,
+                                textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
+                            )
+                        }
+                        else -> {}
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+
+                mediaNotes.forEach { note ->
+                    Text(note.name, style = MaterialTheme.typography.labelMedium, color = contentColor.copy(alpha = 0.6f))
+                    Spacer(Modifier.height(8.dp))
+                    when (note.type) {
+                        MediaType.IMAGE -> {
+                            AsyncImage(
+                                model = note.content,
+                                contentDescription = note.name,
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                                contentScale = ContentScale.Fit
+                            )
+                        }
+                        MediaType.VIDEO -> {
+                            androidx.compose.ui.viewinterop.AndroidView(
+                                factory = { context ->
+                                    android.widget.VideoView(context).apply {
+                                        setVideoPath(note.content)
+                                        val mediaController = android.widget.MediaController(context)
+                                        mediaController.setAnchorView(this)
+                                        setMediaController(mediaController)
+                                        start()
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().height(240.dp)
+                            )
+                        }
+                        MediaType.AUDIO -> {
+                            var isPlaying by remember(note.content) { mutableStateOf(false) }
+                            val mediaPlayer = remember(note.content) { android.media.MediaPlayer() }
                             DisposableEffect(note.content) {
                                 try {
                                     mediaPlayer.setDataSource(note.content)
@@ -467,8 +529,8 @@ fun FullScreenMediaViewerDialog(note: NoteField, onDismiss: () -> Unit) {
                                 } catch (e: Exception) { e.printStackTrace() }
                                 onDispose { mediaPlayer.release() }
                             }
-
-                            TooltipIconButton(description = getText(R.string.play_pause), 
+                            TooltipIconButton(
+                                description = getText(R.string.play_pause),
                                 onClick = {
                                     if (mediaPlayer.isPlaying) {
                                         mediaPlayer.pause()
@@ -478,28 +540,54 @@ fun FullScreenMediaViewerDialog(note: NoteField, onDismiss: () -> Unit) {
                                         isPlaying = true
                                     }
                                 },
-                                modifier = Modifier.size(80.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
+                                modifier = Modifier.size(64.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
                             ) {
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Default.Clear else Icons.Default.PlayArrow,
                                     contentDescription = getText(R.string.play_pause),
                                     tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier.size(36.dp)
+                                )
+                            }
+                        }
+                        else -> {}
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+
+                if (tags.isNotEmpty()) {
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        tags.forEach { tag ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = parseHexColor(tag.color),
+                                contentColor = Color.White
+                            ) {
+                                Text(
+                                    text = tag.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
                         }
                     }
-                    else -> {}
                 }
             }
 
-            // Label
-            Text(
-                text = note.name,
-                color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(32.dp)
-            )
+            // Close button — composed last so it draws above the scrollable content beneath it.
+            TooltipIconButton(description = getText(R.string.close_capitalized), onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)) {
+                Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized), tint = contentColor)
+            }
+            if (LocalShowSizeOverlay.current) {
+                // TopStart here, not TopEnd like everywhere else — the close button above already
+                // occupies this screen's top-end corner.
+                WindowSizeOverlay(Modifier.align(Alignment.TopStart))
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
 package net.ericclark.studiare
 
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
@@ -10,6 +11,9 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
@@ -23,6 +27,24 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import net.ericclark.studiare.ui.theme.pressSquish
+
+/**
+ * Detects a mouse right-click and calls [onRightClick] — the desktop/tablet-mouse equivalent of
+ * this element's existing touch long-press, for elements where a long-press already opens an
+ * overflow menu. Place this modifier BEFORE (i.e. outer to) the element's own
+ * `clickable`/`combinedClickable` in the chain: consuming the secondary-button press here, on the
+ * Initial pass (dispatched ancestor-to-descendant), stops that inner gesture detector from also
+ * seeing the press and firing its own tap/long-click action for the same click.
+ */
+fun Modifier.onRightClick(onRightClick: () -> Unit): Modifier = this.pointerInput(onRightClick) {
+    awaitEachGesture {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
+            event.changes.forEach { it.consume() }
+            onRightClick()
+        }
+    }
+}
 
 /**
  * A stable, custom implementation of a TopAppBar to avoid using experimental Material3 APIs.

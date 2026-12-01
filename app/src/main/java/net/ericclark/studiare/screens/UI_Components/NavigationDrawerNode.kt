@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloat
 import net.ericclark.studiare.screens.UI_Components.SessionInfoDialog
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.onRightClick
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -273,6 +274,7 @@ fun DrawerDeckHierarchyNode(
                     }
                 }
                 .clip(RoundedCornerShape(12.dp))
+                .onRightClick { showOverflow = true }
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = androidx.compose.foundation.LocalIndication.current,
@@ -487,6 +489,7 @@ fun DrawerDeckHierarchyNode(
                                         modifier = Modifier
                                             .border(if (isSessionFocused) 2.dp else 0.dp, sessionBorderColor, RoundedCornerShape(12.dp))
                                             .clip(RoundedCornerShape(12.dp))
+                                            .onRightClick { sessionMenuId = session.id }
                                             .combinedClickable(
                                                 interactionSource = sessionInteractionSource,
                                                 indication = androidx.compose.foundation.LocalIndication.current,
