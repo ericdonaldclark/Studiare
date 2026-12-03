@@ -107,6 +107,8 @@ fun ExportDecksDialog(
     val labelForFormat: @Composable (String) -> String = { fmt ->
         when (fmt) {
             "CSV" -> getText(R.string.format_csv)
+            "ZIP" -> getText(R.string.format_zip_long)
+            "TAR_GZ" -> getText(R.string.format_tar_gz_long)
             "ANKI_APKG" -> getText(R.string.format_apkg_long)
             "ANKI_COLPKG" -> getText(R.string.format_colpkg_long)
             else -> getText(R.string.format_json)
@@ -169,11 +171,36 @@ fun ExportDecksDialog(
                 Text(getText(R.string.export_format), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(dimensions.spacingSmall))
 
+                Text(
+                    getText(R.string.export_category_plain_text),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(dimensions.spacingSmall))
                 TypedChipRow(items = listOf("JSON", "CSV"), selected = format, labelFor = labelForFormat, onSelected = { format = it })
+                Spacer(Modifier.height(dimensions.spacingSmall))
+
+                Text(
+                    getText(R.string.export_category_compressed),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(dimensions.spacingSmall))
+                TypedChipRow(items = listOf("ZIP", "TAR_GZ"), selected = format, labelFor = labelForFormat, onSelected = { format = it })
+                Spacer(Modifier.height(dimensions.spacingSmall))
+
+                Text(
+                    getText(R.string.export_category_anki),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(Modifier.height(dimensions.spacingSmall))
                 TypedChipRow(items = listOf("ANKI_APKG", "ANKI_COLPKG"), selected = format, labelFor = labelForFormat, onSelected = { format = it })
                 Spacer(Modifier.height(dimensions.spacingMedium))
               }
+
+                HorizontalDivider()
+                Spacer(Modifier.height(dimensions.spacingSmall))
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
@@ -198,7 +225,7 @@ fun ExportDecksDialog(
 }
 
 /**
- * Hosts [ExportDecksDialog] plus the three file-creation launchers (JSON/CSV/Anki) its own
+ * Hosts [ExportDecksDialog] plus the file-creation launchers (JSON/CSV/ZIP/TAR_GZ/Anki) its own
  * `onExport` routes to, and the bookkeeping those need (`decksToExport`, `exportIncludeMetadata`,
  * both scoped privately to this composable). Shows the dialog whenever [show] is true; call sites
  * just need their own `var showExportDialog by remember { mutableStateOf(false) }` plus this one
@@ -255,6 +282,33 @@ fun ExportDecksLauncher(show: Boolean, onDismiss: () -> Unit, viewModel: Flashca
             decksToExport = null
         }
     )
+    val zipExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+        onResult = { uri: Uri? ->
+            uri?.let {
+                decksToExport?.let { decks ->
+                    viewModel.exportToStudiareArchive(context, decks, it, isTarGz = false, includeMetadata = exportIncludeMetadata)
+                    viewModel.markDecksExported(decks)
+                }
+            }
+            decksToExport = null
+        }
+    )
+    // "application/octet-stream" (not a gzip mime type) deliberately, same reasoning as the Anki
+    // launcher above — a mime type Android maps to a single extension (e.g. "application/gzip" →
+    // ".gz") risks the system picker mangling the compound ".tar.gz" suggested filename.
+    val tarGzExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+        onResult = { uri: Uri? ->
+            uri?.let {
+                decksToExport?.let { decks ->
+                    viewModel.exportToStudiareArchive(context, decks, it, isTarGz = true, includeMetadata = exportIncludeMetadata)
+                    viewModel.markDecksExported(decks)
+                }
+            }
+            decksToExport = null
+        }
+    )
 
     if (!show) return
     val allDecksWithCards by viewModel.allDecks.observeAsState(emptyList())
@@ -268,6 +322,8 @@ fun ExportDecksLauncher(show: Boolean, onDismiss: () -> Unit, viewModel: Flashca
             val dtFormat = SimpleDateFormat("yyMMddHHmmss", Locale.getDefault()).format(Date())
             when (format) {
                 "CSV" -> csvExportLauncher.launch(context.getString(R.string.output_file_name, dtFormat, "csv"))
+                "ZIP" -> zipExportLauncher.launch("Studiare_Export_${dtFormat}.zip")
+                "TAR_GZ" -> tarGzExportLauncher.launch("Studiare_Export_${dtFormat}.tar.gz")
                 "ANKI_APKG" -> ankiExportLauncher.launch("Studiare_Export_${dtFormat}.apkg")
                 "ANKI_COLPKG" -> ankiExportLauncher.launch("Studiare_Export_${dtFormat}.colpkg")
                 else -> jsonExportLauncher.launch("flashcard_decks_${dtFormat}.json")

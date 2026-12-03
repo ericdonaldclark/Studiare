@@ -1529,6 +1529,26 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun exportToStudiareArchive(context: Context, decksToExport: List<DeckWithCards>, destinationUri: android.net.Uri, isTarGz: Boolean, includeMetadata: Boolean = true) {
+        val finalDecks = if (includeMetadata) decksToExport else stripMetadataForExport(decksToExport)
+        viewModelScope.launch {
+            importExportManager.exportToStudiareArchive(context, finalDecks, destinationUri, isTarGz)
+        }
+    }
+
+    fun importFromStudiareArchive(context: Context, archiveUri: android.net.Uri, isTarGz: Boolean) {
+        viewModelScope.launch {
+            importExportManager.importFromStudiareArchive(context, archiveUri, isTarGz)
+        }
+    }
+
+    /** Peeks a picked `.zip`'s entries to tell an Anki package apart from a Studiare archive —
+     * see [net.ericclark.studiare.components.detectZipArchiveKind]. `.tar.gz` needs no such
+     * check since nothing else in the app uses that extension. */
+    suspend fun detectZipArchiveKind(context: Context, uri: android.net.Uri): net.ericclark.studiare.components.ImportArchiveKind {
+        return net.ericclark.studiare.components.detectZipArchiveKind(context, uri)
+    }
+
     fun cancelImport() {
         importExportManager.cancelImport()
     }

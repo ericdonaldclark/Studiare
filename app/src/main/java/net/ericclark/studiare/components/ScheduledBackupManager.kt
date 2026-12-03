@@ -140,6 +140,19 @@ class ScheduledBackupManager(private val context: Context) {
                 null
             }
         }
+        "ZIP", "TAR_GZ" -> {
+            val isTarGz = format == "TAR_GZ"
+            val tempFile = File(context.cacheDir, "scheduled_backup_${System.currentTimeMillis()}.tmp")
+            val built = runCatching { buildStudiareArchive(context, decksToExport, tags, templateSets, Uri.fromFile(tempFile), isTarGz) }.getOrDefault(false)
+            if (built && tempFile.exists()) {
+                val bytes = tempFile.readBytes()
+                tempFile.delete()
+                BackupContent(bytes, "application/octet-stream", if (isTarGz) "tar.gz" else "zip")
+            } else {
+                tempFile.delete()
+                null
+            }
+        }
         else -> BackupContent(buildDecksJson(decksToExport, tags, templateSets).toByteArray(), "application/json", "json")
     }
 

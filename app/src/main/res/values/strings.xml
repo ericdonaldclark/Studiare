@@ -339,6 +339,9 @@
     <string name="all_select">Select All</string>
     <string name="sets_include">Include Sets</string>
     <string name="export_format">Export Format</string>
+    <string name="export_category_plain_text">Plain text (no media)</string>
+    <string name="export_category_compressed">Compressed (Studiare format, media included)</string>
+    <string name="export_category_anki">Anki</string>
 
     <string name="export">Export</string>
 
@@ -806,6 +809,8 @@
     <string name="more_decks_available">More decks available</string>
     <string name="format_json">JSON</string>
     <string name="format_csv">CSV</string>
+    <string name="format_zip_long">ZIP (Studiare Archive)</string>
+    <string name="format_tar_gz_long">TAR.GZ (Studiare Archive)</string>
 
     <!-- SetsScreen -->
     <string name="delete_set_question">Delete Set?</string>

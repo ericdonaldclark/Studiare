@@ -322,6 +322,15 @@ class ImportExportManager(
 
     private fun parseAndCheckForJsonOverwrite(jsonString: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            parseAndApplyJson(jsonString)
+        }
+    }
+
+    /** The actual body of [parseAndCheckForJsonOverwrite], split out so [importFromStudiareArchive]
+     * can suspend directly on it (within its own IO coroutine, after rewriting media paths back to
+     * real `content://` URIs) instead of racing a fire-and-forget launch — [onProcessingChanged]'s
+     * false/handoff bookkeeping below is unchanged either way. */
+    private suspend fun parseAndApplyJson(jsonString: String) {
             var handedOffToDialog = false
             try {
                 val allParsedCards = mutableMapOf<String, Card>()
@@ -516,7 +525,6 @@ class ImportExportManager(
             } finally {
                 if (!handedOffToDialog) withContext(Dispatchers.Main) { onProcessingChanged(false) }
             }
-        }
     }
 
     fun cancelImport() {
@@ -1510,6 +1518,161 @@ class ImportExportManager(
             if (!success) onError("Anki export failed")
         }
     }
+
+    /** Studiare's own portable backup format: a `.zip`/`.tar.gz` bundling [buildDecksJson]'s
+     * lossless JSON (as `manifest.json`) together with the actual media bytes it references —
+     * unlike a plain JSON/CSV export, which only ever writes the device-local `content://` Uri a
+     * media field happens to hold right now. See [buildStudiareArchive]. */
+    suspend fun exportToStudiareArchive(context: Context, decksToExport: List<DeckWithCards>, destinationUri: Uri, isTarGz: Boolean) {
+        viewModelScope.launch { preferenceManager.updateLastExportTimestamp() }
+        onProcessingChanged(true)
+        val tags = getLocalTags()
+        val templateSets = getLocalTemplateSets()
+        val success = buildStudiareArchive(context, decksToExport, tags, templateSets, destinationUri, isTarGz)
+        withContext(Dispatchers.Main) {
+            onProcessingChanged(false)
+            if (!success) onError("Archive export failed")
+        }
+    }
+
+    /** Mirror of [importFromAnkiPackage] for Studiare's own `.zip`/`.tar.gz` archive format:
+     * extracts `manifest.json` plus everything staged under `media/`, resolves any filename conflicts against the device's
+     * real media folder through the same [onMediaConflictDetected] hook Anki import uses (one
+     * resolution applied to every conflict in the batch, null cancels the whole import), copies
+     * each referenced file into the device folder, rewrites `manifest.json`'s `media/...` paths
+     * back to the new `content://` Uris, and hands the result to the existing, unchanged
+     * [parseAndApplyJson] — the archive format needs no deck/card-parsing logic of its own. */
+    suspend fun importFromStudiareArchive(context: Context, archiveUri: Uri, isTarGz: Boolean) {
+        viewModelScope.launch { preferenceManager.updateLastImportTimestamp() }
+        onProcessingChanged(true)
+
+        withContext(Dispatchers.IO) {
+            var stagingDir: File? = null
+            var handedOffToJsonImport = false
+            try {
+                Log.d(TAG, "Starting Studiare archive import from URI: $archiveUri")
+
+                stagingDir = File(context.cacheDir, "studiare_import_${UUID.randomUUID()}")
+                stagingDir.mkdirs()
+
+                context.contentResolver.openInputStream(archiveUri)?.use { input ->
+                    if (isTarGz) {
+                        org.apache.commons.compress.archivers.tar.TarArchiveInputStream(java.util.zip.GZIPInputStream(input)).use { tis ->
+                            var entry = tis.nextEntry
+                            while (entry != null) {
+                                if (!entry.name.contains("..")) {
+                                    val outFile = File(stagingDir, entry.name)
+                                    outFile.parentFile?.mkdirs()
+                                    if (!entry.isDirectory) outFile.outputStream().use { tis.copyTo(it) }
+                                }
+                                entry = tis.nextEntry
+                            }
+                        }
+                    } else {
+                        ZipInputStream(input).use { zis ->
+                            var entry = zis.nextEntry
+                            while (entry != null) {
+                                if (!entry.name.contains("..")) {
+                                    val outFile = File(stagingDir, entry.name)
+                                    outFile.parentFile?.mkdirs()
+                                    if (!entry.isDirectory) outFile.outputStream().use { zis.copyTo(it) }
+                                }
+                                entry = zis.nextEntry
+                            }
+                        }
+                    }
+                }
+
+                val manifestFile = File(stagingDir, "manifest.json")
+                if (!manifestFile.exists()) throw Exception("Invalid Studiare archive: manifest.json not found.")
+                val manifestRoot = JSONObject(manifestFile.readText())
+                val decksArray = manifestRoot.optJSONArray("decks") ?: JSONArray()
+                val folderUriString = preferenceManager.mediaFolderUriFlow.first()
+
+                // Every `decks[].cards[].frontNotes/backNotes[].content` and
+                // `decks[].frontNoteTemplates/backNoteTemplates[].content` value that is a
+                // `media/...` archive-relative path — resolved in place via org.json object
+                // references, so rewriting one is just a `.put("content", ...)` on it later.
+                val mediaNoteObjects = mutableListOf<JSONObject>()
+                fun collectMediaNotes(notesArray: JSONArray?) {
+                    if (notesArray == null) return
+                    for (i in 0 until notesArray.length()) {
+                        val noteObj = notesArray.getJSONObject(i)
+                        if (noteObj.optString("content", "").startsWith("media/")) mediaNoteObjects.add(noteObj)
+                    }
+                }
+                for (d in 0 until decksArray.length()) {
+                    val deckObj = decksArray.getJSONObject(d)
+                    collectMediaNotes(deckObj.optJSONArray("frontNoteTemplates"))
+                    collectMediaNotes(deckObj.optJSONArray("backNoteTemplates"))
+                    val cardsArray = deckObj.optJSONArray("cards")
+                    if (cardsArray != null) {
+                        for (c in 0 until cardsArray.length()) {
+                            val cardObj = cardsArray.getJSONObject(c)
+                            collectMediaNotes(cardObj.optJSONArray("frontNotes"))
+                            collectMediaNotes(cardObj.optJSONArray("backNotes"))
+                        }
+                    }
+                }
+
+                // Detect pass: which referenced filenames already exist in their destination deck
+                // folder — same shape as parseAnkiDatabase's own detect pass, so one shared dialog
+                // (Skip/Overwrite/Rename, applied to every conflict) covers both import paths.
+                val conflictingFilenames = mutableSetOf<String>()
+                if (MediaStorageUtils.hasPersistedFolderAccess(context, folderUriString)) {
+                    mediaNoteObjects.forEach { noteObj ->
+                        val relPath = noteObj.optString("content", "")
+                        val fileName = relPath.substringAfterLast('/')
+                        // The archive's relative path is "media/<deck name>/<file>" — the deck
+                        // name segment, not any note's own data, is what the real device folder
+                        // is keyed on.
+                        val deckName = relPath.removePrefix("media/").substringBeforeLast('/', "")
+                        if (MediaStorageUtils.findExistingFile(context, folderUriString, deckName, fileName) != null) {
+                            conflictingFilenames.add(relPath)
+                        }
+                    }
+                }
+
+                val resolution = if (conflictingFilenames.isEmpty()) {
+                    MediaStorageUtils.ConflictResolution.RENAME
+                } else {
+                    awaitMediaConflictResolution(conflictingFilenames.size) ?: run {
+                        Log.d(TAG, "Studiare archive import cancelled by user at media conflict dialog")
+                        return@withContext
+                    }
+                }
+
+                // Copy every staged media file into the device folder and rewrite its reference
+                // from the archive-relative path to the new content:// Uri in place.
+                val resolvedCache = mutableMapOf<String, String>()
+                mediaNoteObjects.forEach { noteObj ->
+                    val relPath = noteObj.optString("content", "")
+                    val newUri = resolvedCache[relPath] ?: run {
+                        val stagedFile = File(stagingDir, relPath)
+                        val deckName = relPath.removePrefix("media/").substringBeforeLast('/', "")
+                        val fileName = relPath.substringAfterLast('/')
+                        val copied = if (stagedFile.exists()) {
+                            MediaStorageUtils.copyMediaToStorage(context, Uri.fromFile(stagedFile), fileName, deckName, folderUriString, resolution)
+                        } else null
+                        copied?.let { resolvedCache[relPath] = it }
+                        copied
+                    }
+                    // A skip or a failed copy leaves the original "media/..." path in place —
+                    // acceptable degradation, same as Anki import leaving an unresolved src on skip.
+                    if (newUri != null) noteObj.put("content", newUri)
+                }
+
+                handedOffToJsonImport = true
+                parseAndApplyJson(manifestRoot.toString())
+            } catch (e: Exception) {
+                Log.e(TAG, "Studiare archive import failed", e)
+                withContext(Dispatchers.Main) { onError(e.message ?: "Archive import failed") }
+            } finally {
+                stagingDir?.deleteRecursively()
+                if (!handedOffToJsonImport) withContext(Dispatchers.Main) { onProcessingChanged(false) }
+            }
+        }
+    }
 }
 
 /**
@@ -1845,4 +2008,157 @@ private fun extractAnkiFields(ankiDb: SQLiteDatabase): Map<Long, List<String>> {
         } catch (e: Exception) { }
 
         return modelFieldMap
+    }
+
+/** What a picked `.zip` turns out to be once peeked — both Anki packages and Studiare's own
+ * archive format are zip files, so extension/mimeType alone can't tell them apart (a renamed
+ * file especially). Resolved by [detectZipArchiveKind] scanning entry names only, no
+ * decompression, before [net.ericclark.studiare.screens.Screens.DecksScreen]'s import routing
+ * commits to a branch. */
+enum class ImportArchiveKind { ANKI, STUDIARE_ARCHIVE, UNKNOWN }
+
+/** Peeks [uri]'s zip entries (names only) to tell an Anki package apart from a Studiare
+ * `.zip` archive — an Anki package always has a `collection.anki21`/`collection.anki21b`/
+ * `collection.anki2` entry; a Studiare archive always has `manifest.json`. `.tar.gz` needs no
+ * such check: nothing else in the app uses that extension, so callers can route on it directly. */
+suspend fun detectZipArchiveKind(context: Context, uri: Uri): ImportArchiveKind = withContext(Dispatchers.IO) {
+    try {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            ZipInputStream(input).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    when (entry.name) {
+                        "collection.anki21", "collection.anki21b", "collection.anki2" -> return@withContext ImportArchiveKind.ANKI
+                        "manifest.json" -> return@withContext ImportArchiveKind.STUDIARE_ARCHIVE
+                    }
+                    entry = zis.nextEntry
+                }
+            }
+        }
+        ImportArchiveKind.UNKNOWN
+    } catch (e: Exception) {
+        Log.e("ImportExportManager", "Failed to peek zip archive", e)
+        ImportArchiveKind.UNKNOWN
+    }
+}
+
+/**
+ * The pure core of Studiare's own `.zip`/`.tar.gz` backup export, mirroring [buildAnkiPackage]'s
+ * shape (staging-dir build, zip/tar.gz the result, log-don't-throw, return success) so
+ * [net.ericclark.studiare.components.ScheduledBackupManager] can call it without a full
+ * [ImportExportManager] instance. Unlike a plain JSON export, every media field's `content://`
+ * Uri is resolved and its bytes copied alongside `manifest.json` (itself just [buildDecksJson]'s
+ * usual output, with those same fields rewritten to the archive-relative path the bytes land at)
+ * — so the resulting file is a complete, portable backup, not just a reference to this device's
+ * SAF-granted folder.
+ */
+suspend fun buildStudiareArchive(
+    context: Context,
+    decksToExport: List<DeckWithCards>,
+    tags: List<TagDefinition>,
+    templateSets: List<TemplateSet>,
+    destinationUri: Uri,
+    isTarGz: Boolean
+): Boolean = withContext(Dispatchers.IO) {
+    val tag = "ImportExportManager"
+    var stagingDir: File? = null
+    try {
+        stagingDir = File(context.cacheDir, "studiare_archive_${UUID.randomUUID()}")
+        stagingDir.mkdirs()
+        val mediaDir = File(stagingDir, "media")
+
+        // content:// Uri -> archive-relative path ("media/<deck>/<file>"), built once per
+        // distinct Uri so a field reused across cards is only staged (and only zipped) once.
+        val mediaPathMap = mutableMapOf<String, String>()
+        val usedNamesPerFolder = mutableMapOf<String, MutableSet<String>>()
+
+        fun uniqueLocalName(folder: File, fileName: String): String {
+            val used = usedNamesPerFolder.getOrPut(folder.absolutePath) { mutableSetOf() }
+            if (fileName !in used && !File(folder, fileName).exists()) {
+                used.add(fileName)
+                return fileName
+            }
+            val dot = fileName.lastIndexOf('.')
+            val base = if (dot > 0) fileName.substring(0, dot) else fileName
+            val ext = if (dot > 0) fileName.substring(dot) else ""
+            var n = 2
+            var candidate: String
+            do {
+                candidate = "$base ($n)$ext"
+                n++
+            } while (candidate in used || File(folder, candidate).exists())
+            used.add(candidate)
+            return candidate
+        }
+
+        fun stageMedia(deckName: String?, content: String) {
+            if (mediaPathMap.containsKey(content) || !MediaStorageUtils.isManagedMediaContent(content)) return
+            val uri = runCatching { Uri.parse(content) }.getOrNull() ?: return
+            val displayName = MediaStorageUtils.displayName(context, content)
+            val sanitizedDeck = deckName?.replace(Regex("[\\\\/:*?\"<>|]"), "_")?.trim()?.takeIf { it.isNotBlank() } ?: "Untitled Deck"
+            val deckFolder = File(mediaDir, sanitizedDeck)
+            deckFolder.mkdirs()
+            val uniqueName = uniqueLocalName(deckFolder, displayName)
+            val destFile = File(deckFolder, uniqueName)
+            val copied = try {
+                context.contentResolver.openInputStream(uri)?.use { input -> destFile.outputStream().use { input.copyTo(it) } }
+                true
+            } catch (e: Exception) {
+                Log.e(tag, "Failed to stage media for archive export: $content", e)
+                false
+            }
+            if (copied) mediaPathMap[content] = "media/$sanitizedDeck/$uniqueName"
+        }
+
+        decksToExport.forEach { dwc ->
+            dwc.cards.forEach { card ->
+                card.frontNotes.forEach { stageMedia(dwc.deck.name, it.content) }
+                card.backNotes.forEach { stageMedia(dwc.deck.name, it.content) }
+            }
+            dwc.deck.frontNoteTemplates.forEach { stageMedia(dwc.deck.name, it.content) }
+            dwc.deck.backNoteTemplates.forEach { stageMedia(dwc.deck.name, it.content) }
+        }
+
+        fun rewriteNotes(notes: List<NoteField>) = notes.map { n -> mediaPathMap[n.content]?.let { n.copy(content = it) } ?: n }
+        val rewrittenDecks = decksToExport.map { dwc ->
+            dwc.copy(
+                deck = dwc.deck.copy(
+                    frontNoteTemplates = rewriteNotes(dwc.deck.frontNoteTemplates),
+                    backNoteTemplates = rewriteNotes(dwc.deck.backNoteTemplates)
+                ),
+                cards = dwc.cards.map { card -> card.copy(frontNotes = rewriteNotes(card.frontNotes), backNotes = rewriteNotes(card.backNotes)) }
+            )
+        }
+
+        File(stagingDir, "manifest.json").writeText(buildDecksJson(rewrittenDecks, tags, templateSets))
+
+        context.contentResolver.openOutputStream(destinationUri)?.use { outStream ->
+            if (isTarGz) {
+                org.apache.commons.compress.archivers.tar.TarArchiveOutputStream(java.util.zip.GZIPOutputStream(outStream)).use { tos ->
+                    stagingDir.walkTopDown().filter { it.isFile }.forEach { file ->
+                        val entry = org.apache.commons.compress.archivers.tar.TarArchiveEntry(file, file.relativeTo(stagingDir).path)
+                        tos.putArchiveEntry(entry)
+                        file.inputStream().use { it.copyTo(tos) }
+                        tos.closeArchiveEntry()
+                    }
+                }
+            } else {
+                java.util.zip.ZipOutputStream(outStream).use { zos ->
+                    stagingDir.walkTopDown().filter { it.isFile }.forEach { file ->
+                        zos.putNextEntry(java.util.zip.ZipEntry(file.relativeTo(stagingDir).path))
+                        file.inputStream().use { it.copyTo(zos) }
+                        zos.closeEntry()
+                    }
+                }
+            }
+        }
+
+        Log.d(tag, "Studiare archive export completed successfully.")
+        true
+    } catch (e: Exception) {
+        Log.e(tag, "Studiare archive export failed", e)
+        false
+    } finally {
+        stagingDir?.deleteRecursively()
+    }
     }
