@@ -37,16 +37,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import net.ericclark.studiare.R
 import net.ericclark.studiare.components.getText
@@ -68,7 +73,13 @@ private data class TutorialPageContent(
  * it seen regardless of which of those ended it, so it never reappears uninvited afterward.
  */
 @Composable
-fun TutorialDialog(onDismiss: () -> Unit) {
+fun TutorialDialog(
+    onDismiss: () -> Unit,
+    // Non-null only when opened by universal search's "jump to tutorial topic" — jumps straight
+    // to the Explore More page with that topic expanded and scrolled into view. null (the
+    // default) opens on the first page as normal.
+    startTopicId: String? = null
+) {
     val dimensions = LocalStudiareDimensions.current
     // Plain val, not remember{} — getText() is @Composable and can only be called directly from
     // composable body code, not from inside a remember{} calculation lambda. Rebuilding this tiny
@@ -82,7 +93,7 @@ fun TutorialDialog(onDismiss: () -> Unit) {
     // +1 for the trailing "Explore More" page, which isn't a TutorialPageContent since its
     // content is a set of collapsible topics rather than a single icon/title/body/mockup.
     val pageCount = corePages.size + 1
-    val pagerState = rememberPagerState(pageCount = { pageCount })
+    val pagerState = rememberPagerState(initialPage = if (startTopicId != null) corePages.size else 0, pageCount = { pageCount })
     val coroutineScope = rememberCoroutineScope()
 
     AnimatedDialog(
@@ -120,7 +131,7 @@ fun TutorialDialog(onDismiss: () -> Unit) {
                     if (page < corePages.size) {
                         TutorialCorePage(corePages[page])
                     } else {
-                        TutorialExploreMorePage()
+                        TutorialExploreMorePage(startTopicId = startTopicId)
                     }
                 }
 
@@ -311,22 +322,34 @@ private fun CategoryPickerMockup() {
 }
 
 @Composable
-private fun TutorialExploreMorePage() {
+private fun TutorialExploreMorePage(startTopicId: String? = null) {
     val dimensions = LocalStudiareDimensions.current
-    var templatesExpanded by remember { mutableStateOf(false) }
-    var editorsExpanded by remember { mutableStateOf(false) }
-    var syncExpanded by remember { mutableStateOf(false) }
-    var customizationExpanded by remember { mutableStateOf(false) }
-    var categoriesExpanded by remember { mutableStateOf(false) }
-    var promptSideExpanded by remember { mutableStateOf(false) }
-    var shortcutsExpanded by remember { mutableStateOf(false) }
-    var ankiImportExpanded by remember { mutableStateOf(false) }
-    var tagsExpanded by remember { mutableStateOf(false) }
-    var sessionExpanded by remember { mutableStateOf(false) }
-    var modeDefaultsExpanded by remember { mutableStateOf(false) }
+    var templatesExpanded by remember { mutableStateOf(startTopicId == "templates") }
+    var editorsExpanded by remember { mutableStateOf(startTopicId == "editors") }
+    var syncExpanded by remember { mutableStateOf(startTopicId == "sync") }
+    var customizationExpanded by remember { mutableStateOf(startTopicId == "customization") }
+    var categoriesExpanded by remember { mutableStateOf(startTopicId == "categories") }
+    var promptSideExpanded by remember { mutableStateOf(startTopicId == "promptSide") }
+    var shortcutsExpanded by remember { mutableStateOf(startTopicId == "shortcuts") }
+    var ankiImportExpanded by remember { mutableStateOf(startTopicId == "ankiImport") }
+    var tagsExpanded by remember { mutableStateOf(startTopicId == "tags") }
+    var sessionExpanded by remember { mutableStateOf(startTopicId == "session") }
+    var modeDefaultsExpanded by remember { mutableStateOf(startTopicId == "modeDefaults") }
 
-    // Scrollable — 11 topics plus the intro no longer fit in the dialog's fixed height.
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    // Scrollable — 11 topics plus the intro no longer fit in the dialog's fixed height. Each
+    // topic records its own top offset as it's laid out so the target topic (if any) can be
+    // scrolled into view once its offset is known.
+    val scrollState = rememberScrollState()
+    val topicOffsets = remember { mutableStateMapOf<String, Int>() }
+    LaunchedEffect(startTopicId, topicOffsets[startTopicId]) {
+        val target = startTopicId?.let { topicOffsets[it] } ?: return@LaunchedEffect
+        scrollState.animateScrollTo(target)
+    }
+    fun Modifier.trackTopicOffset(topicId: String) = this.onGloballyPositioned { coords ->
+        topicOffsets[topicId] = coords.positionInParent().y.roundToInt()
+    }
+
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(scrollState)) {
         Text(getText(R.string.tutorial_explore_title), style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(4.dp))
         Text(
@@ -338,6 +361,7 @@ private fun TutorialExploreMorePage() {
 
         DialogSection(
             title = getText(R.string.tutorial_topic_templates_title),
+            modifier = Modifier.trackTopicOffset("templates"),
             subtitle = getText(R.string.tutorial_topic_templates_subtitle),
             isExpanded = templatesExpanded,
             onToggle = { templatesExpanded = !templatesExpanded }
@@ -348,6 +372,7 @@ private fun TutorialExploreMorePage() {
         }
         DialogSection(
             title = getText(R.string.tutorial_topic_editors_title),
+            modifier = Modifier.trackTopicOffset("editors"),
             subtitle = getText(R.string.tutorial_topic_editors_subtitle),
             isExpanded = editorsExpanded,
             onToggle = { editorsExpanded = !editorsExpanded }
@@ -358,6 +383,7 @@ private fun TutorialExploreMorePage() {
         }
         DialogSection(
             title = getText(R.string.tutorial_topic_sync_title),
+            modifier = Modifier.trackTopicOffset("sync"),
             subtitle = getText(R.string.tutorial_topic_sync_subtitle),
             isExpanded = syncExpanded,
             onToggle = { syncExpanded = !syncExpanded }
@@ -368,6 +394,7 @@ private fun TutorialExploreMorePage() {
         }
         DialogSection(
             title = getText(R.string.tutorial_topic_customization_title),
+            modifier = Modifier.trackTopicOffset("customization"),
             subtitle = getText(R.string.tutorial_topic_customization_subtitle),
             isExpanded = customizationExpanded,
             onToggle = { customizationExpanded = !customizationExpanded }
@@ -378,6 +405,7 @@ private fun TutorialExploreMorePage() {
         }
         DialogSection(
             title = getText(R.string.tutorial_topic_categories_title),
+            modifier = Modifier.trackTopicOffset("categories"),
             subtitle = getText(R.string.tutorial_topic_categories_subtitle),
             isExpanded = categoriesExpanded,
             onToggle = { categoriesExpanded = !categoriesExpanded }
@@ -388,6 +416,7 @@ private fun TutorialExploreMorePage() {
         }
         DialogSection(
             title = getText(R.string.tutorial_topic_promptside_title),
+            modifier = Modifier.trackTopicOffset("promptSide"),
             subtitle = getText(R.string.tutorial_topic_promptside_subtitle),
             isExpanded = promptSideExpanded,
             onToggle = { promptSideExpanded = !promptSideExpanded }
@@ -398,6 +427,7 @@ private fun TutorialExploreMorePage() {
         }
         DialogSection(
             title = getText(R.string.tutorial_topic_shortcuts_title),
+            modifier = Modifier.trackTopicOffset("shortcuts"),
             subtitle = getText(R.string.tutorial_topic_shortcuts_subtitle),
             isExpanded = shortcutsExpanded,
             onToggle = { shortcutsExpanded = !shortcutsExpanded }
@@ -408,6 +438,7 @@ private fun TutorialExploreMorePage() {
         }
         DialogSection(
             title = getText(R.string.tutorial_topic_ankiimport_title),
+            modifier = Modifier.trackTopicOffset("ankiImport"),
             subtitle = getText(R.string.tutorial_topic_ankiimport_subtitle),
             isExpanded = ankiImportExpanded,
             onToggle = { ankiImportExpanded = !ankiImportExpanded }
@@ -418,6 +449,7 @@ private fun TutorialExploreMorePage() {
         }
         DialogSection(
             title = getText(R.string.tutorial_topic_tags_title),
+            modifier = Modifier.trackTopicOffset("tags"),
             subtitle = getText(R.string.tutorial_topic_tags_subtitle),
             isExpanded = tagsExpanded,
             onToggle = { tagsExpanded = !tagsExpanded }
@@ -428,6 +460,7 @@ private fun TutorialExploreMorePage() {
         }
         DialogSection(
             title = getText(R.string.tutorial_topic_session_title),
+            modifier = Modifier.trackTopicOffset("session"),
             subtitle = getText(R.string.tutorial_topic_session_subtitle),
             isExpanded = sessionExpanded,
             onToggle = { sessionExpanded = !sessionExpanded }
@@ -438,6 +471,7 @@ private fun TutorialExploreMorePage() {
         }
         DialogSection(
             title = getText(R.string.tutorial_topic_modedefaults_title),
+            modifier = Modifier.trackTopicOffset("modeDefaults"),
             subtitle = getText(R.string.tutorial_topic_modedefaults_subtitle),
             isExpanded = modeDefaultsExpanded,
             onToggle = { modeDefaultsExpanded = !modeDefaultsExpanded },

@@ -1,0 +1,440 @@
+package net.ericclark.studiare.screens.UI_Components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.livedata.observeAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import net.ericclark.studiare.TooltipIconButton
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.navigation.NavController
+import kotlinx.coroutines.delay
+import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.BuildConfig
+import net.ericclark.studiare.FlashcardViewModel
+import net.ericclark.studiare.PaneDestination
+import net.ericclark.studiare.R
+import net.ericclark.studiare.components.getText
+import net.ericclark.studiare.data.Deck
+import net.ericclark.studiare.search.SearchCandidate
+import net.ericclark.studiare.search.SearchField
+import net.ericclark.studiare.search.SearchResult
+import net.ericclark.studiare.search.SearchResultType
+import net.ericclark.studiare.search.SettingsSearchRegistry
+import net.ericclark.studiare.search.TutorialSearchRegistry
+import net.ericclark.studiare.search.searchCandidates
+import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
+
+/** Compact-width entry point — sits immediately to the left of whatever side-sheet button is
+ * passed alongside it in [net.ericclark.studiare.CustomTopAppBar]'s `sheetButton` slot, since both
+ * move together to whichever edge [net.ericclark.studiare.LocalSideSheetOnLeft] picks. */
+@Composable
+fun UniversalSearchIcon(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    TooltipIconButton(description = getText(R.string.universal_search), onClick = onClick, modifier = modifier) {
+        Icon(Icons.Default.Search, contentDescription = getText(R.string.universal_search))
+    }
+}
+
+/** Expanded-width entry point — a small, non-expanding docked bar; tapping/focusing it opens the
+ * same full-screen [UniversalSearchOverlay] rather than expanding in place. Placed in the app
+ * bar's trailing actions area, ahead of the side-sheet button. */
+@Composable
+fun UniversalSearchBar(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .widthIn(min = 160.dp, max = 240.dp)
+            .height(36.dp)
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp)
+    ) {
+        Icon(
+            Icons.Default.Search,
+            contentDescription = getText(R.string.universal_search),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            getText(R.string.universal_search),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+/** Builds every currently-searchable item in the app (decks, sets, cards, tags, templates,
+ * settings rows, tutorial topics) as flat [SearchCandidate]s. Rebuilt whenever the underlying data
+ * changes — cheap enough (a few hundred items at most) that there's no need to cache it beyond
+ * that. */
+@Composable
+fun rememberSearchCandidates(viewModel: FlashcardViewModel): List<SearchCandidate> {
+    val allDecksWithCards by viewModel.allDecks.observeAsState(emptyList())
+    val tags by viewModel.tags.collectAsState()
+    val templateSets by viewModel.templateSets.collectAsState()
+    val isDebug = BuildConfig.DEBUG
+
+    return remember(allDecksWithCards, tags, templateSets, isDebug) {
+        val allDecks = allDecksWithCards.map { it.deck }
+        fun navigationPathFor(deck: Deck): List<String> {
+            val chain = mutableListOf(deck)
+            var current = deck
+            while (current.parentDeckId != null) {
+                val parent = allDecks.find { it.id == current.parentDeckId } ?: break
+                chain.add(0, parent)
+                current = parent
+            }
+            return listOf("Home") + chain.map { it.name }
+        }
+
+        val candidates = mutableListOf<SearchCandidate>()
+
+        allDecksWithCards.forEach { deckWithCards ->
+            val deck = deckWithCards.deck
+            candidates += SearchCandidate(
+                type = if (deck.parentDeckId == null) SearchResultType.DECK else SearchResultType.SET,
+                id = deck.id,
+                name = deck.name,
+                fields = listOfNotNull(
+                    SearchField("Name", deck.name),
+                    deck.description.takeIf { it.isNotBlank() }?.let { SearchField("Description", it) }
+                ),
+                navigationPath = navigationPathFor(deck)
+            )
+            deckWithCards.cards.forEach { card ->
+                val cardFields = mutableListOf<SearchField>()
+                if (card.front.isNotBlank()) cardFields += SearchField("Front", card.front)
+                if (card.back.isNotBlank()) cardFields += SearchField("Back", card.back)
+                card.frontNotes.forEach { if (it.content.isNotBlank()) cardFields += SearchField(it.name, it.content) }
+                card.backNotes.forEach { if (it.content.isNotBlank()) cardFields += SearchField(it.name, it.content) }
+                card.tags.forEach { cardFields += SearchField("Tags", it) }
+                candidates += SearchCandidate(
+                    // "<deckId>:<cardId>" — carries the owning deck along so navigating to it
+                    // doesn't need to re-derive it from Deck.cardIds, which isn't always kept
+                    // perfectly in sync with the card's own ownerDeckId.
+                    type = SearchResultType.CARD,
+                    id = "${deck.id}:${card.id}",
+                    name = card.front.ifBlank { card.back.ifBlank { "Card" } },
+                    fields = cardFields,
+                    navigationPath = navigationPathFor(deck) + "Card"
+                )
+            }
+        }
+
+        tags.forEach { tag ->
+            candidates += SearchCandidate(
+                type = SearchResultType.TAG,
+                id = tag.id,
+                name = tag.name,
+                fields = listOf(SearchField("Tag", tag.name)),
+                navigationPath = listOf("Settings", "Tags & Templates", tag.name)
+            )
+        }
+        templateSets.forEach { template ->
+            candidates += SearchCandidate(
+                type = SearchResultType.TEMPLATE,
+                id = template.id,
+                name = template.name,
+                fields = listOf(SearchField("Template", template.name)),
+                navigationPath = listOf("Settings", "Tags & Templates", template.name)
+            )
+        }
+
+        candidates
+    }
+}
+
+/** Resolves [SettingsSearchRegistry] (string resources) and [TutorialSearchRegistry] into
+ * candidates — kept separate from [rememberSearchCandidates] since it only needs to be built once
+ * (nothing it reads changes at runtime), but both lists are merged by the caller before matching. */
+@Composable
+fun rememberStaticSearchCandidates(): List<SearchCandidate> {
+    val isDebug = BuildConfig.DEBUG
+    val context = androidx.compose.ui.platform.LocalContext.current
+    return remember(isDebug, context) {
+        fun text(resId: Int) = net.ericclark.studiare.components.getText(context, resId)
+        val settings = SettingsSearchRegistry
+            .filter { !it.debugOnly || isDebug }
+            .map { entry ->
+                val label = text(entry.labelResId)
+                SearchCandidate(
+                    type = SearchResultType.SETTING,
+                    id = "${entry.categoryId}:${entry.subCategoryId}:${entry.labelResId}",
+                    name = label,
+                    fields = listOf(SearchField("Setting", label)),
+                    navigationPath = listOfNotNull(
+                        "Settings",
+                        text(entry.categoryTitleResId),
+                        entry.subCategoryTitleResId?.let { text(it) }
+                    )
+                )
+            }
+        val tutorial = TutorialSearchRegistry.map { entry ->
+            val title = text(entry.titleResId)
+            SearchCandidate(
+                type = SearchResultType.TUTORIAL,
+                id = entry.topicId,
+                name = title,
+                fields = listOf(
+                    SearchField("Topic", title),
+                    SearchField("Description", text(entry.bodyResId))
+                ),
+                navigationPath = listOf("Tutorial", "Explore More", title)
+            )
+        }
+        settings + tutorial
+    }
+}
+
+/** Full-screen search overlay — the live text field plus a [LazyColumn] of results grouped by
+ * type. Tapping a result closes the overlay and jumps to it via [onNavigate]. */
+@Composable
+fun UniversalSearchOverlay(
+    candidates: List<SearchCandidate>,
+    recentSearches: List<String>,
+    onClearRecentSearches: () -> Unit,
+    onSearchCommitted: (String) -> Unit,
+    onNavigate: (SearchResult) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val dimensions = LocalStudiareDimensions.current
+    var query by remember { mutableStateOf("") }
+    var debouncedQuery by remember { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(query) {
+        delay(180)
+        debouncedQuery = query
+    }
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
+    val results = remember(debouncedQuery, candidates) { searchCandidates(debouncedQuery, candidates) }
+    val grouped = remember(results) { results.groupBy { it.type } }
+    val typeOrder = listOf(
+        SearchResultType.DECK, SearchResultType.SET, SearchResultType.CARD, SearchResultType.TAG,
+        SearchResultType.TEMPLATE, SearchResultType.SETTING, SearchResultType.TUTORIAL
+    )
+
+    fun selectResult(result: SearchResult) {
+        onSearchCommitted(debouncedQuery)
+        onNavigate(result)
+        onDismiss()
+    }
+
+    AnimatedDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(dimensions.paddingMedium)
+                ) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back))
+                    }
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text(getText(R.string.universal_search)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        trailingIcon = {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = getText(R.string.clear))
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f).focusRequester(focusRequester)
+                    )
+                }
+                if (query.isBlank()) {
+                    if (recentSearches.isNotEmpty()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.paddingMedium)
+                        ) {
+                            Text(
+                                getText(R.string.recent_searches),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = onClearRecentSearches) { Text(getText(R.string.clear)) }
+                        }
+                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                            items(recentSearches) { recent ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { query = recent }
+                                        .padding(horizontal = dimensions.paddingMedium, vertical = dimensions.paddingSmall)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Search,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(dimensions.spacingSmall))
+                                    Text(recent, style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        typeOrder.forEach { type ->
+                            val typeResults = grouped[type].orEmpty()
+                            if (typeResults.isNotEmpty()) {
+                                items(typeResults) { result ->
+                                    SearchResultRow(result = result, onClick = { selectResult(result) })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResultRow(result: SearchResult, onClick: () -> Unit) {
+    val dimensions = LocalStudiareDimensions.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = dimensions.paddingMedium, vertical = dimensions.paddingSmall)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(result.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(dimensions.spacingSmall))
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.secondaryContainer
+            ) {
+                Text(
+                    result.type.name.lowercase().replaceFirstChar { it.uppercase() },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
+        if (result.matchedField != "Name" || result.matchedText != result.name) {
+            Text(
+                text = buildBoldedMatch(result.matchedField, result.matchedText, result.matchRange),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2
+            )
+        }
+        if (result.navigationPath.isNotEmpty()) {
+            Text(
+                text = result.navigationPath.joinToString(" > "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.outline,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+private fun buildBoldedMatch(fieldLabel: String, text: String, range: IntRange): AnnotatedString = buildAnnotatedString {
+    append("$fieldLabel: ")
+    val safeRange = range.first.coerceIn(0, text.length)..range.last.coerceIn(-1, text.length - 1)
+    append(text.substring(0, safeRange.first))
+    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+        append(text.substring(safeRange.first, (safeRange.last + 1).coerceIn(safeRange.first, text.length)))
+    }
+    append(text.substring((safeRange.last + 1).coerceIn(0, text.length)))
+}
+
+/**
+ * Jumps straight to a tapped [SearchResult] using whichever existing navigation mechanism its
+ * type already has — the Decks screen's pane stack for Deck/Set, [FlashcardViewModel.deckEditRoute]
+ * for Card, and Settings' own open-category state for Tag/Template/Setting — plus
+ * [FlashcardViewModel.setPendingHighlight] so the destination scrolls to and flashes the exact item.
+ * Tutorial results are handled by the caller directly (opening [net.ericclark.studiare.screens.Dialogs.TutorialDialog]
+ * locally), since that's a dialog, not a navigation destination.
+ */
+fun navigateToSearchResult(
+    result: SearchResult,
+    viewModel: FlashcardViewModel,
+    navController: NavController,
+    allDecks: List<Deck>,
+    onOpenTutorialTopic: (String) -> Unit
+) {
+    when (result.type) {
+        SearchResultType.DECK -> {
+            viewModel.popToPane("deckList")
+            viewModel.setPendingHighlight("deckList", result.id)
+        }
+        SearchResultType.SET -> {
+            val parentDeckId = allDecks.find { it.id == result.id }?.parentDeckId
+            if (parentDeckId != null) {
+                viewModel.pushPaneAfter("deckList", PaneDestination.SetManager(parentDeckId))
+                viewModel.setPendingHighlight("set:$parentDeckId", result.id)
+            }
+        }
+        SearchResultType.CARD -> {
+            val deckId = result.id.substringBefore(":")
+            val cardId = result.id.substringAfter(":")
+            viewModel.setPendingHighlight(deckId, cardId)
+            navController.navigate(viewModel.deckEditRoute(deckId))
+        }
+        SearchResultType.TAG, SearchResultType.TEMPLATE -> {
+            viewModel.setSettingsOpenAppToolsSubCategoryId(null)
+            viewModel.setSettingsOpenCategoryId("tags")
+            viewModel.setPendingHighlight("tags", result.id)
+            navController.navigate("settings")
+        }
+        SearchResultType.SETTING -> {
+            val parts = result.id.split(":")
+            val categoryId = parts.getOrNull(0)
+            val subCategoryId = parts.getOrNull(1)?.takeIf { it != "null" }
+            viewModel.setSettingsOpenAppToolsSubCategoryId(subCategoryId)
+            viewModel.setSettingsOpenCategoryId(categoryId)
+            // result.id is already "<categoryId>:<subCategoryId or 'null'>:<labelResId>" (see
+            // rememberStaticSearchCandidates) — the exact id each row's own
+            // rememberSettingsRowHighlight(...) call checks itself against.
+            viewModel.setPendingHighlight("settings-row", result.id)
+            navController.navigate("settings")
+        }
+        SearchResultType.TUTORIAL -> onOpenTutorialTopic(result.id)
+    }
+}

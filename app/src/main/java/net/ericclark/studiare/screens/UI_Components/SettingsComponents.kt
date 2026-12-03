@@ -284,13 +284,13 @@ internal fun SettingsSegmentedSetting(
 
 /** A settings row with a title, description and trailing switch; the whole row toggles it. */
 @Composable
-internal fun SettingSwitchItem(title: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun SettingSwitchItem(title: String, description: String, checked: Boolean, modifier: Modifier = Modifier, onCheckedChange: (Boolean) -> Unit) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(description) },
         trailingContent = { StudiareSwitch(checked = checked, onCheckedChange = onCheckedChange) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }
+        modifier = modifier.fillMaxWidth().clickable { onCheckedChange(!checked) }
     )
 }
 

@@ -1,6 +1,7 @@
 package net.ericclark.studiare.screens.UI_Components
 
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.onRightClick
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -167,7 +168,7 @@ private fun CardSelectionRow(
 
     Surface(
         onClick = onToggle,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().onRightClick { showMenu = true },
         shape = RoundedCornerShape(dimensions.cornerRadiusSmall),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer
     ) {

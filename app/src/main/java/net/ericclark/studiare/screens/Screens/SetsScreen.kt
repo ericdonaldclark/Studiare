@@ -70,6 +70,9 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import net.ericclark.studiare.*
 import net.ericclark.studiare.R
+import net.ericclark.studiare.highlightFlash
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.*
 import net.ericclark.studiare.ui.theme.*
@@ -126,6 +129,11 @@ fun SetManagerScreen(
     val sessionActions = rememberDeckSessionActions(viewModel, navController)
     val selection = net.ericclark.studiare.screens.UI_Components.rememberSelectionController()
     BackHandler(enabled = selection.inSelectionMode) { selection.exit() }
+
+    // Universal search's "jump to set" hand-off — same shape as the card one in
+    // DeckEditorScreen.kt/SimpleEditorScreen.kt, but against this grid's own LazyGridState.
+    val setsLazyGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    var highlightedSetId by remember { mutableStateOf<String?>(null) }
 
     // Same global sort settings the Decks screen's own sort button/dialog use - already applied to
     // this same deck's sets when they're shown nested under it there (groupedAndSortedDecks), so
@@ -256,6 +264,18 @@ fun SetManagerScreen(
         val paneContent: @Composable (PaddingValues) -> Unit = { padding ->
             val sortedSets = remember(sets, deckSortMode, showPinnedFirst) {
                 sets.sortedWith(viewModel.getDeckComparator(deckSortMode, showPinnedFirst))
+            }
+            val setsScrollDensity = LocalDensity.current
+            LaunchedEffect(parentDeck.deck.id, sortedSets) {
+                val pendingHighlightSetId = viewModel.consumePendingHighlight("set:${parentDeck.deck.id}") ?: return@LaunchedEffect
+                val index = sortedSets.indexOfFirst { it.deck.id == pendingHighlightSetId }
+                if (index >= 0) {
+                    // Negative scrollOffset leaves a gap above the tile instead of scrolling it
+                    // flush against the very top of the screen/app bar.
+                    val marginPx = with(setsScrollDensity) { 32.dp.toPx() }.roundToInt()
+                    setsLazyGridState.animateScrollToItem(index, scrollOffset = -marginPx)
+                    highlightedSetId = pendingHighlightSetId
+                }
             }
             // Every id currently on screen — the top-level sets plus (when shown) each one's own
             // child sets — used for Select All's scope. Resolving a selected id back to a Deck for
@@ -444,6 +464,7 @@ fun SetManagerScreen(
                         }
                     } else {
                         LazyVerticalGrid(
+                            state = setsLazyGridState,
                             columns = GridCells.Adaptive(minSize = 320.dp),
                             contentPadding = PaddingValues(
                                 start = dimensions.paddingLarge,
@@ -463,6 +484,7 @@ fun SetManagerScreen(
                                     DeckListItem(
                                         deck = set,
                                         dimensions = dimensions,
+                                        modifier = Modifier.highlightFlash(highlightedSetId == set.deck.id, dimensions.cornerRadiusMedium),
                                         setsCount = childSetsCount,
                                         onStudy = { autoOpen ->
                                             if (isPane) {

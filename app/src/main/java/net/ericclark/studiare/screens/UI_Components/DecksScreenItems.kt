@@ -62,6 +62,7 @@ fun DeckListItem(
     deck: DeckSummary,
     dimensions: StudiareDimensions,
     setsCount: Int,
+    modifier: Modifier = Modifier,
     onStudy: (String?) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -127,7 +128,7 @@ fun DeckListItem(
         ),
         shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .pressSquish(cardInteractionSource, 0.98f)
             .let {
@@ -430,6 +431,7 @@ fun SetListItem(
                 RoundedCornerShape(dimensions.cornerRadiusMedium)
             )
             .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
+            .onRightClick { showOverflow = true }
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
@@ -672,7 +674,7 @@ fun StudySplitButton(
         bottomEnd = dimensions.cornerRadiusButton
     )
 
-    Box(modifier = modifier) {
+    Box(modifier = modifier.onRightClick { expanded = true }) {
         SplitButtonLayout(
             leadingButton = {
                 SplitButtonDefaults.LeadingButton(
