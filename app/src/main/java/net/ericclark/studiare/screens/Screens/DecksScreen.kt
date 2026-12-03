@@ -133,6 +133,7 @@ fun DeckListScreen(
         )
     }
     var currentAnkiDeckIndex by remember { mutableStateOf(0) }
+    var pendingAnkiHasMedia by remember { mutableStateOf(false) }
     var completedAnkiConfigs by remember {
         mutableStateOf<List<net.ericclark.studiare.screens.Dialogs.AnkiMappingConfig>>(
             emptyList()
@@ -172,6 +173,21 @@ fun DeckListScreen(
     val configuration = LocalConfiguration.current
     val importDuplicateQueue by viewModel.importDuplicateQueue.collectAsState()
     val overwriteConfirmation by viewModel.overwriteConfirmation.collectAsState()
+    val ensureMediaFolder = net.ericclark.studiare.LocalEnsureMediaFolder.current
+
+    // Anki packages can carry media. If none of this package's fields do, importing never calls
+    // ensureMediaFolder, so no folder prompt appears — matching the "only ask when it matters"
+    // behavior DynamicNoteEditor already uses for attaching media by hand.
+    fun importAnkiPackageMaybePromptingForFolder(
+        hasMedia: Boolean,
+        startImport: () -> Unit
+    ) {
+        if (hasMedia) {
+            ensureMediaFolder { startImport() }
+        } else {
+            startImport()
+        }
+    }
 
     // Customization States
     val spacingMode by viewModel.spacingMode.collectAsState()
@@ -244,8 +260,10 @@ fun DeckListScreen(
                     showAnkiMapper = false
                     val uriToImport = pendingImportUri
                     if (uriToImport != null) {
-                        coroutineScope.launch {
-                            viewModel.importFromAnkiPackage(context, uriToImport, updatedConfigs)
+                        importAnkiPackageMaybePromptingForFolder(pendingAnkiHasMedia) {
+                            coroutineScope.launch {
+                                viewModel.importFromAnkiPackage(context, uriToImport, updatedConfigs)
+                            }
                         }
                         pendingImportUri = null
                     }
@@ -341,6 +359,13 @@ fun DeckListScreen(
                         isLocalProcessing = true
                         pendingImportUri = it
                         val analysisList = viewModel.analyzeAnkiPackage(context, it)
+                        pendingAnkiHasMedia = analysisList.any { (_, fields) ->
+                            fields.any { (_, type) ->
+                                type == net.ericclark.studiare.data.MediaType.IMAGE ||
+                                    type == net.ericclark.studiare.data.MediaType.VIDEO ||
+                                    type == net.ericclark.studiare.data.MediaType.AUDIO
+                            }
+                        }
 
                         val decksToMap =
                             mutableListOf<Pair<String, List<Pair<String, net.ericclark.studiare.data.MediaType>>>>()
@@ -414,10 +439,12 @@ fun DeckListScreen(
                         } else {
                             // All decks were standard, import immediately
                             isLocalProcessing = false
-                            viewModel.importFromAnkiPackage(
-                                context,
-                                it,
-                                autoMappedConfigs.takeIf { c -> c.isNotEmpty() })
+                            importAnkiPackageMaybePromptingForFolder(pendingAnkiHasMedia) {
+                                viewModel.importFromAnkiPackage(
+                                    context,
+                                    it,
+                                    autoMappedConfigs.takeIf { c -> c.isNotEmpty() })
+                            }
                             pendingImportUri = null
                         }
                     }
@@ -440,6 +467,23 @@ fun DeckListScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+
+    val pendingAnkiMediaConflict by viewModel.pendingAnkiMediaConflict.collectAsState()
+    pendingAnkiMediaConflict?.let { conflict ->
+        net.ericclark.studiare.AnkiMediaConflictDialog(
+            conflictCount = conflict.conflictCount,
+            onSkip = { viewModel.resolveAnkiMediaConflict(net.ericclark.studiare.components.MediaStorageUtils.ConflictResolution.SKIP) },
+            onOverwrite = { viewModel.resolveAnkiMediaConflict(net.ericclark.studiare.components.MediaStorageUtils.ConflictResolution.OVERWRITE) },
+            onRename = { viewModel.resolveAnkiMediaConflict(net.ericclark.studiare.components.MediaStorageUtils.ConflictResolution.RENAME) },
+            // Cancelling (the dedicated button) or backing out any other way (system back) both
+            // stop the import entirely — null tells ImportExportManager not to pick a resolution
+            // at all, which aborts before anything is written.
+            onCancel = {
+                viewModel.resolveAnkiMediaConflict(null)
+                coroutineScope.launch { snackbarHostState.showSnackbar(getText(context, R.string.import_cancelled)) }
+            }
+        )
+    }
 
     LaunchedEffect(viewModel.importError) {
         viewModel.importError?.let { error ->

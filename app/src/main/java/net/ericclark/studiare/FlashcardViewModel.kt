@@ -150,6 +150,15 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun clearRecentSearches() { viewModelScope.launch { preferenceManager.setRecentSearches(emptyList()) } }
+
+    // --- Media storage folder ---
+    /** The user-granted shared-storage folder (a SAF tree Uri, as a string) new card media is
+     * copied into, or null if no folder has been granted yet (or the grant was revoked) — see
+     * [net.ericclark.studiare.components.MediaStorageUtils.copyMediaToStorage]. */
+    val mediaFolderUri: StateFlow<String?> = preferenceManager.mediaFolderUriFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun setMediaFolderUri(uri: String?) { viewModelScope.launch { preferenceManager.setMediaFolderUri(uri) } }
     fun consumePendingHighlight(parentId: String): String? {
         val (pendingParentId, itemId) = pendingHighlight ?: return null
         if (pendingParentId != parentId) return null
@@ -244,6 +253,7 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
             onProcessingChanged = { isProcessing = it },
             onOverwriteConfirmationChanged = { _overwriteConfirmation.value = it },
             getOverwriteConfirmation = { _overwriteConfirmation.value },
+            onMediaConflictDetected = { count, resolve -> _pendingAnkiMediaConflict.value = PendingAnkiMediaConflict(count, resolve) },
             safeWrite = { task -> authAndSyncManager.safeWrite(task) },
             // Redirect saves to Room DAOs
             saveDeckToFirestore = { deck -> deckDao.insertOrUpdate(deck.copy(isPendingSync = true)) },
@@ -608,6 +618,25 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _overwriteConfirmation = MutableStateFlow<ImportSelectionData?>(null)
     val overwriteConfirmation: StateFlow<ImportSelectionData?> = _overwriteConfirmation
+
+    /** Non-null while an Anki import is paused waiting for the user to say what to do about
+     * [conflictCount] media files that collide with ones already in their destination deck
+     * folder(s) — see [ImportExportManager]'s media-conflict detection pass. The chosen
+     * resolution applies to every conflicting file in this import, not just one; null cancels
+     * the whole import instead of picking a resolution. */
+    data class PendingAnkiMediaConflict(
+        val conflictCount: Int,
+        val resolve: (net.ericclark.studiare.components.MediaStorageUtils.ConflictResolution?) -> Unit
+    )
+    private val _pendingAnkiMediaConflict = MutableStateFlow<PendingAnkiMediaConflict?>(null)
+    val pendingAnkiMediaConflict: StateFlow<PendingAnkiMediaConflict?> = _pendingAnkiMediaConflict
+
+    /** Null cancels the whole Anki import rather than choosing a resolution — see
+     * [PendingAnkiMediaConflict]. */
+    fun resolveAnkiMediaConflict(resolution: net.ericclark.studiare.components.MediaStorageUtils.ConflictResolution?) {
+        _pendingAnkiMediaConflict.value?.resolve?.invoke(resolution)
+        _pendingAnkiMediaConflict.value = null
+    }
 
     val hasPromptedHdLanguages: StateFlow<Boolean> = preferenceManager.hasPromptedHdLanguagesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -1051,7 +1080,7 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
                     currentOffset += batchSize
                 }
 
-                net.ericclark.studiare.components.MediaStorageUtils.cleanOrphanedMedia(application, allCards, decks)
+                net.ericclark.studiare.components.MediaStorageUtils.cleanOrphanedMedia(application, allCards, decks, mediaFolderUri.value)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "Failed to run startup GC", e)
             }

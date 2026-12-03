@@ -2,6 +2,7 @@ package net.ericclark.studiare.screens.UI_Components
 
 import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.onRightClick
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
@@ -397,6 +398,8 @@ fun CardEditor(
                             DynamicNoteEditor(
                                 note = note,
                                 noteIndex = index,
+                                snackbarHostState = snackbarHostState,
+                                coroutineScope = coroutineScope,
                                 onNoteChange = { updatedNote ->
                                     val newList = cardState.frontNotes.value.toMutableList()
                                     newList[index] = updatedNote
@@ -484,6 +487,8 @@ fun CardEditor(
                             DynamicNoteEditor(
                                 note = note,
                                 noteIndex = index,
+                                snackbarHostState = snackbarHostState,
+                                coroutineScope = coroutineScope,
                                 onNoteChange = { updatedNote ->
                                     val newList = cardState.backNotes.value.toMutableList()
                                     newList[index] = updatedNote
@@ -784,6 +789,8 @@ fun DynamicNoteEditor(
     onNoteChange: (NoteField) -> Unit,
     onEditRichTextClick: () -> Unit,
     onRemove: () -> Unit,
+    snackbarHostState: androidx.compose.material3.SnackbarHostState,
+    coroutineScope: kotlinx.coroutines.CoroutineScope,
     normalizationType: NormalizationType = NormalizationType.NONE,
     textCorrections: TextCorrectionSettings = TextCorrectionSettings(),
     /** Null (and hidden, like [onRemove]) at the first/last position — mirrors
@@ -795,25 +802,57 @@ fun DynamicNoteEditor(
     var showTypeDropdown by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val primaryColor = MaterialTheme.colorScheme.primary
+    val ensureMediaFolder = net.ericclark.studiare.LocalEnsureMediaFolder.current
+    val deckName = net.ericclark.studiare.LocalCurrentDeckName.current
+    // Set right before launching either picker below, from the Uri [ensureMediaFolder] just
+    // resolved — not read from LocalMediaFolderUri at copy time, since that CompositionLocal is
+    // fed by an async DataStore write/read-back after a fresh grant and can still lag behind a
+    // grant that just succeeded.
+    var activeMediaFolderUri by remember { mutableStateOf<String?>(null) }
+    // Held between finding a same-named file already in the deck's media subfolder and the user
+    // choosing what to do about it via MediaFileConflictDialog below.
+    var pendingMediaConflict by remember { mutableStateOf<Pair<Uri, String>?>(null) }
+
+    fun showMediaFolderRequiredSnackbar() {
+        coroutineScope.launch {
+            snackbarHostState.showSnackbar(getText(context, R.string.media_folder_required))
+        }
+    }
+
+    fun attachMedia(sourceUri: Uri, prefix: String) {
+        val fileName = MediaStorageUtils.displayFileName(context, sourceUri, prefix)
+        val existing = MediaStorageUtils.findExistingFile(context, activeMediaFolderUri, deckName, fileName)
+        if (existing == null) {
+            val storedLocation = MediaStorageUtils.copyMediaToStorage(context, sourceUri, fileName, deckName, activeMediaFolderUri)
+            if (storedLocation != null) onNoteChange(note.copy(content = storedLocation)) else showMediaFolderRequiredSnackbar()
+        } else {
+            pendingMediaConflict = sourceUri to fileName
+        }
+    }
+
+    pendingMediaConflict?.let { (sourceUri, fileName) ->
+        fun resolve(resolution: MediaStorageUtils.ConflictResolution) {
+            val storedLocation = MediaStorageUtils.copyMediaToStorage(context, sourceUri, fileName, deckName, activeMediaFolderUri, resolution)
+            if (storedLocation != null) onNoteChange(note.copy(content = storedLocation))
+            pendingMediaConflict = null
+        }
+        net.ericclark.studiare.MediaFileConflictDialog(
+            fileName = fileName,
+            onSkip = { pendingMediaConflict = null },
+            onOverwrite = { resolve(MediaStorageUtils.ConflictResolution.OVERWRITE) },
+            onRename = { resolve(MediaStorageUtils.ConflictResolution.RENAME) },
+            onDismiss = { pendingMediaConflict = null }
+        )
+    }
 
     val visualMediaLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-        onResult = { uri ->
-            uri?.let {
-                val localPath = MediaStorageUtils.copyMediaToInternalStorage(context, it, "media")
-                if (localPath != null) onNoteChange(note.copy(content = localPath))
-            }
-        }
+        onResult = { uri -> uri?.let { attachMedia(it, "media") } }
     )
 
     val audioLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent(),
-        onResult = { uri ->
-            uri?.let {
-                val localPath = MediaStorageUtils.copyMediaToInternalStorage(context, it, "audio")
-                if (localPath != null) onNoteChange(note.copy(content = localPath))
-            }
-        }
+        onResult = { uri -> uri?.let { attachMedia(it, "audio") } }
     )
 
     val typeDropdown = @Composable {
@@ -965,9 +1004,9 @@ fun DynamicNoteEditor(
             // like the real media branches below, not as a freely-editable field, since editing it
             // as text would silently turn a file path into arbitrary content on the next save. Use
             // the type dropdown to re-tag it if it's genuinely meant to be plain text.
-            if (note.type == MediaType.PLAIN_TEXT && note.content.startsWith(context.filesDir.absolutePath)) {
+            if (note.type == MediaType.PLAIN_TEXT && net.ericclark.studiare.components.MediaStorageUtils.isManagedMediaContent(note.content)) {
                 TextField(
-                    value = net.ericclark.studiare.components.MediaStorageUtils.truncatedDisplayPath(note.content),
+                    value = net.ericclark.studiare.components.MediaStorageUtils.displayName(context, note.content),
                     onValueChange = {},
                     readOnly = true,
                     enabled = false,
@@ -1022,11 +1061,14 @@ fun DynamicNoteEditor(
                     }
                 }
                 MediaType.IMAGE, MediaType.VIDEO -> {
-                    val hasMedia = note.content.isNotBlank() && note.content.startsWith(context.filesDir.absolutePath)
-                    val displayInfo = if (!hasMedia) "Add Media..." else net.ericclark.studiare.components.MediaStorageUtils.truncatedDisplayPath(note.content)
+                    val hasMedia = note.content.isNotBlank() && net.ericclark.studiare.components.MediaStorageUtils.isManagedMediaContent(note.content)
+                    val displayInfo = if (!hasMedia) "Add Media..." else net.ericclark.studiare.components.MediaStorageUtils.displayName(context, note.content)
                     Box(modifier = Modifier.fillMaxWidth().clickable {
                         val mimeType = if (note.type == MediaType.IMAGE) arrayOf("image/*") else arrayOf("video/*")
-                        visualMediaLauncher.launch(mimeType)
+                        ensureMediaFolder { grantedFolderUri ->
+                            activeMediaFolderUri = grantedFolderUri
+                            if (grantedFolderUri != null) visualMediaLauncher.launch(mimeType) else showMediaFolderRequiredSnackbar()
+                        }
                     }) {
                         TextField(
                             value = displayInfo,
@@ -1042,9 +1084,14 @@ fun DynamicNoteEditor(
                     }
                 }
                 MediaType.AUDIO -> {
-                    val hasMedia = note.content.isNotBlank() && note.content.startsWith(context.filesDir.absolutePath)
-                    val displayInfo = if (!hasMedia) "Add Audio..." else net.ericclark.studiare.components.MediaStorageUtils.truncatedDisplayPath(note.content)
-                    Box(modifier = Modifier.fillMaxWidth().clickable { audioLauncher.launch("audio/*") }) {
+                    val hasMedia = note.content.isNotBlank() && net.ericclark.studiare.components.MediaStorageUtils.isManagedMediaContent(note.content)
+                    val displayInfo = if (!hasMedia) "Add Audio..." else net.ericclark.studiare.components.MediaStorageUtils.displayName(context, note.content)
+                    Box(modifier = Modifier.fillMaxWidth().clickable {
+                        ensureMediaFolder { grantedFolderUri ->
+                            activeMediaFolderUri = grantedFolderUri
+                            if (grantedFolderUri != null) audioLauncher.launch("audio/*") else showMediaFolderRequiredSnackbar()
+                        }
+                    }) {
                         TextField(
                             value = displayInfo,
                             onValueChange = {},

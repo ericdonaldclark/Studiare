@@ -8,9 +8,11 @@ import com.opencsv.CSVReaderBuilder
 import com.opencsv.CSVWriter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import kotlin.coroutines.resume
 import net.ericclark.studiare.data.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -272,7 +274,14 @@ class ImportExportManager(
     private val saveCardToFirestore: (Card) -> Unit,
     private val saveTagsLocally: (List<TagDefinition>) -> Unit,
     private val saveTemplateSetsLocally: (List<TemplateSet>) -> Unit,
-    private val onError: (String) -> Unit = {}
+    private val onError: (String) -> Unit = {},
+    /** Called when an Anki import's media-conflict detection pass finds at least one file that
+     * would collide with one already in its destination deck folder. [resolve] must eventually
+     * be invoked with the single resolution to apply to every conflicting file in this import —
+     * the import is paused on a background coroutine until it is — or null if the user cancelled
+     * (or backed out of) the dialog, which aborts the whole import. */
+    private val onMediaConflictDetected: (conflictCount: Int, resolve: (MediaStorageUtils.ConflictResolution?) -> Unit) -> Unit =
+        { _, resolve -> resolve(MediaStorageUtils.ConflictResolution.RENAME) }
 ) {
     private val TAG = "ImportExportManager"
 
@@ -997,13 +1006,44 @@ class ImportExportManager(
         Log.d(TAG, "--- STARTING PARSE ANKI DATABASE ---")
         val ankiDeckNames = extractAnkiDecks(ankiDb)
         val modelFieldMap = extractAnkiFields(ankiDb)
+        val folderUriString = preferenceManager.mediaFolderUriFlow.first()
 
         val query = """
             SELECT c.id AS cardId, c.did AS deckId, n.flds AS fields, n.tags AS tags, n.mid AS modelId
             FROM cards c
             JOIN notes n ON c.nid = n.id
-            GROUP BY n.id 
+            GROUP BY n.id
         """
+
+        // Media-conflict detection pass: finds every filename this import would write that
+        // already exists in its destination deck folder, without copying anything yet, so the
+        // user can be asked once — resolution applies to every conflict found, not asked per
+        // file (a package can reference hundreds of media files).
+        val conflictingFilenames = mutableSetOf<String>()
+        if (MediaStorageUtils.hasPersistedFolderAccess(context, folderUriString)) {
+            val detectCursor = ankiDb.rawQuery(query, null)
+            val detectCache = mutableMapOf<String, String>()
+            while (detectCursor.moveToNext()) {
+                yield()
+                buildCardsFromAnkiRow(
+                    context, detectCursor, ankiDeckNames, modelFieldMap, fieldMappings,
+                    mediaMap, stagingDir, detectCache, folderUriString,
+                    conflictResolution = null, conflictsFound = conflictingFilenames
+                )
+            }
+            detectCursor.close()
+        }
+        val mediaConflictResolution = if (conflictingFilenames.isEmpty()) {
+            MediaStorageUtils.ConflictResolution.RENAME
+        } else {
+            // Null means the user cancelled (or backed out of) the conflict dialog entirely —
+            // nothing has been written yet (the detection pass above only reads), so bailing out
+            // here is a clean, complete cancel of this import.
+            awaitMediaConflictResolution(conflictingFilenames.size) ?: run {
+                Log.d(TAG, "Anki import cancelled by user at media conflict dialog")
+                return
+            }
+        }
 
         val cursor = ankiDb.rawQuery(query, null)
         val allParsedCards = mutableMapOf<String, Card>()
@@ -1018,7 +1058,8 @@ class ImportExportManager(
             val ankiCid = cursor.getLong(cursor.getColumnIndexOrThrow("cardId"))
             val cardsWithTargets = buildCardsFromAnkiRow(
                 context, cursor, ankiDeckNames, modelFieldMap, fieldMappings,
-                mediaMap, stagingDir, resolvedMediaCache
+                mediaMap, stagingDir, resolvedMediaCache, folderUriString,
+                conflictResolution = mediaConflictResolution, conflictsFound = null
             )
 
             cardsWithTargets.forEach { (target, card) ->
@@ -1070,6 +1111,17 @@ class ImportExportManager(
         }
     }
 
+    /** Suspends until [onMediaConflictDetected]'s dialog resolves — the single
+     * [MediaStorageUtils.ConflictResolution] the user chose, applied to every one of
+     * [conflictCount] conflicting files found by this import's detection pass, or null if they
+     * cancelled the dialog instead. */
+    private suspend fun awaitMediaConflictResolution(conflictCount: Int): MediaStorageUtils.ConflictResolution? =
+        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            onMediaConflictDetected(conflictCount) { resolution ->
+                if (cont.isActive) cont.resume(resolution)
+            }
+        }
+
     // --- REFACTORED: 2. Row Builder ---
     private suspend fun buildCardsFromAnkiRow(
         context: Context,
@@ -1079,7 +1131,10 @@ class ImportExportManager(
         fieldMappings: List<net.ericclark.studiare.screens.Dialogs.AnkiMappingConfig>?,
         mediaMap: Map<String, String>,
         stagingDir: File,
-        resolvedMediaCache: MutableMap<String, String>
+        resolvedMediaCache: MutableMap<String, String>,
+        folderUriString: String?,
+        conflictResolution: MediaStorageUtils.ConflictResolution?,
+        conflictsFound: MutableSet<String>?
     ): List<Pair<DeckTarget, Card>> {
         val deckId = cursor.getLong(cursor.getColumnIndexOrThrow("deckId")).toString()
         val fieldsRaw = cursor.getString(cursor.getColumnIndexOrThrow("fields"))
@@ -1161,18 +1216,18 @@ class ImportExportManager(
                 continue
             }
 
-            frontHtml = resolveAnkiMedia(context, frontHtml, mediaMap, stagingDir, resolvedMediaCache)
-            backHtml = resolveAnkiMedia(context, backHtml, mediaMap, stagingDir, resolvedMediaCache)
+            frontHtml = resolveAnkiMedia(context, frontHtml, mediaMap, stagingDir, resolvedMediaCache, config.deckName, folderUriString, conflictResolution, conflictsFound)
+            backHtml = resolveAnkiMedia(context, backHtml, mediaMap, stagingDir, resolvedMediaCache, config.deckName, folderUriString, conflictResolution, conflictsFound)
 
             val resolvedFrontNotes = frontNotes.map { note ->
-                val resolvedHtml = resolveAnkiMedia(context, note.content, mediaMap, stagingDir, resolvedMediaCache)
+                val resolvedHtml = resolveAnkiMedia(context, note.content, mediaMap, stagingDir, resolvedMediaCache, config.deckName, folderUriString, conflictResolution, conflictsFound)
                 val (parsedType, parsedContent) = parseNoteFieldContent(resolvedHtml)
                 val finalType = if (config.mapping.isNotEmpty()) note.type else parsedType
                 note.copy(content = parsedContent, type = finalType)
             }
 
             val resolvedBackNotes = backNotes.map { note ->
-                val resolvedHtml = resolveAnkiMedia(context, note.content, mediaMap, stagingDir, resolvedMediaCache)
+                val resolvedHtml = resolveAnkiMedia(context, note.content, mediaMap, stagingDir, resolvedMediaCache, config.deckName, folderUriString, conflictResolution, conflictsFound)
                 val (parsedType, parsedContent) = parseNoteFieldContent(resolvedHtml)
                 val finalType = if (config.mapping.isNotEmpty()) note.type else parsedType
                 note.copy(content = parsedContent, type = finalType)
@@ -1369,12 +1424,19 @@ class ImportExportManager(
         return decks
     }
 
-    private suspend fun resolveAnkiMedia(
+    private fun resolveAnkiMedia(
         context: Context,
         rawHtml: String,
         mediaMap: Map<String, String>,
         stagingDir: File,
-        resolvedCache: MutableMap<String, String>
+        resolvedCache: MutableMap<String, String>,
+        deckName: String?,
+        folderUriString: String?,
+        // Null means "detect only": check each referenced file for a conflict (adding it to
+        // [conflictsFound]) and copy nothing. Non-null means "really copy", applying this
+        // resolution to every conflict this import's detection pass already found.
+        conflictResolution: MediaStorageUtils.ConflictResolution?,
+        conflictsFound: MutableSet<String>?
     ): String {
         var resolvedHtml = rawHtml
 
@@ -1383,23 +1445,37 @@ class ImportExportManager(
         }
 
         fun copyMediaToLocal(filename: String): String? {
-            if (resolvedCache.containsKey(filename)) return resolvedCache[filename]
+            if (resolvedCache.containsKey(filename)) return resolvedCache[filename]?.takeIf { it.isNotEmpty() }
 
             val key = getMediaKey(filename) ?: return null
             val sourceFile = File(stagingDir, key)
             if (!sourceFile.exists()) return null
 
-            val mediaDir = File(context.filesDir, "media")
-            if (!mediaDir.exists()) mediaDir.mkdirs()
-
-            val destFile = File(mediaDir, filename)
-            if (!destFile.exists()) {
-                sourceFile.copyTo(destFile)
+            if (conflictResolution == null) {
+                // Detect-only pass: record whether this file would collide; write nothing.
+                if (conflictsFound != null &&
+                    MediaStorageUtils.findExistingFile(context, folderUriString, deckName, filename) != null
+                ) {
+                    conflictsFound.add(filename)
+                }
+                resolvedCache[filename] = "" // mark visited so repeated refs aren't rechecked
+                return null
             }
 
-            val absolutePath = destFile.absolutePath
-            resolvedCache[filename] = absolutePath
-            return absolutePath
+            // No app-private fallback: without a granted folder, this media note is left
+            // unresolved (its raw [sound:...]/<img> tag stays as-is) rather than written somewhere
+            // the user can't get to.
+            val resolvedLocation = MediaStorageUtils.copyMediaToStorage(
+                context = context,
+                sourceUri = Uri.fromFile(sourceFile),
+                fileName = filename,
+                deckName = deckName,
+                folderUriString = folderUriString,
+                resolution = conflictResolution
+            ) ?: return null
+
+            resolvedCache[filename] = resolvedLocation
+            return resolvedLocation
         }
 
         val soundRegex = Regex("\\[sound:(.*?)\\]")

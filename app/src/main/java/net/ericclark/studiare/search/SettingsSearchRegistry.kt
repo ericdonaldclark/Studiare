@@ -51,6 +51,7 @@ val SettingsSearchRegistry: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(R.string.scheduled_backup_enable, "backup", R.string.backup_and_sync),
     SettingsSearchEntry(R.string.backup_interval, "backup", R.string.backup_and_sync),
     SettingsSearchEntry(R.string.backup_destination, "backup", R.string.backup_and_sync),
+    SettingsSearchEntry(R.string.media_storage_header, "backup", R.string.backup_and_sync),
     SettingsSearchEntry(R.string.retention_header, "backup", R.string.backup_and_sync),
     SettingsSearchEntry(R.string.backup_notifications_toggle, "backup", R.string.backup_and_sync),
     SettingsSearchEntry(R.string.select_format_and_content, "backup", R.string.backup_and_sync),

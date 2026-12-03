@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -1606,6 +1607,7 @@ fun DeckEditorScreen(
                                     itemsIndexed (
                                         filteredCards,
                                         key = { _, item -> item.id }) { index, cardState ->
+                                      CompositionLocalProvider(net.ericclark.studiare.LocalCurrentDeckName provides deckName) {
                                         CardEditor(
                                             cardState = cardState,
                                             cardNumber = index + 1,
@@ -1667,6 +1669,7 @@ fun DeckEditorScreen(
                                             previousCardFocusRequester = filteredCards.getOrNull(index - 1)?.backFocusRequester,
                                             playNoteEntranceAnimations = cardAnimationsEnabled
                                         )
+                                      }
                                     }
                                 }
                                 if (filteredCards.size > 3)
@@ -1706,6 +1709,7 @@ fun DeckEditorScreen(
                                     Text(getText(R.string.cards), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = dimensions.paddingSmall))
                                 }
                                 itemsIndexed(filteredCards, key = { _, item -> item.id }) { index, cardState ->
+                                  CompositionLocalProvider(net.ericclark.studiare.LocalCurrentDeckName provides deckName) {
                                     CardEditor(
                                         cardState = cardState,
                                         cardNumber = index + 1,
@@ -1759,6 +1763,7 @@ fun DeckEditorScreen(
                                         previousCardFocusRequester = filteredCards.getOrNull(index - 1)?.backFocusRequester,
                                         playNoteEntranceAnimations = cardAnimationsEnabled
                                     )
+                                  }
                                 }
                             }
 

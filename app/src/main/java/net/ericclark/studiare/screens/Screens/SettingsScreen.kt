@@ -2695,6 +2695,29 @@ private fun AutomaticBackupsSection(viewModel: FlashcardViewModel) {
         }
     }
 
+    val mediaFolderPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            viewModel.setMediaFolderUri(uri.toString())
+        }
+    }
+    // Only shown for a first-time grant — "Change Folder" (the user already has one and knows
+    // what it's for) skips straight to the picker, same as everywhere else that reuses an
+    // existing grant without re-explaining it.
+    var showMediaFolderExplainer by remember { mutableStateOf(false) }
+    if (showMediaFolderExplainer) {
+        MediaFolderExplainerDialog(
+            onConfirm = {
+                showMediaFolderExplainer = false
+                mediaFolderPickerLauncher.launch(null)
+            },
+            onDismiss = { showMediaFolderExplainer = false }
+        )
+    }
+
     val manualBackupWorkInfosLiveData = remember(context) {
         WorkManager.getInstance(context).getWorkInfosForUniqueWorkLiveData(ScheduledBackupWorker.MANUAL_WORK_NAME)
     }
@@ -2963,6 +2986,46 @@ private fun AutomaticBackupsSection(viewModel: FlashcardViewModel) {
                             }
                         }
                     }
+                }
+            }
+            Spacer(Modifier.height(dimensions.spacingMedium))
+
+            Column(modifier = rememberSettingsRowHighlight(viewModel, "backup", null, R.string.media_storage_header, dimensions.cornerRadiusMedium)) {
+                Text(getText(R.string.media_storage_header), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    getText(R.string.media_storage_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(dimensions.spacingSmall))
+
+                val mediaFolderUri by viewModel.mediaFolderUri.collectAsState()
+                val hasMediaFolder = net.ericclark.studiare.components.MediaStorageUtils.hasPersistedFolderAccess(context, mediaFolderUri)
+                val mediaFolderName = mediaFolderUri?.takeIf { hasMediaFolder }?.let { uriString ->
+                    val uri = android.net.Uri.parse(uriString)
+                    formatTreeUriPath(context, uri) ?: runCatching { DocumentFile.fromTreeUri(context, uri)?.name }.getOrNull()
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            if (hasMediaFolder) mediaFolderPickerLauncher.launch(null) else showMediaFolderExplainer = true
+                        },
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    ) { Text(if (hasMediaFolder) getText(R.string.change_media_folder) else getText(R.string.choose_media_folder)) }
+                    Text(
+                        mediaFolderName ?: getText(R.string.media_folder_not_chosen),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(start = dimensions.spacingSmall)
+                    )
                 }
             }
             Spacer(Modifier.height(dimensions.spacingMedium))
