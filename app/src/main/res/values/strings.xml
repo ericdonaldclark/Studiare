@@ -861,7 +861,7 @@
     <string name="download_all">Download All</string>
     <string name="delete_all_models_question">Delete All Models?</string>
     <string name="delete_all_models_confirm">Are you sure you want to delete all downloaded HD language models?</string>
-    <string name="backup_and_sync">Backup &amp; Sync</string>
+    <string name="backup_and_sync">Data &amp; Backup</string>
     <string name="cloud_sync_section_title">Cloud Sync</string>
     <string name="offline_mode">Offline Mode</string>
     <string name="connected_as">Connected as %1$s</string>
@@ -905,6 +905,10 @@
     <string name="change_media_folder">Change Folder</string>
     <string name="media_folder_not_chosen">Not chosen</string>
     <string name="media_folder_required">Choose a media storage folder in Settings before attaching media</string>
+    <string name="media_folder_migrating">Moving media to the new folder…</string>
+    <string name="media_folder_migrating_progress">Moving media to the new folder… (%1$d / %2$d)</string>
+    <string name="media_folder_migration_success">Media moved to the new folder</string>
+    <string name="media_folder_migration_failed">Couldn\'t move media: %1$s</string>
     <string name="media_folder_explainer_title">Choose a media folder</string>
     <string name="media_folder_explainer_text">Studiare needs a folder to store the photos, video, and audio you attach to cards. On the next screen, pick or create a destination folder.</string>
     <string name="media_folder_explainer_confirm">Choose Folder</string>

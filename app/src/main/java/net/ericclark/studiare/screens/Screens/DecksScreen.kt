@@ -190,11 +190,17 @@ fun DeckListScreen(
     }
 
     // A Studiare archive always bundles its own media (unlike the Anki case above, which may or
-    // may not carry any), so it always goes through ensureMediaFolder first.
+    // may not carry any), so it always goes through ensureMediaFolder first. A declined/cancelled
+    // grant must stop the import here — proceeding without a folder would leave every media
+    // reference as the raw, unusable "media/<deck>/<file>" archive path with no way to fix it later.
     fun importStudiareArchive(uri: Uri, isTarGz: Boolean) {
-        ensureMediaFolder {
-            coroutineScope.launch {
-                viewModel.importFromStudiareArchive(context, uri, isTarGz)
+        ensureMediaFolder { grantedUri ->
+            if (grantedUri != null) {
+                coroutineScope.launch {
+                    viewModel.importFromStudiareArchive(context, uri, isTarGz)
+                }
+            } else {
+                viewModel.reportImportError(context.getString(R.string.media_folder_required))
             }
         }
     }
