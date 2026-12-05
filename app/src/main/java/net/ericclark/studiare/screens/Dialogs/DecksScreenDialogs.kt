@@ -1,14 +1,6 @@
 package net.ericclark.studiare.screens.Dialogs
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,14 +17,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import java.util.*
@@ -58,22 +47,6 @@ fun ImportSelectionDialog(
     val expandedDeckIds = remember(data) { mutableStateSetOf<String>() }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val areAllSelected = selectedImportIds.size == allDecks.size && allDecks.isNotEmpty()
-    val canScrollUp by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0 }
-    }
-    val canScrollDown by remember {
-        derivedStateOf {
-            val layoutInfo = listState.layoutInfo
-            val lastVisibleItem = layoutInfo.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf false
-            // An item merely peeking a sliver into the viewport still counts as "visible" to
-            // LazyListState, so comparing indices alone misses a barely-clipped last item (it's
-            // the final index, so the index check says "nothing more to scroll to") — check that
-            // it's also fully visible (its bottom doesn't extend past the viewport) before
-            // concluding there's nothing left to scroll to.
-            val viewportEnd = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
-            lastVisibleItem.index < layoutInfo.totalItemsCount - 1 || lastVisibleItem.offset + lastVisibleItem.size > viewportEnd
-        }
-    }
     val deckGroups = remember(data) {
         val naturalOrderComparator = Comparator<String> { s1, s2 ->
             val regex = Regex("\\d+|\\D+")
@@ -123,37 +96,54 @@ fun ImportSelectionDialog(
                 )
                 Spacer(Modifier.height(dimensions.spacingSmall))
                 val selectAllInteractionSource = remember { MutableInteractionSource() }
-                TextButton(
-                    onClick = {
-                        if (areAllSelected) selectedImportIds.clear()
-                        else {
-                            selectedImportIds.clear()
-                            selectedImportIds.addAll(allDecks.map { it.id })
-                        }
-                    },
-                    interactionSource = selectAllInteractionSource,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pressSquish(selectAllInteractionSource, 0.95f),
-                    contentPadding = PaddingValues(horizontal = dimensions.paddingSmall, vertical = 4.dp),
-                    shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(if (areAllSelected) getText(R.string.deselect_all_button) else getText(R.string.all_select))
+                    TextButton(
+                        onClick = {
+                            if (areAllSelected) selectedImportIds.clear()
+                            else {
+                                selectedImportIds.clear()
+                                selectedImportIds.addAll(allDecks.map { it.id })
+                            }
+                        },
+                        interactionSource = selectAllInteractionSource,
+                        modifier = Modifier.pressSquish(selectAllInteractionSource, 0.95f),
+                        contentPadding = PaddingValues(horizontal = dimensions.paddingSmall, vertical = 4.dp),
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    ) {
+                        Text(if (areAllSelected) getText(R.string.deselect_all_button) else getText(R.string.all_select))
+                    }
+                    Text(
+                        "${selectedImportIds.size} / ${allDecks.size} selected",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.padding(end = dimensions.paddingSmall)
+                    )
                 }
-                Text(
-                    "${selectedImportIds.size} / ${allDecks.size} selected",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(12.dp))
+                // Material3's own visual-only scrollbar modifier - see DeckSetPickerGrid
+                // (DeckSetPicker.kt) for the same pattern on the shared deck/set tree. Chained
+                // before (outer to) the end-padding so it draws against the full bordered box's
+                // size, not the already-inset content area.
+                val scrollIndicatorState = listState.scrollIndicatorState
+                val scrollbarModifier = if (scrollIndicatorState != null) {
+                    Modifier
+                        .nonInteractiveScrollbar(
+                            state = scrollIndicatorState,
+                            orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
+                            isFadeEnabled = false
+                        )
+                        .padding(end = 10.dp)
+                } else Modifier
                 Box(modifier = Modifier.heightIn(min = 150.dp, max = maxDialogHeight * 0.6f).fillMaxWidth()) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
                             .fillMaxSize()
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(dimensions.cornerRadiusSmall))
+                            .then(scrollbarModifier)
                     ) {
                     deckGroups.forEach { (mainDeck, sets) ->
                         item(key = mainDeck.id) {
@@ -215,55 +205,6 @@ fun ImportSelectionDialog(
                                     isSet = true
                                 )
                             }
-                        }
-                    }
-                }
-
-                Column(modifier = Modifier.align(Alignment.TopCenter)) {
-                    AnimatedVisibility(
-                        visible = canScrollUp,
-                        enter = slideInVertically() + fadeIn() + expandVertically(),
-                        exit = slideOutVertically() + fadeOut() + shrinkVertically()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(24.dp)
-                                .background(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            Color.Transparent
-                                        )
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                }
-                Column(modifier = Modifier.align(Alignment.BottomCenter)) {
-                    AnimatedVisibility(
-                        visible = canScrollDown,
-                        enter = slideInVertically() + fadeIn() + expandVertically(),
-                        exit = slideOutVertically() + fadeOut() + shrinkVertically()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(24.dp)
-                                .background(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            MaterialTheme.colorScheme.surfaceContainerHigh
-                                        )
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = getText(R.string.more_decks_available), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
