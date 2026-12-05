@@ -368,7 +368,7 @@ fun CommonFlashcard(
                     val mediaNotes = currentNotes.filter {
                         (it.type == MediaType.IMAGE || it.type == MediaType.VIDEO || it.type == MediaType.AUDIO) &&
                                 it.content.isNotBlank() &&
-                                it.content.startsWith(context.filesDir.absolutePath)
+                                net.ericclark.studiare.components.MediaStorageUtils.isManagedMediaContent(it.content)
                     }
 
                     textNotes.forEach { note ->

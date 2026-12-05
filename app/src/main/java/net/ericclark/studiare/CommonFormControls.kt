@@ -1,6 +1,7 @@
 package net.ericclark.studiare
 
 import net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup
+import net.ericclark.studiare.screens.UI_Components.ExpressiveDropdownMenuField
 import net.ericclark.studiare.screens.UI_Components.SessionOptionsAction
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -1077,7 +1078,6 @@ fun SelectionModeDialogSection(
 
                 SelectionMode.REVIEW_DATE, SelectionMode.INCORRECT_DATE -> {
                     Column {
-                        var isUnitDropdownExpanded by remember { mutableStateOf(false) }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall),
@@ -1108,29 +1108,14 @@ fun SelectionModeDialogSection(
                                 modifier = Modifier.size(40.dp)
                             ) { Text("+", fontWeight = FontWeight.Bold, fontSize = 18.sp) }
 
-                            Box(modifier = Modifier.weight(1f)) {
-                                OutlinedButton(
-                                    onClick = { isUnitDropdownExpanded = true },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                                    contentPadding = PaddingValues(horizontal = dimensions.paddingSmall)
-                                ) {
-                                    Text(state.timeUnit.asString())
-                                    Spacer(Modifier.weight(1f))
-                                    Icon(Icons.Default.ArrowDropDown, null)
-                                }
-                                DropdownMenu(
-                                    expanded = isUnitDropdownExpanded,
-                                    onDismissRequest = { isUnitDropdownExpanded = false }
-                                ) {
-                                    TimeUnit.entries.forEach { unit ->
-                                        DropdownMenuItem(
-                                            text = { Text(unit.asString()) },
-                                            onClick = { actions.onTimeUnitChange(unit); isUnitDropdownExpanded = false }
-                                        )
-                                    }
-                                }
-                            }
+                            ExpressiveDropdownMenuField(
+                                options = TimeUnit.entries,
+                                selectedOption = state.timeUnit,
+                                optionLabel = { it.asString() },
+                                onSelect = { actions.onTimeUnitChange(it) },
+                                modifier = Modifier.weight(1f),
+                                monochromeAccent = true
+                            )
                         }
 
                         Spacer(Modifier.height(dimensions.spacingMedium))

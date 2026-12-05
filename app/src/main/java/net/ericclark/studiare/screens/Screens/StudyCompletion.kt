@@ -1005,6 +1005,7 @@ fun EditCardDialog(
         deckWithCards?.cards?.flatMap { it.tags }?.toSet() ?: emptySet()
     }
 
+    CompositionLocalProvider(net.ericclark.studiare.LocalCurrentDeckName provides deckWithCards?.deck?.name) {
     net.ericclark.studiare.screens.Dialogs.CardEditDialog(
         cardState = editState,
         cardNumber = 1,
@@ -1050,4 +1051,5 @@ fun EditCardDialog(
         normalizationType = deckWithCards?.deck?.normalizationType ?: NormalizationType.NONE,
         textCorrections = deckWithCards?.deck?.textCorrections ?: TextCorrectionSettings()
     )
+    }
 }

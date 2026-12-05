@@ -133,6 +133,7 @@ fun DeckListScreen(
         )
     }
     var currentAnkiDeckIndex by remember { mutableStateOf(0) }
+    var pendingAnkiHasMedia by remember { mutableStateOf(false) }
     var completedAnkiConfigs by remember {
         mutableStateOf<List<net.ericclark.studiare.screens.Dialogs.AnkiMappingConfig>>(
             emptyList()
@@ -172,6 +173,37 @@ fun DeckListScreen(
     val configuration = LocalConfiguration.current
     val importDuplicateQueue by viewModel.importDuplicateQueue.collectAsState()
     val overwriteConfirmation by viewModel.overwriteConfirmation.collectAsState()
+    val ensureMediaFolder = net.ericclark.studiare.LocalEnsureMediaFolder.current
+
+    // Anki packages can carry media. If none of this package's fields do, importing never calls
+    // ensureMediaFolder, so no folder prompt appears — matching the "only ask when it matters"
+    // behavior DynamicNoteEditor already uses for attaching media by hand.
+    fun importAnkiPackageMaybePromptingForFolder(
+        hasMedia: Boolean,
+        startImport: () -> Unit
+    ) {
+        if (hasMedia) {
+            ensureMediaFolder { startImport() }
+        } else {
+            startImport()
+        }
+    }
+
+    // A Studiare archive always bundles its own media (unlike the Anki case above, which may or
+    // may not carry any), so it always goes through ensureMediaFolder first. A declined/cancelled
+    // grant must stop the import here — proceeding without a folder would leave every media
+    // reference as the raw, unusable "media/<deck>/<file>" archive path with no way to fix it later.
+    fun importStudiareArchive(uri: Uri, isTarGz: Boolean) {
+        ensureMediaFolder { grantedUri ->
+            if (grantedUri != null) {
+                coroutineScope.launch {
+                    viewModel.importFromStudiareArchive(context, uri, isTarGz)
+                }
+            } else {
+                viewModel.reportImportError(context.getString(R.string.media_folder_required))
+            }
+        }
+    }
 
     // Customization States
     val spacingMode by viewModel.spacingMode.collectAsState()
@@ -244,8 +276,10 @@ fun DeckListScreen(
                     showAnkiMapper = false
                     val uriToImport = pendingImportUri
                     if (uriToImport != null) {
-                        coroutineScope.launch {
-                            viewModel.importFromAnkiPackage(context, uriToImport, updatedConfigs)
+                        importAnkiPackageMaybePromptingForFolder(pendingAnkiHasMedia) {
+                            coroutineScope.launch {
+                                viewModel.importFromAnkiPackage(context, uriToImport, updatedConfigs)
+                            }
                         }
                         pendingImportUri = null
                     }
@@ -312,35 +346,22 @@ fun DeckListScreen(
         )
     }
 
-    val importLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-        onResult = { uri: Uri? ->
-            uri?.let {
-                val contentResolver = context.contentResolver
-                val mimeType = contentResolver.getType(it)
-
-                // Securely extract the filename from the URI to check the extension
-                var filename = ""
-                contentResolver.query(it, null, null, null, null)?.use { cursor ->
-                    val nameIndex =
-                        cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (cursor.moveToFirst() && nameIndex != -1) {
-                        filename = cursor.getString(nameIndex)
-                    }
-                }
-
-                // Route to Anki if it's .apkg, .colpkg, or a zip file
-                if (filename.endsWith(".apkg", ignoreCase = true) ||
-                    filename.endsWith(".colpkg", ignoreCase = true) ||
-                    mimeType == "application/zip" ||
-                    (mimeType == "application/octet-stream" && (filename.contains(".apkg") || filename.contains(
-                        ".colpkg"
-                    )))
-                ) {
-                    coroutineScope.launch {
-                        isLocalProcessing = true
-                        pendingImportUri = it
-                        val analysisList = viewModel.analyzeAnkiPackage(context, it)
+    // Shared by both of a zip's possible destinies below: a ".apkg"/".colpkg" extension always
+    // means Anki, but a plain ".zip" could be either an Anki package or a Studiare archive (both
+    // are zip files) — see detectZipArchiveKind's peek in the launcher below. Either way, once
+    // something is confirmed to be an Anki package, the rest of the flow (field-mapping detection,
+    // the mapper dialog, or an immediate import) is identical.
+    suspend fun handleAnkiImport(ankiUri: Uri) {
+        isLocalProcessing = true
+        pendingImportUri = ankiUri
+        val analysisList = viewModel.analyzeAnkiPackage(context, ankiUri)
+                        pendingAnkiHasMedia = analysisList.any { (_, fields) ->
+                            fields.any { (_, type) ->
+                                type == net.ericclark.studiare.data.MediaType.IMAGE ||
+                                    type == net.ericclark.studiare.data.MediaType.VIDEO ||
+                                    type == net.ericclark.studiare.data.MediaType.AUDIO
+                            }
+                        }
 
                         val decksToMap =
                             mutableListOf<Pair<String, List<Pair<String, net.ericclark.studiare.data.MediaType>>>>()
@@ -414,23 +435,71 @@ fun DeckListScreen(
                         } else {
                             // All decks were standard, import immediately
                             isLocalProcessing = false
-                            viewModel.importFromAnkiPackage(
-                                context,
-                                it,
-                                autoMappedConfigs.takeIf { c -> c.isNotEmpty() })
+                            importAnkiPackageMaybePromptingForFolder(pendingAnkiHasMedia) {
+                                viewModel.importFromAnkiPackage(
+                                    context,
+                                    ankiUri,
+                                    autoMappedConfigs.takeIf { c -> c.isNotEmpty() })
+                            }
                             pendingImportUri = null
                         }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri: Uri? ->
+            uri?.let {
+                val contentResolver = context.contentResolver
+                val mimeType = contentResolver.getType(it)
+
+                // Securely extract the filename from the URI to check the extension
+                var filename = ""
+                contentResolver.query(it, null, null, null, null)?.use { cursor ->
+                    val nameIndex =
+                        cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (cursor.moveToFirst() && nameIndex != -1) {
+                        filename = cursor.getString(nameIndex)
                     }
-                } else {
-                    // Standard JSON/CSV processing
-                    try {
-                        val content = contentResolver.openInputStream(it)?.bufferedReader()
-                            .use { reader -> reader?.readText() }
-                        if (!content.isNullOrBlank()) {
-                            viewModel.importDecksFromString(content, mimeType)
+                }
+
+                when {
+                    // Unambiguous: nothing else in the app uses this extension.
+                    filename.endsWith(".tar.gz", ignoreCase = true) || filename.endsWith(".tgz", ignoreCase = true) -> {
+                        importStudiareArchive(it, isTarGz = true)
+                    }
+                    // Unambiguous by extension; the loose application/octet-stream+filename check
+                    // below is for pickers that report a generic mime type for these extensions.
+                    filename.endsWith(".apkg", ignoreCase = true) ||
+                        filename.endsWith(".colpkg", ignoreCase = true) ||
+                        (mimeType == "application/octet-stream" && (filename.contains(".apkg") || filename.contains(".colpkg"))) -> {
+                        coroutineScope.launch { handleAnkiImport(it) }
+                    }
+                    // A ".zip" (by extension or mime type) is ambiguous — both an Anki package and
+                    // a Studiare archive are zip files, and either could have been renamed — so
+                    // peek its entries before committing to a branch.
+                    filename.endsWith(".zip", ignoreCase = true) || mimeType == "application/zip" -> {
+                        coroutineScope.launch {
+                            isLocalProcessing = true
+                            val kind = viewModel.detectZipArchiveKind(context, it)
+                            isLocalProcessing = false
+                            when (kind) {
+                                net.ericclark.studiare.components.ImportArchiveKind.ANKI -> handleAnkiImport(it)
+                                net.ericclark.studiare.components.ImportArchiveKind.STUDIARE_ARCHIVE -> importStudiareArchive(it, isTarGz = false)
+                                net.ericclark.studiare.components.ImportArchiveKind.UNKNOWN -> AppLogger.e("DeckListScreen", "Unrecognized zip import: $filename")
+                            }
                         }
-                    } catch (e: Exception) {
-                        AppLogger.e("DeckListScreen", "Failed to read import file", e)
+                    }
+                    else -> {
+                        // Standard JSON/CSV processing
+                        try {
+                            val content = contentResolver.openInputStream(it)?.bufferedReader()
+                                .use { reader -> reader?.readText() }
+                            if (!content.isNullOrBlank()) {
+                                viewModel.importDecksFromString(content, mimeType)
+                            }
+                        } catch (e: Exception) {
+                            AppLogger.e("DeckListScreen", "Failed to read import file", e)
+                        }
                     }
                 }
             }
@@ -440,6 +509,23 @@ fun DeckListScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val clipboardManager = androidx.compose.ui.platform.LocalClipboardManager.current
+
+    val pendingAnkiMediaConflict by viewModel.pendingAnkiMediaConflict.collectAsState()
+    pendingAnkiMediaConflict?.let { conflict ->
+        net.ericclark.studiare.AnkiMediaConflictDialog(
+            conflictCount = conflict.conflictCount,
+            onSkip = { viewModel.resolveAnkiMediaConflict(net.ericclark.studiare.components.MediaStorageUtils.ConflictResolution.SKIP) },
+            onOverwrite = { viewModel.resolveAnkiMediaConflict(net.ericclark.studiare.components.MediaStorageUtils.ConflictResolution.OVERWRITE) },
+            onRename = { viewModel.resolveAnkiMediaConflict(net.ericclark.studiare.components.MediaStorageUtils.ConflictResolution.RENAME) },
+            // Cancelling (the dedicated button) or backing out any other way (system back) both
+            // stop the import entirely — null tells ImportExportManager not to pick a resolution
+            // at all, which aborts before anything is written.
+            onCancel = {
+                viewModel.resolveAnkiMediaConflict(null)
+                coroutineScope.launch { snackbarHostState.showSnackbar(getText(context, R.string.import_cancelled)) }
+            }
+        )
+    }
 
     LaunchedEffect(viewModel.importError) {
         viewModel.importError?.let { error ->

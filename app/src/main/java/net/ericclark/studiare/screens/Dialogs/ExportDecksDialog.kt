@@ -32,6 +32,10 @@ import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
@@ -45,7 +49,6 @@ import net.ericclark.studiare.R
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.naturalOrderComparator
-import net.ericclark.studiare.screens.UI_Components.TypedChipRow
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import net.ericclark.studiare.ui.theme.pressSquish
 import java.text.SimpleDateFormat
@@ -107,6 +110,8 @@ fun ExportDecksDialog(
     val labelForFormat: @Composable (String) -> String = { fmt ->
         when (fmt) {
             "CSV" -> getText(R.string.format_csv)
+            "ZIP" -> getText(R.string.format_zip_long)
+            "TAR_GZ" -> getText(R.string.format_tar_gz_long)
             "ANKI_APKG" -> getText(R.string.format_apkg_long)
             "ANKI_COLPKG" -> getText(R.string.format_colpkg_long)
             else -> getText(R.string.format_json)
@@ -115,8 +120,13 @@ fun ExportDecksDialog(
 
     AnimatedDialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
 
+        // A cap, not a forced fill — fillMaxHeight(0.9f) always stretched the Card to 90% of the
+        // screen even when the content (now much shorter without the format chip rows below) left
+        // most of that empty; heightIn(max = ...) only kicks in once content actually overflows,
+        // which is also when the inner Column's own verticalScroll (below) takes over.
+        val maxDialogHeight = LocalConfiguration.current.screenHeightDp.dp * 0.9f
         Card(
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.9f),
+            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = maxDialogHeight),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium), // Dynamic corner radius
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             elevation = CardDefaults.cardElevation(defaultElevation = dimensions.cardElevation)
@@ -139,43 +149,135 @@ fun ExportDecksDialog(
                 )
                 Spacer(Modifier.height(dimensions.spacingSmall))
 
+                // Plain Row, not ListItem - ListItem's own fixed internal content padding (16.dp
+                // horizontal) is exactly the inset the user asked to remove; a Row gives full
+                // control to go edge-to-edge instead.
                 val includeSetsInteractionSource = remember { MutableInteractionSource() }
-                ListItem(
-                    headlineContent = { Text(text = getText(R.string.sets_include), color = MaterialTheme.colorScheme.onSurface) },
-                    trailingContent = { Checkbox(checked = includeSets, onCheckedChange = { includeSets = it }, enabled = true) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
                         .pressSquish(includeSetsInteractionSource, 0.95f)
                         .clip(RoundedCornerShape(dimensions.cornerRadiusSmall))
                         .clickable(interactionSource = includeSetsInteractionSource, indication = LocalIndication.current) { includeSets = !includeSets }
-                )
+                        .padding(vertical = dimensions.paddingSmall)
+                ) {
+                    Text(
+                        text = getText(R.string.sets_include),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    net.ericclark.studiare.StudiareSwitch(checked = includeSets, onCheckedChange = { includeSets = it })
+                }
 
-                // NEW: Include Metadata Checkbox
                 val includeMetadataInteractionSource = remember { MutableInteractionSource() }
-                ListItem(
-                    headlineContent = { Text(text = getText(R.string.include_metadata), color = MaterialTheme.colorScheme.onSurface) },
-                    supportingContent = { Text(text = getText(R.string.include_metadata_desc), color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                    trailingContent = { Checkbox(checked = includeMetadata, onCheckedChange = { includeMetadata = it }, enabled = true) },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
                         .pressSquish(includeMetadataInteractionSource, 0.95f)
                         .clip(RoundedCornerShape(dimensions.cornerRadiusSmall))
                         .clickable(interactionSource = includeMetadataInteractionSource, indication = LocalIndication.current) { includeMetadata = !includeMetadata }
+                        .padding(vertical = dimensions.paddingSmall)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = getText(R.string.include_metadata), color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            text = getText(R.string.include_metadata_desc),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                    net.ericclark.studiare.StudiareSwitch(checked = includeMetadata, onCheckedChange = { includeMetadata = it })
+                }
+                Spacer(Modifier.height(dimensions.spacingSmall))
+
+                var formatMenuExpanded by remember { mutableStateOf(false) }
+                // Plain DropdownMenu/DropdownMenuItem (not the Expressive group/item APIs,
+                // which kept rendering as visually disconnected per-category cards instead of
+                // one cohesive card). DropdownMenu already draws a single elevated rounded
+                // Surface for everything; the selected row's pill is just an inset
+                // background+clip on that one DropdownMenuItem, same shape as the reference.
+                val formatGroups = listOf(
+                    getText(R.string.export_category_plain_text) to listOf("JSON", "CSV"),
+                    getText(R.string.export_category_compressed) to listOf("ZIP", "TAR_GZ"),
+                    getText(R.string.export_category_anki) to listOf("ANKI_APKG", "ANKI_COLPKG")
                 )
-                Spacer(Modifier.height(dimensions.spacingSmall))
-
-                Text(getText(R.string.export_format), style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(dimensions.spacingSmall))
-
-                TypedChipRow(items = listOf("JSON", "CSV"), selected = format, labelFor = labelForFormat, onSelected = { format = it })
-                Spacer(Modifier.height(dimensions.spacingSmall))
-                TypedChipRow(items = listOf("ANKI_APKG", "ANKI_COLPKG"), selected = format, labelFor = labelForFormat, onSelected = { format = it })
+                val exportFormatDescription = getText(R.string.export_format)
+                // The anchor itself: an M3 "exposed dropdown menu" field — one of the Menus
+                // spec's own named anchor patterns (button / split button / text field), and
+                // the one actually meant for "pick one value from a labeled list," unlike a
+                // split button's two-distinct-actions shape. A read-only OutlinedTextField
+                // keeps the "Export Format" label visible at rest, not just while expanded,
+                // and ExposedDropdownMenuDefaults.TrailingIcon is the library's own rotating
+                // chevron, so there's no hand-rolled animation to keep in sync with it.
+                ExposedDropdownMenuBox(
+                    expanded = formatMenuExpanded,
+                    onExpandedChange = { formatMenuExpanded = it },
+                    modifier = Modifier.fillMaxWidth(2f / 3f)
+                ) {
+                    OutlinedTextField(
+                        value = labelForFormat(format),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text(exportFormatDescription) },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = formatMenuExpanded) },
+                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                        textStyle = MaterialTheme.typography.bodyLarge,
+                        singleLine = true,
+                        modifier = Modifier
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                    )
+                    DropdownMenu(
+                        expanded = formatMenuExpanded,
+                        onDismissRequest = { formatMenuExpanded = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                    ) {
+                        formatGroups.forEachIndexed { groupIndex, (groupLabel, items) ->
+                            Text(
+                                groupLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = dimensions.paddingMedium, vertical = dimensions.spacingSmall)
+                            )
+                            items.forEach { value ->
+                                val isChecked = format == value
+                                DropdownMenuItem(
+                                    text = { Text(labelForFormat(value)) },
+                                    onClick = { format = value; formatMenuExpanded = false },
+                                    trailingIcon = if (isChecked) {
+                                        { Icon(Icons.Filled.Check, contentDescription = null) }
+                                    } else null,
+                                    colors = if (isChecked) {
+                                        MenuDefaults.itemColors(
+                                            textColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            trailingIconColor = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                    } else MenuDefaults.itemColors(),
+                                    modifier = Modifier
+                                        .padding(horizontal = dimensions.spacingSmall)
+                                        .let {
+                                            if (isChecked) it
+                                                .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
+                                                .background(MaterialTheme.colorScheme.tertiaryContainer)
+                                            else it
+                                        }
+                                )
+                            }
+                            if (groupIndex != formatGroups.lastIndex) {
+                                HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingSmall))
+                            }
+                        }
+                    }
+                }
                 Spacer(Modifier.height(dimensions.spacingMedium))
               }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                HorizontalDivider()
+                Spacer(Modifier.height(dimensions.spacingSmall))
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
 
@@ -198,7 +300,7 @@ fun ExportDecksDialog(
 }
 
 /**
- * Hosts [ExportDecksDialog] plus the three file-creation launchers (JSON/CSV/Anki) its own
+ * Hosts [ExportDecksDialog] plus the file-creation launchers (JSON/CSV/ZIP/TAR_GZ/Anki) its own
  * `onExport` routes to, and the bookkeeping those need (`decksToExport`, `exportIncludeMetadata`,
  * both scoped privately to this composable). Shows the dialog whenever [show] is true; call sites
  * just need their own `var showExportDialog by remember { mutableStateOf(false) }` plus this one
@@ -255,6 +357,33 @@ fun ExportDecksLauncher(show: Boolean, onDismiss: () -> Unit, viewModel: Flashca
             decksToExport = null
         }
     )
+    val zipExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+        onResult = { uri: Uri? ->
+            uri?.let {
+                decksToExport?.let { decks ->
+                    viewModel.exportToStudiareArchive(context, decks, it, isTarGz = false, includeMetadata = exportIncludeMetadata)
+                    viewModel.markDecksExported(decks)
+                }
+            }
+            decksToExport = null
+        }
+    )
+    // "application/octet-stream" (not a gzip mime type) deliberately, same reasoning as the Anki
+    // launcher above — a mime type Android maps to a single extension (e.g. "application/gzip" →
+    // ".gz") risks the system picker mangling the compound ".tar.gz" suggested filename.
+    val tarGzExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+        onResult = { uri: Uri? ->
+            uri?.let {
+                decksToExport?.let { decks ->
+                    viewModel.exportToStudiareArchive(context, decks, it, isTarGz = true, includeMetadata = exportIncludeMetadata)
+                    viewModel.markDecksExported(decks)
+                }
+            }
+            decksToExport = null
+        }
+    )
 
     if (!show) return
     val allDecksWithCards by viewModel.allDecks.observeAsState(emptyList())
@@ -268,6 +397,8 @@ fun ExportDecksLauncher(show: Boolean, onDismiss: () -> Unit, viewModel: Flashca
             val dtFormat = SimpleDateFormat("yyMMddHHmmss", Locale.getDefault()).format(Date())
             when (format) {
                 "CSV" -> csvExportLauncher.launch(context.getString(R.string.output_file_name, dtFormat, "csv"))
+                "ZIP" -> zipExportLauncher.launch("Studiare_Export_${dtFormat}.zip")
+                "TAR_GZ" -> tarGzExportLauncher.launch("Studiare_Export_${dtFormat}.tar.gz")
                 "ANKI_APKG" -> ankiExportLauncher.launch("Studiare_Export_${dtFormat}.apkg")
                 "ANKI_COLPKG" -> ankiExportLauncher.launch("Studiare_Export_${dtFormat}.colpkg")
                 else -> jsonExportLauncher.launch("flashcard_decks_${dtFormat}.json")

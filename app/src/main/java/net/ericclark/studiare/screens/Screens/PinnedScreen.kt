@@ -41,6 +41,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -628,6 +629,7 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
         val deck = remember(card.id, allDecks) { allDecks.find { it.cards.any { c -> c.id == card.id } } }
         val editState = remember(card.id) { card.toEditorState() }
         val currentDeckTags = remember(deck?.cards) { deck?.cards?.flatMap { it.tags }?.toSet() ?: emptySet() }
+        CompositionLocalProvider(net.ericclark.studiare.LocalCurrentDeckName provides deck?.deck?.name) {
         CardEditDialog(
             cardState = editState,
             cardNumber = 1,
@@ -687,6 +689,7 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
             normalizationType = deck?.deck?.normalizationType ?: NormalizationType.NONE,
             textCorrections = deck?.deck?.textCorrections ?: TextCorrectionSettings()
         )
+        }
     }
 
     showClearDataConfirmForCard?.let { card ->

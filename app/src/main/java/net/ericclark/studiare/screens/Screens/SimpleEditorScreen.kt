@@ -56,6 +56,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -872,6 +873,7 @@ fun SimpleEditorScreen(
         val editState = remember(card.id) { card.toEditorState() }
         val totalCards = deckWithCards?.cards?.size ?: 1
         val cardNumber = ((deckWithCards?.cards?.indexOfFirst { it.id == card.id } ?: 0) + 1).coerceAtLeast(1)
+        CompositionLocalProvider(net.ericclark.studiare.LocalCurrentDeckName provides deckWithCards?.deck?.name) {
         CardEditDialog(
             cardState = editState,
             cardNumber = cardNumber,
@@ -915,10 +917,12 @@ fun SimpleEditorScreen(
             normalizationType = deckWithCards?.deck?.normalizationType ?: NormalizationType.NONE,
             textCorrections = deckWithCards?.deck?.textCorrections ?: TextCorrectionSettings()
         )
+        }
     }
 
     createCardState?.let { state ->
         val totalCards = (deckWithCards?.cards?.size ?: 0) + 1
+        CompositionLocalProvider(net.ericclark.studiare.LocalCurrentDeckName provides deckWithCards?.deck?.name) {
         CardEditDialog(
             cardState = state,
             cardNumber = totalCards,
@@ -950,6 +954,7 @@ fun SimpleEditorScreen(
             normalizationType = deckWithCards?.deck?.normalizationType ?: NormalizationType.NONE,
             textCorrections = deckWithCards?.deck?.textCorrections ?: TextCorrectionSettings()
         )
+        }
     }
 
     if (showTemplateEditor && deckWithCards != null) {
@@ -1033,16 +1038,14 @@ fun SimpleEditorScreen(
 }
 
 /** A note's content as shown in [CardTile]'s preview text. Media notes (image/video/audio) hold a
- * full internal-storage file path there — truncated to the last 3 segments via
- * [MediaStorageUtils.truncatedDisplayPath]. Checked by content, not just [NoteField.type]: a note
- * can end up holding an internal media path while still tagged [MediaType.PLAIN_TEXT] (e.g.
- * imported/legacy data whose type never got corrected), and that path is just as unreadable
- * untruncated regardless of what the field is nominally tagged. */
-private fun noteDisplayContent(note: NoteField, internalFilesDir: String): String =
-    // Just the filename here, not DeckEditorCards.kt's 3-segment truncatedDisplayPath — this tile
-    // preview has far less room than the note-field editor (Bulk Editor, and the dialog this
-    // screen opens when a tile is tapped, both still show the fuller 3-segment path).
-    if (note.content.startsWith(internalFilesDir)) note.content.substringAfterLast('/')
+ * shared-folder `content://` Uri there — shown as just its filename via
+ * [MediaStorageUtils.displayName]. Checked by content, not just [NoteField.type]: a note can end
+ * up holding a media Uri while still tagged [MediaType.PLAIN_TEXT] (e.g. imported/legacy data
+ * whose type never got corrected), and that's just as unreadable untruncated regardless of what
+ * the field is nominally tagged. */
+private fun noteDisplayContent(note: NoteField, context: android.content.Context): String =
+    if (net.ericclark.studiare.components.MediaStorageUtils.isManagedMediaContent(note.content))
+        net.ericclark.studiare.components.MediaStorageUtils.displayName(context, note.content)
     else note.content
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -1120,7 +1123,7 @@ internal fun CardTile(
 
                 Column(modifier = Modifier.fillMaxWidth()) {
                     val dimColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    val internalFilesDir = LocalContext.current.filesDir.absolutePath
+                    val noteDisplayContext = LocalContext.current
                     val paragraph = buildAnnotatedString {
                         withStyle(SpanStyle(fontSize = MaterialTheme.typography.titleMedium.fontSize, fontWeight = FontWeight.Bold)) {
                             append(card.front)
@@ -1130,7 +1133,7 @@ internal fun CardTile(
                                 append(" ${note.name}")
                             }
                             withStyle(SpanStyle(color = dimColor)) {
-                                append(": ${noteDisplayContent(note, internalFilesDir)}")
+                                append(": ${noteDisplayContent(note, noteDisplayContext)}")
                             }
                         }
                         withStyle(SpanStyle(color = dimColor)) {
@@ -1144,7 +1147,7 @@ internal fun CardTile(
                                 append(" ${note.name}")
                             }
                             withStyle(SpanStyle(color = dimColor)) {
-                                append(": ${noteDisplayContent(note, internalFilesDir)}")
+                                append(": ${noteDisplayContent(note, noteDisplayContext)}")
                             }
                         }
                     }

@@ -9,10 +9,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
@@ -417,6 +419,185 @@ fun ConfirmationDialog(
 }
 
 /**
+ * Shown once, right before the system SAF folder picker, anywhere [net.ericclark.studiare.LocalEnsureMediaFolder]
+ * is about to launch it — Settings' own "Choose Folder" button included — so the user knows why
+ * they're being asked to pick a folder before the (otherwise unexplained) system picker appears.
+ */
+@Composable
+fun MediaFolderExplainerDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    ConfirmationDialog(
+        title = getText(R.string.media_folder_explainer_title),
+        text = getText(R.string.media_folder_explainer_text),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        confirmButtonText = getText(R.string.media_folder_explainer_confirm),
+        icon = {
+            Icon(
+                imageVector = Icons.Filled.Folder,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp)
+            )
+        }
+    )
+}
+
+/**
+ * Shown when the file about to be attached would collide with one already in the deck's media
+ * subfolder — lets the user choose [net.ericclark.studiare.components.MediaStorageUtils.ConflictResolution]
+ * rather than silently picking one.
+ */
+@Composable
+fun MediaFileConflictDialog(
+    fileName: String,
+    onSkip: () -> Unit,
+    onOverwrite: () -> Unit,
+    onRename: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val dimensions = LocalStudiareDimensions.current
+    AnimatedDialog(onDismissRequest = onDismiss, dismissOnScrimClick = false) {
+        Surface(
+            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(dimensions.paddingLarge)
+                    .widthIn(min = 280.dp, max = 560.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Folder,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(32.dp).padding(bottom = dimensions.spacingSmall)
+                )
+                Text(
+                    getText(R.string.media_file_conflict_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(dimensions.spacingSmall))
+                Text(
+                    getText(R.string.media_file_conflict_text).format(fileName),
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(dimensions.spacingLarge))
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
+                    Button(
+                        onClick = onRename,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    ) { Text(getText(R.string.media_file_conflict_rename)) }
+                    OutlinedButton(
+                        onClick = onOverwrite,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    ) { Text(getText(R.string.media_file_conflict_overwrite)) }
+                    TextButton(
+                        onClick = onSkip,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    ) { Text(getText(R.string.media_file_conflict_skip)) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Shown once per Anki import when its media-conflict detection pass finds at least one file that
+ * would collide with one already in its destination deck folder — unlike [MediaFileConflictDialog]
+ * (one file attached by hand), this applies the chosen resolution to every conflicting file in
+ * the import, since a package can reference hundreds of media files and asking per file would
+ * mean hundreds of dialogs.
+ */
+@Composable
+fun AnkiMediaConflictDialog(
+    conflictCount: Int,
+    onSkip: () -> Unit,
+    onOverwrite: () -> Unit,
+    onRename: () -> Unit,
+    /** Also fired by backing out any other way (scrim click, system back) — there's no safe
+     * resolution to assume for a whole import's worth of conflicts, so backing out stops the
+     * import entirely rather than silently picking one. */
+    onCancel: () -> Unit
+) {
+    val dimensions = LocalStudiareDimensions.current
+    AnimatedDialog(onDismissRequest = onCancel, dismissOnScrimClick = false) {
+        Surface(
+            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(dimensions.paddingLarge)
+                    .widthIn(min = 280.dp, max = 560.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Folder,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(32.dp).padding(bottom = dimensions.spacingSmall)
+                )
+                Text(
+                    getText(R.string.anki_media_conflict_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(dimensions.spacingSmall))
+                Text(
+                    pluralStringResource(R.plurals.anki_media_conflict_text, conflictCount, conflictCount),
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(dimensions.spacingSmall))
+                Text(
+                    getText(R.string.anki_media_conflict_applies_to_all),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(dimensions.spacingLarge))
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
+                    Button(
+                        onClick = onRename,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    ) { Text(getText(R.string.media_file_conflict_rename)) }
+                    OutlinedButton(
+                        onClick = onOverwrite,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    ) { Text(getText(R.string.media_file_conflict_overwrite)) }
+                    TextButton(
+                        onClick = onSkip,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    ) { Text(getText(R.string.media_file_conflict_skip)) }
+                    TextButton(
+                        onClick = onCancel,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    ) { Text(getText(R.string.cancel_import)) }
+                }
+            }
+        }
+    }
+}
+
+/**
  * Full-screen, scrollable view of one side of a study card — its main text plus every note field
  * (text and media), all rendered at full size with full formatting (not the small inline
  * thumbnails [MediaThumbnail] shows on the card itself). Opened by a long-press anywhere on the
@@ -509,7 +690,10 @@ fun FullScreenCardViewerDialog(
                             androidx.compose.ui.viewinterop.AndroidView(
                                 factory = { context ->
                                     android.widget.VideoView(context).apply {
-                                        setVideoPath(note.content)
+                                        // Uri.parse (not setVideoPath) so a shared-folder `content://`
+                                        // Uri resolves through the app's own granted permission, not
+                                        // just a plain internal-storage file path.
+                                        setVideoURI(android.net.Uri.parse(note.content))
                                         val mediaController = android.widget.MediaController(context)
                                         mediaController.setAnchorView(this)
                                         setMediaController(mediaController)
@@ -522,9 +706,13 @@ fun FullScreenCardViewerDialog(
                         MediaType.AUDIO -> {
                             var isPlaying by remember(note.content) { mutableStateOf(false) }
                             val mediaPlayer = remember(note.content) { android.media.MediaPlayer() }
+                            val audioContext = LocalContext.current
                             DisposableEffect(note.content) {
                                 try {
-                                    mediaPlayer.setDataSource(note.content)
+                                    // setDataSource(Context, Uri) (not the String overload) so a
+                                    // shared-folder `content://` Uri resolves via ContentResolver
+                                    // under this app's own granted permission.
+                                    mediaPlayer.setDataSource(audioContext, android.net.Uri.parse(note.content))
                                     mediaPlayer.prepare()
                                 } catch (e: Exception) { e.printStackTrace() }
                                 onDispose { mediaPlayer.release() }

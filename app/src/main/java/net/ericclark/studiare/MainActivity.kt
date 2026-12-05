@@ -192,6 +192,23 @@ val LocalSideSheetOnLeft = compositionLocalOf { false }
 // open dialog. Defaults to false (rather than erroring like the locals above) so dialogs shown
 // from a context that never provided it — e.g. a @Preview — don't crash.
 val LocalShowSizeOverlay = compositionLocalOf { false }
+// The user-granted shared-storage folder new card media is copied into (see
+// MediaStorageUtils.copyMediaToStorage), or null if none has been granted yet. Read-only here;
+// request a (re-)grant via LocalEnsureMediaFolder instead of writing this directly.
+val LocalMediaFolderUri = compositionLocalOf<String?> { null }
+// Ensures the media-folder grant exists before running [onReady]: if a folder is already granted
+// and still accessible, calls [onReady] with its Uri string immediately; otherwise launches the
+// one-time SAF folder picker first, persists whatever the user chooses, and calls [onReady]
+// regardless of outcome — with the newly granted Uri string, or null if the user dismissed the
+// picker without choosing one. There is no app-private fallback: a null means the caller must
+// tell the user media can't be attached yet. Defaults to calling [onReady] with null (no picker)
+// so a context that never provides it — e.g. a @Preview — doesn't crash.
+val LocalEnsureMediaFolder = compositionLocalOf<(onReady: (String?) -> Unit) -> Unit> { { onReady -> onReady(null) } }
+// The deck a card being edited right now belongs to (or its live-typed name, while still being
+// created) — media newly attached to that card's notes is copied into a subfolder named after it
+// (see MediaStorageUtils.copyMediaToStorage), rather than loose in the root of the user-granted
+// folder. Null outside any card-editing context, or for a brand-new deck that has no name yet.
+val LocalCurrentDeckName = compositionLocalOf<String?> { null }
 
 // Define a High Contrast Black & White Color Scheme
 internal val BlackAndWhiteColorScheme = darkColorScheme(
@@ -292,7 +309,55 @@ class MainActivity : ComponentActivity() {
                     if (hasSeenTutorial == false) viewModel.requestShowTutorial()
                 }
 
+                val mediaFolderUri by viewModel.mediaFolderUri.collectAsState()
+                val activityContext = LocalContext.current
+                // Holds whatever the caller wanted to do once the folder grant is settled, across
+                // the gap between launching the system picker and its result coming back. Takes
+                // the resolved Uri string directly (or null if declined) rather than having the
+                // callback re-read mediaFolderUri itself — that StateFlow is fed by an async
+                // DataStore write/read-back after a fresh grant, so it can still read stale/null
+                // for a moment after takePersistableUriPermission already succeeded.
+                var pendingAfterFolderPick by remember { mutableStateOf<((String?) -> Unit)?>(null) }
+                var showMediaFolderExplainer by remember { mutableStateOf(false) }
+                val mediaFolderPickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+                ) { treeUri ->
+                    val grantedUriString = treeUri?.toString()
+                    if (treeUri != null) {
+                        activityContext.contentResolver.takePersistableUriPermission(
+                            treeUri,
+                            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        )
+                        viewModel.setMediaFolderUri(grantedUriString)
+                    }
+                    pendingAfterFolderPick?.invoke(grantedUriString)
+                    pendingAfterFolderPick = null
+                }
+                val ensureMediaFolder: (onReady: (String?) -> Unit) -> Unit = { onReady ->
+                    if (net.ericclark.studiare.components.MediaStorageUtils.hasPersistedFolderAccess(activityContext, mediaFolderUri)) {
+                        onReady(mediaFolderUri)
+                    } else {
+                        pendingAfterFolderPick = onReady
+                        showMediaFolderExplainer = true
+                    }
+                }
+                if (showMediaFolderExplainer) {
+                    net.ericclark.studiare.MediaFolderExplainerDialog(
+                        onConfirm = {
+                            showMediaFolderExplainer = false
+                            mediaFolderPickerLauncher.launch(null)
+                        },
+                        onDismiss = {
+                            showMediaFolderExplainer = false
+                            pendingAfterFolderPick?.invoke(null)
+                            pendingAfterFolderPick = null
+                        }
+                    )
+                }
+
                 CompositionLocalProvider(
+                    LocalMediaFolderUri provides mediaFolderUri,
+                    LocalEnsureMediaFolder provides ensureMediaFolder,
                     LocalStudiareDimensions provides studiareDimensions,
                     LocalWindowWidthSizeClass provides widthSizeClass,
                     LocalWindowHeightSizeClass provides heightSizeClass,

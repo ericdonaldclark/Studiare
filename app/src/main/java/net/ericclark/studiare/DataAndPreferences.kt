@@ -166,6 +166,11 @@ class PreferenceManager(context: Context) {
         val PRESET_POSITION = intPreferencesKey("preset_position")
         val USE_CUSTOM_MODE_ORDER = booleanPreferencesKey("use_custom_mode_order")
         val CUSTOM_MODE_ORDER = stringPreferencesKey("custom_mode_order")
+        // A persisted SAF tree Uri (as a string) the user granted via ACTION_OPEN_DOCUMENT_TREE,
+        // pointing at the shared-storage folder new card media is copied into — see
+        // MediaStorageUtils.copyMediaToStorage. Null means no folder has been granted yet (or the
+        // grant was later revoked), in which case media falls back to app-private internal storage.
+        val MEDIA_FOLDER_URI = stringPreferencesKey("media_folder_uri")
     }
 
     val themeModeFlow: Flow<Int> = dataStore.data.map { preferences ->
@@ -288,6 +293,7 @@ class PreferenceManager(context: Context) {
         .map { it[RECENT_SEARCHES]?.split("\u001F")?.filter { s -> s.isNotBlank() } ?: emptyList() }
         .distinctUntilChanged()
     val presetPositionFlow: Flow<Int> = dataStore.data.map { it[PRESET_POSITION] ?: PresetPosition.FIRST.value }.distinctUntilChanged()
+    val mediaFolderUriFlow: Flow<String?> = dataStore.data.map { it[MEDIA_FOLDER_URI] }.distinctUntilChanged()
     // Overrides modeSortMode/modeSortDirection (but not groupByMode) when enabled - same "custom
     // order wins" pattern as useCustomCategoryOrder above. The stored string is opaque here (one
     // entry per category, each a comma-separated list of SessionSection.key) since parsing it needs
@@ -442,6 +448,11 @@ class PreferenceManager(context: Context) {
     }
     suspend fun setPresetPosition(position: Int) {
         dataStore.edit { settings -> settings[PRESET_POSITION] = position }
+    }
+    suspend fun setMediaFolderUri(uri: String?) {
+        dataStore.edit { settings ->
+            if (uri == null) settings.remove(MEDIA_FOLDER_URI) else settings[MEDIA_FOLDER_URI] = uri
+        }
     }
     suspend fun setUseCustomModeOrder(value: Boolean) {
         dataStore.edit { settings -> settings[USE_CUSTOM_MODE_ORDER] = value }

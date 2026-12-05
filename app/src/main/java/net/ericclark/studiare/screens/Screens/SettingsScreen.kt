@@ -620,7 +620,7 @@ fun SettingsScreen(
             id = "backup",
             title = getText(R.string.backup_and_sync),
             subtitle = if (!isBackendConnected) "Not set up" else if (isUserAnonymous) getText(R.string.offline_mode) else stringResource(R.string.connected_as, userEmail ?: ""),
-            content = { BackupSyncCategoryContent(viewModel, isImportingJson, jsonPickerLauncher) }
+            content = { BackupSyncCategoryContent(viewModel, isImportingJson, jsonPickerLauncher, snackbarHostState) }
         ),
         SettingCategoryData(
             id = "audio_voice",
@@ -2201,7 +2201,8 @@ private fun CustomizationCategoryContent(
 private fun BackupSyncCategoryContent(
     viewModel: FlashcardViewModel,
     isImportingJson: Boolean,
-    jsonPickerLauncher: androidx.activity.result.ActivityResultLauncher<String>
+    jsonPickerLauncher: androidx.activity.result.ActivityResultLauncher<String>,
+    snackbarHostState: SnackbarHostState
 ) {
     val dimensions = LocalStudiareDimensions.current
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
@@ -2218,6 +2219,115 @@ private fun BackupSyncCategoryContent(
     val syncOnlyOnWifi by viewModel.syncOnlyOnWifi.collectAsState()
 
     val isWideSettingsLayout = windowWidthSizeClass >= WindowWidthSizeClass.Expanded
+    val scope = rememberCoroutineScope()
+
+    // Where deck media (photos/audio/video attached to cards) is stored — an entirely separate
+    // concern from the backup destination below (where exported backups are written to). This
+    // section only moves/renames media files and rewrites card/deck references to them; it never
+    // touches backup settings.
+    var isChangingExistingMediaFolder by remember { mutableStateOf(false) }
+    var mediaFolderMigrationProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val mediaFolderPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            if (isChangingExistingMediaFolder) {
+                mediaFolderMigrationProgress = 0 to 0
+                viewModel.migrateMediaFolder(
+                    context = context,
+                    newFolderUri = uri.toString(),
+                    onProgress = { copied, total -> mediaFolderMigrationProgress = copied to total },
+                    onResult = { result ->
+                        mediaFolderMigrationProgress = null
+                        val message = when (result) {
+                            is FlashcardViewModel.MediaFolderMigrationResult.Success,
+                            is FlashcardViewModel.MediaFolderMigrationResult.NothingToMigrate -> context.getString(R.string.media_folder_migration_success)
+                            is FlashcardViewModel.MediaFolderMigrationResult.Failed -> context.getString(R.string.media_folder_migration_failed, result.reason)
+                        }
+                        scope.launch { snackbarHostState.showSnackbar(message) }
+                    }
+                )
+            } else {
+                viewModel.setMediaFolderUri(uri.toString())
+            }
+        }
+    }
+    // Only shown for a first-time grant — "Change Folder" (the user already has one and knows
+    // what it's for) skips straight to the picker, same as everywhere else that reuses an
+    // existing grant without re-explaining it.
+    var showMediaFolderExplainer by remember { mutableStateOf(false) }
+    if (showMediaFolderExplainer) {
+        MediaFolderExplainerDialog(
+            onConfirm = {
+                showMediaFolderExplainer = false
+                isChangingExistingMediaFolder = false
+                mediaFolderPickerLauncher.launch(null)
+            },
+            onDismiss = { showMediaFolderExplainer = false }
+        )
+    }
+    if (mediaFolderMigrationProgress != null) {
+        val (copied, total) = mediaFolderMigrationProgress!!
+        AnimatedDialog(onDismissRequest = {}, dismissOnScrimClick = false) {
+            Surface(
+                shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 6.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 400.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(dimensions.spacingMedium))
+                    Text(
+                        if (total > 0) context.getString(R.string.media_folder_migrating_progress, copied, total) else getText(R.string.media_folder_migrating),
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+
+    Column(modifier = rememberSettingsRowHighlight(viewModel, "backup", null, R.string.media_storage_header, dimensions.cornerRadiusMedium)) {
+        Text(getText(R.string.media_storage_header), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            getText(R.string.media_storage_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(dimensions.spacingSmall))
+
+        val mediaFolderUri by viewModel.mediaFolderUri.collectAsState()
+        val hasMediaFolder = net.ericclark.studiare.components.MediaStorageUtils.hasPersistedFolderAccess(context, mediaFolderUri)
+        val mediaFolderName = mediaFolderUri?.takeIf { hasMediaFolder }?.let { uriString ->
+            val uri = android.net.Uri.parse(uriString)
+            formatTreeUriPath(context, uri) ?: runCatching { DocumentFile.fromTreeUri(context, uri)?.name }.getOrNull()
+        }
+        Text(
+            mediaFolderName ?: getText(R.string.media_folder_not_chosen),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(dimensions.spacingSmall))
+        FilledTonalButton(
+            onClick = {
+                if (hasMediaFolder) {
+                    isChangingExistingMediaFolder = true
+                    mediaFolderPickerLauncher.launch(null)
+                } else {
+                    showMediaFolderExplainer = true
+                }
+            },
+            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+        ) { Text(if (hasMediaFolder) getText(R.string.change_media_folder) else getText(R.string.choose_media_folder)) }
+    }
+    HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingMedium))
 
     Text(
         getText(R.string.cloud_sync_section_title),

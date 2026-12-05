@@ -150,6 +150,96 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun clearRecentSearches() { viewModelScope.launch { preferenceManager.setRecentSearches(emptyList()) } }
+
+    // --- Media storage folder ---
+    /** The user-granted shared-storage folder (a SAF tree Uri, as a string) new card media is
+     * copied into, or null if no folder has been granted yet (or the grant was revoked) — see
+     * [net.ericclark.studiare.components.MediaStorageUtils.copyMediaToStorage]. */
+    val mediaFolderUri: StateFlow<String?> = preferenceManager.mediaFolderUriFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun setMediaFolderUri(uri: String?) { viewModelScope.launch { preferenceManager.setMediaFolderUri(uri) } }
+
+    /** The result [migrateMediaFolder] reports back — Settings' "Change Folder" flow drives its
+     * progress dialog and success/failure messaging off this. */
+    sealed class MediaFolderMigrationResult {
+        object Success : MediaFolderMigrationResult()
+        object NothingToMigrate : MediaFolderMigrationResult()
+        data class Failed(val reason: String) : MediaFolderMigrationResult()
+    }
+
+    /**
+     * Moves every card/deck's media from the currently-granted folder to [newFolderUri]: copies
+     * every referenced file (via [net.ericclark.studiare.components.MediaStorageUtils.copyAllMediaToNewFolder]),
+     * rewrites and persists every affected [Card]/[Deck] to point at the new files, only then
+     * switches [mediaFolderUri] to [newFolderUri], and finally deletes the old files. Each step
+     * only runs once the previous one has durably succeeded, so a failure or process death at any
+     * point leaves the old folder/preference/references fully intact rather than half-migrated.
+     */
+    fun migrateMediaFolder(
+        context: android.content.Context,
+        newFolderUri: String,
+        onProgress: (copied: Int, total: Int) -> Unit,
+        onResult: (MediaFolderMigrationResult) -> Unit
+    ) {
+        val oldFolderUri = mediaFolderUri.value
+        if (oldFolderUri == null) {
+            // Nothing to move — this is really just a first-time grant, same as "Choose Folder".
+            setMediaFolderUri(newFolderUri)
+            onResult(MediaFolderMigrationResult.NothingToMigrate)
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val decks = deckDao.getAllActiveDecks().first()
+                val cards = cardDao.getAllActiveCards().first()
+
+                when (val copyResult = net.ericclark.studiare.components.MediaStorageUtils.copyAllMediaToNewFolder(
+                    context, oldFolderUri, newFolderUri, decks, cards
+                ) { copied, total -> onProgress(copied, total) }) {
+                    is net.ericclark.studiare.components.MediaStorageUtils.MediaFolderCopyResult.NothingToCopy -> {
+                        preferenceManager.setMediaFolderUri(newFolderUri)
+                        withContext(Dispatchers.Main) { onResult(MediaFolderMigrationResult.NothingToMigrate) }
+                    }
+                    is net.ericclark.studiare.components.MediaStorageUtils.MediaFolderCopyResult.Failed -> {
+                        withContext(Dispatchers.Main) { onResult(MediaFolderMigrationResult.Failed(copyResult.reason)) }
+                    }
+                    is net.ericclark.studiare.components.MediaStorageUtils.MediaFolderCopyResult.Success -> {
+                        val movedUris = copyResult.movedUris
+                        fun remap(content: String) = movedUris[content] ?: content
+
+                        val updatedDecks = decks.filter { deck ->
+                            deck.frontNoteTemplates.any { it.content in movedUris } || deck.backNoteTemplates.any { it.content in movedUris }
+                        }.map { deck ->
+                            deck.copy(
+                                frontNoteTemplates = deck.frontNoteTemplates.map { it.copy(content = remap(it.content)) },
+                                backNoteTemplates = deck.backNoteTemplates.map { it.copy(content = remap(it.content)) }
+                            )
+                        }
+                        val updatedCards = cards.filter { card ->
+                            card.frontNotes.any { it.content in movedUris } || card.backNotes.any { it.content in movedUris }
+                        }.map { card ->
+                            card.copy(
+                                frontNotes = card.frontNotes.map { it.copy(content = remap(it.content)) },
+                                backNotes = card.backNotes.map { it.copy(content = remap(it.content)) }
+                            )
+                        }
+
+                        if (updatedDecks.isNotEmpty()) deckDao.insertOrUpdateAll(updatedDecks)
+                        if (updatedCards.isNotEmpty()) cardDao.insertOrUpdateAll(updatedCards)
+
+                        preferenceManager.setMediaFolderUri(newFolderUri)
+                        net.ericclark.studiare.components.MediaStorageUtils.deleteMigratedFiles(context, movedUris.keys)
+
+                        withContext(Dispatchers.Main) { onResult(MediaFolderMigrationResult.Success) }
+                    }
+                }
+            } catch (e: Exception) {
+                AppLogger.e(TAG, "Media folder migration failed", e)
+                withContext(Dispatchers.Main) { onResult(MediaFolderMigrationResult.Failed(e.message ?: "Migration failed")) }
+            }
+        }
+    }
     fun consumePendingHighlight(parentId: String): String? {
         val (pendingParentId, itemId) = pendingHighlight ?: return null
         if (pendingParentId != parentId) return null
@@ -244,6 +334,7 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
             onProcessingChanged = { isProcessing = it },
             onOverwriteConfirmationChanged = { _overwriteConfirmation.value = it },
             getOverwriteConfirmation = { _overwriteConfirmation.value },
+            onMediaConflictDetected = { count, resolve -> _pendingAnkiMediaConflict.value = PendingAnkiMediaConflict(count, resolve) },
             safeWrite = { task -> authAndSyncManager.safeWrite(task) },
             // Redirect saves to Room DAOs
             saveDeckToFirestore = { deck -> deckDao.insertOrUpdate(deck.copy(isPendingSync = true)) },
@@ -599,6 +690,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         importError = null
     }
 
+    fun reportImportError(message: String) {
+        importError = message
+    }
+
     // UI State Flows
     private val _editorDuplicateResult = MutableStateFlow<DuplicateCheckResult?>(null)
     val editorDuplicateResult: StateFlow<DuplicateCheckResult?> = _editorDuplicateResult
@@ -608,6 +703,25 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _overwriteConfirmation = MutableStateFlow<ImportSelectionData?>(null)
     val overwriteConfirmation: StateFlow<ImportSelectionData?> = _overwriteConfirmation
+
+    /** Non-null while an Anki import is paused waiting for the user to say what to do about
+     * [conflictCount] media files that collide with ones already in their destination deck
+     * folder(s) — see [ImportExportManager]'s media-conflict detection pass. The chosen
+     * resolution applies to every conflicting file in this import, not just one; null cancels
+     * the whole import instead of picking a resolution. */
+    data class PendingAnkiMediaConflict(
+        val conflictCount: Int,
+        val resolve: (net.ericclark.studiare.components.MediaStorageUtils.ConflictResolution?) -> Unit
+    )
+    private val _pendingAnkiMediaConflict = MutableStateFlow<PendingAnkiMediaConflict?>(null)
+    val pendingAnkiMediaConflict: StateFlow<PendingAnkiMediaConflict?> = _pendingAnkiMediaConflict
+
+    /** Null cancels the whole Anki import rather than choosing a resolution — see
+     * [PendingAnkiMediaConflict]. */
+    fun resolveAnkiMediaConflict(resolution: net.ericclark.studiare.components.MediaStorageUtils.ConflictResolution?) {
+        _pendingAnkiMediaConflict.value?.resolve?.invoke(resolution)
+        _pendingAnkiMediaConflict.value = null
+    }
 
     val hasPromptedHdLanguages: StateFlow<Boolean> = preferenceManager.hasPromptedHdLanguagesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -1051,7 +1165,7 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
                     currentOffset += batchSize
                 }
 
-                net.ericclark.studiare.components.MediaStorageUtils.cleanOrphanedMedia(application, allCards, decks)
+                net.ericclark.studiare.components.MediaStorageUtils.cleanOrphanedMedia(application, allCards, decks, mediaFolderUri.value)
             } catch (e: Exception) {
                 AppLogger.e(TAG, "Failed to run startup GC", e)
             }
@@ -1498,6 +1612,26 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             importExportManager.exportToAnkiPackage(context, finalDecks, destinationUri)
         }
+    }
+
+    fun exportToStudiareArchive(context: Context, decksToExport: List<DeckWithCards>, destinationUri: android.net.Uri, isTarGz: Boolean, includeMetadata: Boolean = true) {
+        val finalDecks = if (includeMetadata) decksToExport else stripMetadataForExport(decksToExport)
+        viewModelScope.launch {
+            importExportManager.exportToStudiareArchive(context, finalDecks, destinationUri, isTarGz)
+        }
+    }
+
+    fun importFromStudiareArchive(context: Context, archiveUri: android.net.Uri, isTarGz: Boolean) {
+        viewModelScope.launch {
+            importExportManager.importFromStudiareArchive(context, archiveUri, isTarGz)
+        }
+    }
+
+    /** Peeks a picked `.zip`'s entries to tell an Anki package apart from a Studiare archive —
+     * see [net.ericclark.studiare.components.detectZipArchiveKind]. `.tar.gz` needs no such
+     * check since nothing else in the app uses that extension. */
+    suspend fun detectZipArchiveKind(context: Context, uri: android.net.Uri): net.ericclark.studiare.components.ImportArchiveKind {
+        return net.ericclark.studiare.components.detectZipArchiveKind(context, uri)
     }
 
     fun cancelImport() {
