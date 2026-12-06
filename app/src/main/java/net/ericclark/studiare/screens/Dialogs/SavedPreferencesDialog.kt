@@ -277,7 +277,7 @@ private fun PreferenceEditDialog(
                     supportingText = if (!valid) {
                         { Text(getText(R.string.pref_invalid_number).format(entry.type)) }
                     } else if (entry.type.startsWith("Set")) {
-                        { Text("Comma-separated") }
+                        { Text(getText(R.string.pref_comma_separated)) }
                     } else null,
                     placeholder = entry.defaultValue?.let { default -> { Text(getText(R.string.pref_default_value).format(default)) } }
                 )

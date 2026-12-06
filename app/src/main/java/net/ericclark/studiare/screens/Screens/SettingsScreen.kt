@@ -31,6 +31,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -111,7 +112,9 @@ import net.ericclark.studiare.screens.UI_Components.VoiceLanguageRow
 internal data class SettingCategoryData(
     val id: String,
     val title: String,
-    val subtitle: String?,
+    /** The names of this category's sections, in display order — [SettingsCategoryRow] (compact
+     * mode's category list) joins as many as fit on one line, followed by "N More" for the rest. */
+    val subtitle: List<String>,
     val content: @Composable () -> Unit
 )
 
@@ -123,6 +126,7 @@ internal data class AppToolsSubCategory(
     val title: String,
     val subtitle: String
 )
+
 
 @SuppressLint("LocalContextGetResourceValueCall")
 @Composable
@@ -599,35 +603,38 @@ fun SettingsScreen(
         SettingCategoryData(
             id = "customization",
             title = getText(R.string.customization),
-            subtitle = stringResource(R.string.customization_subtitle, themeName, spacingName),
+            subtitle = listOf(
+                getText(R.string.theme), getText(R.string.spacing), getText(R.string.layout_header),
+                getText(R.string.loading_header), getText(R.string.motion_header), getText(R.string.editor_header)
+            ),
             content = { CustomizationCategoryContent(viewModel) { showCustomThemeDialog = true } }
         ),
         if (hasHardwareKeyboard) {
             SettingCategoryData(
                 id = "keyboard",
                 title = getText(R.string.keyboard_settings_title),
-                subtitle = getText(R.string.keyboard_settings_subtitle),
+                subtitle = listOf(getText(R.string.keyboard_settings_subtitle)),
                 content = { KeyboardShortcutSettingsContent(viewModel) }
             )
         } else null,
         SettingCategoryData(
             id = "mode_defaults",
             title = getText(R.string.mode_defaults_title),
-            subtitle = getText(R.string.mode_defaults_subtitle),
+            subtitle = listOf(getText(R.string.mode_defaults_subtitle)),
             content = { ModeDefaultsSettingsContent(viewModel, snackbarHostState) }
         ),
         SettingCategoryData(
             id = "backup",
             title = getText(R.string.backup_and_sync),
-            subtitle = if (!isBackendConnected) "Not set up" else if (isUserAnonymous) getText(R.string.offline_mode) else stringResource(R.string.connected_as, userEmail ?: ""),
+            subtitle = listOf(
+                getText(R.string.media_storage_header), getText(R.string.cloud_sync_section_title), getText(R.string.automatic_backups)
+            ),
             content = { BackupSyncCategoryContent(viewModel, isImportingJson, jsonPickerLauncher, snackbarHostState) }
         ),
         SettingCategoryData(
             id = "audio_voice",
             title = getText(R.string.audio_voice_category),
-            subtitle = "${stringResource(R.string.downloaded_count, downloadedCount, detectedLanguages.size)} • " +
-                (currentWhisperSize?.let { stringResource(R.string.speech_recognition_subtitle_active, it.asString()) }
-                    ?: getText(R.string.speech_recognition_subtitle_none)),
+            subtitle = listOf(getText(R.string.audio_output), getText(R.string.speech_recognition_category)),
             content = {
                 AudioVoiceCategoryContent(
                     viewModel = viewModel,
@@ -647,17 +654,16 @@ fun SettingsScreen(
         SettingCategoryData(
             id = "deck_options",
             title = getText(R.string.deck_options_title),
-            subtitle = getText(R.string.deck_options_subtitle),
+            subtitle = listOf(
+                getText(R.string.sort_card_order), getText(R.string.default_prompt_side),
+                getText(R.string.language_set), getText(R.string.case_normalization)
+            ),
             content = { DeckOptionsCategoryContent(viewModel, snackbarHostState) }
         ),
         SettingCategoryData(
             id = "tags",
             title = getText(R.string.tags_and_templates),
-            subtitle = stringResource(
-                R.string.tags_and_templates_defined_format,
-                pluralStringResource(R.plurals.tags_count_label, tags.size, tags.size),
-                pluralStringResource(R.plurals.templates_count_label, templateSets.size, templateSets.size)
-            ),
+            subtitle = listOf(getText(R.string.tags_section_title), getText(R.string.templates_section_title)),
             content = {
                 TagsCategoryContent(
                     viewModel, tags, tagToEditState, tagToCleanupState, showTagEditorState,
@@ -670,7 +676,7 @@ fun SettingsScreen(
         SettingCategoryData(
             id = "app_tools_info",
             title = getText(R.string.app_tools_and_info),
-            subtitle = getText(if (isDebug) R.string.app_tools_and_info_subtitle else R.string.app_tools_and_info_subtitle_no_debug),
+            subtitle = appToolsSubCategories.map { it.title },
             content = {
                 AppToolsAndInfoCategoryContent(
                     viewModel = viewModel,
@@ -2035,6 +2041,7 @@ private fun CustomizationCategoryContent(
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val windowHeightSizeClass = LocalWindowHeightSizeClass.current
     val themeMode by viewModel.themeMode.collectAsState()
+    val useSystemTheme by viewModel.useSystemTheme.collectAsState()
     val spacingMode by viewModel.spacingMode.collectAsState()
     val storedDeckSetsDisplayMode by viewModel.deckSetsDisplayMode.collectAsState()
     val storedTreeLargeScreenLayout by viewModel.treeLargeScreenLayout.collectAsState()
@@ -2057,15 +2064,29 @@ private fun CustomizationCategoryContent(
             modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.theme, dimensions.cornerRadiusMedium),
             title = { Text(getText(R.string.theme), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall)) }
         ) { segmentedModifier ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = segmentedModifier.fillMaxWidth().padding(bottom = dimensions.spacingSmall)
+            ) {
+                Text(getText(R.string.use_system_theme), style = MaterialTheme.typography.bodyLarge)
+                StudiareSwitch(checked = useSystemTheme, onCheckedChange = { viewModel.setUseSystemTheme(it) })
+            }
             val themes = listOf(
                 getText(R.string.light_mode) to 0,
                 getText(R.string.dark_mode) to 1,
                 getText(R.string.bw_mode) to 2,
                 getText(R.string.custom) to 3
             )
+            // While following the system theme, the group shows whichever of Light/Dark is
+            // actually in effect right now (not whatever was last manually picked) — Light and
+            // Dark are the only two the system can resolve to, so B&W/Custom never highlight here.
+            val displayedThemeMode = if (useSystemTheme) {
+                if (isSystemInDarkTheme()) ThemeMode.DARK else ThemeMode.LIGHT
+            } else themeMode
             ConnectedButtonGroup(
                 items = themes.map { it.second },
-                selected = themeMode,
+                selected = displayedThemeMode,
                 onSelected = { mode -> if (mode == 3) onShowCustomThemeDialog() else viewModel.setThemeMode(mode) },
                 labelFor = { mode -> themes.first { it.second == mode }.first },
                 iconFor = { mode, checked ->
@@ -2076,7 +2097,8 @@ private fun CustomizationCategoryContent(
                     }
                 },
                 modifier = segmentedModifier.padding(bottom = dimensions.spacingMedium),
-                equalWidth = false
+                equalWidth = false,
+                enabled = !useSystemTheme
             )
         }
 
@@ -2521,7 +2543,7 @@ private fun BackupSyncCategoryContent(
                                         CircularWavyProgressIndicator(modifier = Modifier.size(28.dp))
                                         Spacer(Modifier.height(8.dp))
                                         Text(
-                                            text = "Syncing with cloud...",
+                                            text = getText(R.string.syncing_with_cloud),
                                             style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.colorScheme.primary
                                         )

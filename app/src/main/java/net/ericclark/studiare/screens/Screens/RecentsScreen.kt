@@ -269,7 +269,7 @@ fun RecentsScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "No recent sessions found.",
+                    text = getText(R.string.no_recent_sessions_found),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyLarge
                 )

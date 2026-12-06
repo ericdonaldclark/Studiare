@@ -410,7 +410,7 @@ fun SetManagerScreen(
                                             modifier = Modifier.align(Alignment.CenterStart)
                                         )
                                         Text(
-                                            text = "Clone Parent",
+                                            text = getText(R.string.clone_parent),
                                             style = MaterialTheme.typography.titleMedium,
                                             modifier = Modifier.align(Alignment.Center)
                                         )
@@ -841,7 +841,7 @@ fun SetManagerScreen(
                                     },
                                     text = {
                                         Text(
-                                            "Clone Parent",
+                                            getText(R.string.clone_parent),
                                             style = MaterialTheme.typography.labelLarge
                                         )
                                     },

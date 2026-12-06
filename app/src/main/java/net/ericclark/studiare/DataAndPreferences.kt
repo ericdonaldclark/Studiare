@@ -171,7 +171,15 @@ class PreferenceManager(context: Context) {
         // MediaStorageUtils.copyMediaToStorage. Null means no folder has been granted yet (or the
         // grant was later revoked), in which case media falls back to app-private internal storage.
         val MEDIA_FOLDER_URI = stringPreferencesKey("media_folder_uri")
+
+        // Defaults to true — a fresh install follows the device's own light/dark setting rather
+        // than a fixed choice, matching most users' expectations out of the box.
+        val USE_SYSTEM_THEME = booleanPreferencesKey("use_system_theme")
     }
+
+    val useSystemThemeFlow: Flow<Boolean> = dataStore.data.map { it[USE_SYSTEM_THEME] ?: true }.distinctUntilChanged()
+
+    suspend fun setUseSystemTheme(enabled: Boolean) { dataStore.edit { it[USE_SYSTEM_THEME] = enabled } }
 
     val themeModeFlow: Flow<Int> = dataStore.data.map { preferences ->
         val mode = preferences[THEME_MODE]
@@ -711,6 +719,7 @@ class PreferenceManager(context: Context) {
      */
     private val preferenceDefaults: Map<String, String> = mapOf(
         IS_DARK_MODE.name to "true",
+        USE_SYSTEM_THEME.name to "true",
         SPACING_MODE.name to SpacingMode.COMFORTABLE.toString(),
         ANIMATION_MODE.name to AnimationMode.NORMAL.toString(),
         DISPLAY_SETS_UNDER_DECKS.name to "true",

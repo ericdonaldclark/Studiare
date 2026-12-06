@@ -616,7 +616,7 @@ fun WordSearchClueList(
         HorizontalDivider()
 
         Text(
-            text = "Clues to Find",
+            text = getText(R.string.clues_to_find),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary,
@@ -712,7 +712,7 @@ fun WordSearchClueList(
                             )
                         } else {
                             Text(
-                                text = "Find",
+                                text = getText(R.string.word_search_find),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = buttonTextColor,
                                 fontWeight = FontWeight.Bold

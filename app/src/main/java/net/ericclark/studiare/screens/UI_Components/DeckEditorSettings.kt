@@ -899,7 +899,7 @@ fun LinkageSettingsDialog(
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        "Control how this Set syncs with its parent Deck. Unlinking a property allows you to customize it locally.",
+                        getText(R.string.linkage_set_sync_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -907,37 +907,37 @@ fun LinkageSettingsDialog(
                     Spacer(Modifier.height(dimensions.spacingMedium))
 
                     LinkageToggleRow(
-                        label = "Sync Card Additions to Parent",
+                        label = getText(R.string.linkage_sync_card_additions),
                         isLinked = settings.syncCardAdditions,
                         onToggle = { settings = settings.copy(syncCardAdditions = it) }
                     )
                     LinkageToggleRow(
-                        label = "Sync Card Deletions to Parent",
+                        label = getText(R.string.linkage_sync_card_deletions),
                         isLinked = settings.syncCardDeletions,
                         onToggle = { settings = settings.copy(syncCardDeletions = it) }
                     )
                     LinkageToggleRow(
-                        label = "Link Card Data (Text edits)",
+                        label = getText(R.string.linkage_link_card_data),
                         isLinked = settings.linkCardData,
                         onToggle = { settings = settings.copy(linkCardData = it) }
                     )
                     LinkageToggleRow(
-                        label = "Link Field Config (Language & Templates)",
+                        label = getText(R.string.linkage_link_field_config),
                         isLinked = settings.linkFieldConfig,
                         onToggle = { settings = settings.copy(linkFieldConfig = it) }
                     )
                     LinkageToggleRow(
-                        label = "Link Normalization (Text Cleanup)",
+                        label = getText(R.string.linkage_link_normalization),
                         isLinked = settings.linkNormalization,
                         onToggle = { settings = settings.copy(linkNormalization = it) }
                     )
                     LinkageToggleRow(
-                        label = "Link Scoring (FSRS weights)",
+                        label = getText(R.string.linkage_link_scoring),
                         isLinked = settings.linkScoring,
                         onToggle = { settings = settings.copy(linkScoring = it) }
                     )
                     LinkageToggleRow(
-                        label = "Link Metadata (Timestamps)",
+                        label = getText(R.string.linkage_link_metadata),
                         isLinked = settings.linkMetadata,
                         onToggle = { settings = settings.copy(linkMetadata = it) }
                     )

@@ -736,6 +736,8 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         private set
 
     val themeMode: StateFlow<Int>
+    val useSystemTheme: StateFlow<Boolean> = preferenceManager.useSystemThemeFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     // null until Room has actually delivered the sessions table, so screens can tell
     // "not loaded yet" apart from "genuinely no sessions".
@@ -1584,11 +1586,11 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
             // card list forever after. Wrapping the whole import in one transaction means Room
             // only notifies observers once, after every row above is already committed.
             database.withTransaction {
-                SampleDeckProvider.buildDecksWithCards().forEach { deckWithCards ->
+                SampleDeckProvider.buildDecksWithCards(getApplication()).forEach { deckWithCards ->
                     deckDao.insertOrUpdate(deckWithCards.deck)
                     cardDao.insertOrUpdateAll(deckWithCards.cards)
                 }
-                SampleDeckProvider.buildSessionPresets().forEach { sessionPresetDao.insertOrUpdate(it) }
+                SampleDeckProvider.buildSessionPresets(getApplication()).forEach { sessionPresetDao.insertOrUpdate(it) }
             }
         }
     }
@@ -2088,6 +2090,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setThemeMode(mode: Int) {
         viewModelScope.launch { preferenceManager.setThemeMode(mode) }
+    }
+
+    fun setUseSystemTheme(enabled: Boolean) {
+        viewModelScope.launch { preferenceManager.setUseSystemTheme(enabled) }
     }
 
 

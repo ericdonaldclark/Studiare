@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
 import kotlin.math.roundToInt
@@ -50,9 +51,44 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 
-/** Phone settings list row: title and subtitle, opens the category's page on tap. */
+/** As many of [sections] (in order) as fit on one line at [maxWidthPx], joined by " · ", followed
+ * by "N More" for however many don't fit — found by trying from "show everything" down to "show
+ * just one" and taking the first candidate [textMeasurer] reports no overflow for, the same
+ * measure-before-first-draw approach used elsewhere to avoid a visible resize/truncate flash. */
+private fun fitSectionsSubtitle(
+    sections: List<String>,
+    maxWidthPx: Int,
+    textMeasurer: androidx.compose.ui.text.TextMeasurer,
+    style: androidx.compose.ui.text.TextStyle,
+    moreFormat: String
+): String {
+    if (sections.isEmpty()) return ""
+    fun candidate(shownCount: Int): String {
+        val shown = sections.take(shownCount).joinToString(" · ")
+        val remaining = sections.size - shownCount
+        return if (remaining > 0) "$shown · ${String.format(moreFormat, remaining)}" else shown
+    }
+    fun fits(text: String): Boolean = !textMeasurer.measure(
+        text = text,
+        style = style,
+        maxLines = 1,
+        constraints = Constraints(maxWidth = maxWidthPx)
+    ).hasVisualOverflow
+
+    for (shownCount in sections.size downTo 1) {
+        val text = candidate(shownCount)
+        if (fits(text)) return text
+    }
+    // Not even one section plus "N More" fits (extremely narrow) — let the Text's own
+    // maxLines/ellipsis below handle the rest rather than showing nothing.
+    return candidate(1)
+}
+
+/** Phone settings list row: title and subtitle, opens the category's page on tap. [subtitle] is
+ * this category's section names — as many as fit on one line are joined by interpuncts, with the
+ * rest collapsed into a trailing "N More" (see [fitSectionsSubtitle]). */
 @Composable
-internal fun SettingsCategoryRow(title: String, subtitle: String?, dimensions: StudiareDimensions, onClick: () -> Unit) {
+internal fun SettingsCategoryRow(title: String, subtitle: List<String>, dimensions: StudiareDimensions, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -65,12 +101,23 @@ internal fun SettingsCategoryRow(title: String, subtitle: String?, dimensions: S
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold
         )
-        if (subtitle != null) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        if (subtitle.isNotEmpty()) {
+            val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val subtitleStyle = MaterialTheme.typography.bodyMedium
+            val moreFormat = getText(R.string.settings_subtitle_more)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val maxWidthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+                val displayedSubtitle = remember(subtitle, maxWidthPx, subtitleStyle) {
+                    fitSectionsSubtitle(subtitle, maxWidthPx, textMeasurer, subtitleStyle, moreFormat)
+                }
+                Text(
+                    text = displayedSubtitle,
+                    style = subtitleStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -457,12 +504,14 @@ internal fun <T> ConnectedButtonGroup(
     contentPadding: PaddingValues? = null,
     equalWidth: Boolean = true,
     perButtonModifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     @Composable
     fun ButtonContent(index: Int, item: T, checked: Boolean, buttonModifier: Modifier) {
         ToggleButton(
             checked = checked,
             onCheckedChange = { onSelected(item) },
+            enabled = enabled,
             modifier = buttonModifier.then(perButtonModifier).semantics { role = Role.RadioButton },
             shapes = when (index) {
                 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()

@@ -299,7 +299,7 @@ internal fun TreeColumn(
             if (children.isEmpty() && node != null) {
                 item {
                     Text(
-                        text = "No sub-sets",
+                        text = getText(R.string.no_sub_sets),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)

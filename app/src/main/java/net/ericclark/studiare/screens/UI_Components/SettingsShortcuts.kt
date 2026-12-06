@@ -74,22 +74,22 @@ internal fun KeyboardShortcutSettingsContent(viewModel: FlashcardViewModel, init
 
     Column {
         SettingSwitchItem(
-            "Show shortcuts button",
-            "Show the keyboard-shortcuts button in the top bar",
+            getText(R.string.show_shortcuts_button_title),
+            getText(R.string.show_shortcuts_button_desc),
             showShortcutsButton
         ) { viewModel.setShowShortcutsButton(it) }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingMedium))
 
         Text(
-            "Remap Shortcuts",
+            getText(R.string.remap_shortcuts_title),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = dimensions.spacingSmall)
         )
         Text(
-            "Tap a shortcut's key to rebind it.",
+            getText(R.string.remap_shortcuts_desc),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = dimensions.spacingMedium)
@@ -175,7 +175,7 @@ internal fun ShortcutRemapRow(
             FilterChip(
                 selected = isListening,
                 onClick = onStartListening,
-                label = { Text(if (isListening) "Press a key…" else currentDisplay, maxLines = 1) },
+                label = { Text(if (isListening) getText(R.string.press_a_key) else currentDisplay, maxLines = 1) },
                 shape = RoundedCornerShape(50),
                 colors = if (conflicts.isNotEmpty() && !isListening) {
                     FilterChipDefaults.filterChipColors(
@@ -190,7 +190,7 @@ internal fun ShortcutRemapRow(
     }
     if (conflicts.isNotEmpty()) {
         Text(
-            "Also used by " + conflicts.joinToString(", ") { it.action },
+            stringResource(R.string.also_used_by, conflicts.joinToString(", ") { it.action }),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.padding(top = 2.dp)
