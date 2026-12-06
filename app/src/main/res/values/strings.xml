@@ -485,6 +485,7 @@
     <string name="default_set_name">Set Name</string>
     <string name="available">Available</string>
     <string name="selected_label">Selected</string>
+    <string name="no_cards_match_filters">No cards match the current search and filters.</string>
     <string name="save_set">Save Set</string>
 
     <!-- Automatic -->

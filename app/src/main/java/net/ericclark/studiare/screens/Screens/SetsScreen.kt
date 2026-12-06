@@ -1059,36 +1059,3 @@ fun CreateSetDialog(
         }
     }
 }
-
-@Composable
-fun CardSelectItem(
-    card: Card,
-    index: Int,
-    onToggle: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: @Composable () -> Unit
-) {
-    val dimensions = LocalStudiareDimensions.current
-    val interactionSource = remember { MutableInteractionSource() }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .pressSquish(interactionSource)
-            .background(if (index % 2 != 0) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = LocalIndication.current,
-                onClick = onToggle
-            )
-            .padding(horizontal = dimensions.paddingSmall, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(card.front, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-        IconButton(
-            onClick = onToggle,
-            colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-        ) {
-            icon()
-        }
-    }
-}

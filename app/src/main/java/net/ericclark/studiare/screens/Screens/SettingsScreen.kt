@@ -775,6 +775,20 @@ fun SettingsScreen(
                 previousWindowWidthSizeClass = windowWidthSizeClass
             }
 
+            // Wide layout's content pane is driven by selectedWideCategoryIndex, not
+            // openCategoryId (that's compact's own "which category is drilled into" state) — so
+            // a caller that only sets openCategoryId, like universal search's SETTING/TAG/TEMPLATE
+            // navigation, otherwise lands on whatever category selectedWideCategoryIndex already
+            // held (index 0 by default) instead of the one it asked for. Keep the wide index in
+            // sync whenever openCategoryId changes while already wide, same resolution the
+            // fold-transition effect above already does for the expand case.
+            LaunchedEffect(openCategoryId, isWideLayout) {
+                if (isWideLayout && openCategoryId != null) {
+                    val idx = categories.indexOfFirst { it.id == openCategoryId }
+                    if (idx >= 0) viewModel.setSettingsSelectedWideCategoryIndex(idx)
+                }
+            }
+
             val motionScheme = MaterialTheme.motionScheme
 
             // The very first composition of a freshly-navigated-to Settings screen renders with

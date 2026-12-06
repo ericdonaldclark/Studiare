@@ -1,7 +1,6 @@
 package net.ericclark.studiare.screens.Dialogs
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -357,6 +356,12 @@ fun AutomaticSetCreatorDialog(
     }
 }
 
+// Matches SettingsComponents.kt's private InfoGroupCornerLarge/Small exactly, for the same
+// "About phone"-style joined-card look: only the group's outer top/bottom edge gets the large
+// radius, every other corner (including each row's own opposite edge) stays small.
+private val CardRangeCornerLarge = 24.dp
+private val CardRangeCornerSmall = 4.dp
+
 @Composable
 fun CardRangeSelectionDialog(
     sortedCards: List<Card>,
@@ -412,34 +417,46 @@ fun CardRangeSelectionDialog(
                 Text(getText(R.string.select_start_card_desc),
                     style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(dimensions.spacingMedium))
-                LazyColumn(
-                    modifier = Modifier
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(dimensions.cornerRadiusMedium))
-                        .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
-                ) {
+                // Settings' "About phone"-style joined card group (InfoCardGroup/InfoCardRow in
+                // SettingsComponents.kt): each row its own Card with a small 2dp gap, only the
+                // list's outer top/bottom edge getting the large corner radius, instead of one
+                // bordered box of zebra-striped rows.
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(sortedCards, key = { _, card -> card.id }) { index, card ->
-                        val backgroundColor = when {
-                            card.id == selectedStartCardId -> MaterialTheme.colorScheme.primaryContainer
-                            index % 2 != 0 -> MaterialTheme.colorScheme.surfaceContainerHigh
-                            else -> Color.Transparent
-                        }
+                        val isSelected = card.id == selectedStartCardId
+                        val isFirst = index == 0
+                        val isLast = index == sortedCards.lastIndex
+                        val shape = RoundedCornerShape(
+                            topStart = if (isFirst) CardRangeCornerLarge else CardRangeCornerSmall,
+                            topEnd = if (isFirst) CardRangeCornerLarge else CardRangeCornerSmall,
+                            bottomStart = if (isLast) CardRangeCornerLarge else CardRangeCornerSmall,
+                            bottomEnd = if (isLast) CardRangeCornerLarge else CardRangeCornerSmall
+                        )
                         val interactionSource = remember { MutableInteractionSource() }
-                        Row(
+                        Card(
+                            shape = shape,
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .pressSquish(interactionSource, 0.95f)
-                                .background(backgroundColor)
                                 .clickable(
                                     interactionSource = interactionSource,
                                     indication = LocalIndication.current
                                 ) { selectedStartCardId = card.id }
-                                .padding(horizontal = dimensions.paddingMedium, vertical = dimensions.paddingSmall),
-                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                card.front,
-                                color = if (card.id == selectedStartCardId) MaterialTheme.colorScheme.onPrimaryContainer else LocalContentColor.current
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = dimensions.paddingMedium, vertical = dimensions.paddingSmall),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    card.front,
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else LocalContentColor.current
+                                )
+                            }
                         }
                     }
                 }
