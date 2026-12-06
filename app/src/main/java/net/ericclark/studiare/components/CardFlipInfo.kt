@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
@@ -29,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -39,7 +39,7 @@ import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.data.CardEditorState
 import net.ericclark.studiare.data.CardFlag
 import net.ericclark.studiare.data.asString
-import net.ericclark.studiare.screens.UI_Components.SettingsInfoRow
+import net.ericclark.studiare.screens.UI_Components.InfoCardGroup
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -129,16 +129,54 @@ fun FlippableCardShell(
     }
 }
 
+/** One row in [CardMetadataContent]'s info groups — [tertiary] mirrors the difficulty-highlight
+ * color [InfoCardGroup]'s `rowValueColor` otherwise has no per-entry data to key off of. */
+private data class MetadataEntry(val label: String, val value: String, val tertiary: Boolean = false)
+
 /**
- * The flip-card's info face: every metadata field we have on a card, read-only. Reused by both
- * Simple Editor's [CardEditorState] (converted fresh from the persisted `Card` for display) and
- * Bulk Editor's live editing [CardEditorState].
+ * The flip-card's info face: every metadata field we have on a card, read-only, grouped the same
+ * way as Settings' About/Info pages ([InfoCardGroup] — a plain section label over a stack of
+ * individually-rounded cards). Reused by both Simple Editor's [CardEditorState] (converted fresh
+ * from the persisted `Card` for display) and Bulk Editor's live editing [CardEditorState].
  */
 @Composable
 fun CardMetadataContent(cardState: CardEditorState) {
     val dimensions = LocalStudiareDimensions.current
     val dateFormat = remember { SimpleDateFormat("MM/dd/yy 'at' h:mm a", Locale.getDefault()) }
-    var row = 0
+
+    val mainEntries = buildList {
+        add(MetadataEntry(getText(R.string.date_created), dateFormat.format(Date(cardState.createdAt.value))))
+        add(MetadataEntry(getText(R.string.last_updated), dateFormat.format(Date(cardState.updatedAt.value))))
+        add(MetadataEntry(getText(R.string.times_reviewed), "${cardState.reviewedCount.value}"))
+        val correct = cardState.gradedAttempts.value.size - cardState.incorrectAttempts.value.size
+        add(MetadataEntry(getText(R.string.correct), "$correct"))
+        add(MetadataEntry(getText(R.string.incorrect), "${cardState.incorrectAttempts.value.size}"))
+        cardState.absoluteDueDate.value?.let { add(MetadataEntry(getText(R.string.due_date), dateFormat.format(Date(it)))) }
+        add(MetadataEntry(getText(R.string.difficulty), "${cardState.difficulty.value.value}", tertiary = true))
+        add(MetadataEntry(getText(R.string.known_label), if (cardState.isKnown.value) getText(R.string.yes) else getText(R.string.no)))
+        if (cardState.isSuspended.value) {
+            add(MetadataEntry(getText(R.string.suspended), getText(R.string.yes)))
+        }
+        if (cardState.flag.value != CardFlag.NONE) {
+            add(MetadataEntry(getText(R.string.card_flag_label), cardState.flag.value.asString()))
+        }
+        if (cardState.lastReviewDurationMs.value > 0) {
+            val seconds = (cardState.lastReviewDurationMs.value / 1000).toInt()
+            add(MetadataEntry(getText(R.string.review_duration_label), stringResource(R.string.review_duration_seconds_format, seconds)))
+        }
+    }
+
+    val fsrsEntries = cardState.fsrsState.value?.let { state ->
+        buildList {
+            add(MetadataEntry(getText(R.string.fsrs_state_label), state.asString()))
+            cardState.fsrsStability.value?.let { add(MetadataEntry(getText(R.string.fsrs_stability_label), "%.2f".format(it))) }
+            cardState.fsrsDifficulty.value?.let { add(MetadataEntry(getText(R.string.fsrs_difficulty_label), "%.2f".format(it), tertiary = true)) }
+            cardState.fsrsElapsedDays.value?.let { add(MetadataEntry(getText(R.string.fsrs_elapsed_days_label), "%.1f".format(it))) }
+            cardState.fsrsScheduledDays.value?.let { add(MetadataEntry(getText(R.string.fsrs_scheduled_days_label), "%.1f".format(it))) }
+            cardState.fsrsLastReview.value?.let { add(MetadataEntry(getText(R.string.fsrs_last_review_label), dateFormat.format(Date(it)))) }
+            add(MetadataEntry(getText(R.string.fsrs_lapses_label), "${cardState.fsrsLapses.value}"))
+        }
+    }
 
     Column {
         Text(
@@ -150,53 +188,21 @@ fun CardMetadataContent(cardState: CardEditorState) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.paddingMedium)
         )
-        Spacer(Modifier.height(dimensions.spacingSmall))
+        Spacer(Modifier.height(dimensions.spacingMedium))
 
-        SettingsInfoRow(getText(R.string.date_created), dateFormat.format(Date(cardState.createdAt.value)), isAlternate = row++ % 2 == 1)
-        SettingsInfoRow(getText(R.string.last_updated), dateFormat.format(Date(cardState.updatedAt.value)), isAlternate = row++ % 2 == 1)
-        SettingsInfoRow(getText(R.string.times_reviewed), "${cardState.reviewedCount.value}", isAlternate = row++ % 2 == 1)
-        val correct = cardState.gradedAttempts.value.size - cardState.incorrectAttempts.value.size
-        SettingsInfoRow(getText(R.string.correct), "$correct", isAlternate = row++ % 2 == 1)
-        SettingsInfoRow(getText(R.string.incorrect), "${cardState.incorrectAttempts.value.size}", isAlternate = row++ % 2 == 1)
-        cardState.absoluteDueDate.value?.let {
-            SettingsInfoRow(getText(R.string.due_date), dateFormat.format(Date(it)), isAlternate = row++ % 2 == 1)
-        }
-        SettingsInfoRow(getText(R.string.difficulty), "${cardState.difficulty.value.value}", isAlternate = row++ % 2 == 1, valueColor = MaterialTheme.colorScheme.tertiary)
-        SettingsInfoRow(getText(R.string.known_label), if (cardState.isKnown.value) getText(R.string.yes) else getText(R.string.no), isAlternate = row++ % 2 == 1)
-        if (cardState.isSuspended.value) {
-            SettingsInfoRow(getText(R.string.suspended), getText(R.string.yes), isAlternate = row++ % 2 == 1)
-        }
-        if (cardState.flag.value != CardFlag.NONE) {
-            SettingsInfoRow(getText(R.string.card_flag_label), cardState.flag.value.asString(), isAlternate = row++ % 2 == 1)
-        }
-        if (cardState.lastReviewDurationMs.value > 0) {
-            val seconds = (cardState.lastReviewDurationMs.value / 1000).toInt()
-            SettingsInfoRow(getText(R.string.review_duration_label), stringResource(R.string.review_duration_seconds_format, seconds), isAlternate = row++ % 2 == 1)
-        }
+        InfoCardGroup(
+            title = getText(R.string.card_info_section_title),
+            rows = mainEntries.map { it.label to it.value },
+            rowValueColor = { index -> if (mainEntries[index].tertiary) MaterialTheme.colorScheme.tertiary else Color.Unspecified }
+        )
 
-        cardState.fsrsState.value?.let { state ->
-            Spacer(Modifier.height(dimensions.spacingSmall))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(Modifier.height(dimensions.spacingSmall))
-            row = 0
-
-            SettingsInfoRow(getText(R.string.fsrs_state_label), state.asString(), isAlternate = row++ % 2 == 1)
-            cardState.fsrsStability.value?.let {
-                SettingsInfoRow(getText(R.string.fsrs_stability_label), "%.2f".format(it), isAlternate = row++ % 2 == 1)
-            }
-            cardState.fsrsDifficulty.value?.let {
-                SettingsInfoRow(getText(R.string.fsrs_difficulty_label), "%.2f".format(it), isAlternate = row++ % 2 == 1, valueColor = MaterialTheme.colorScheme.tertiary)
-            }
-            cardState.fsrsElapsedDays.value?.let {
-                SettingsInfoRow(getText(R.string.fsrs_elapsed_days_label), "%.1f".format(it), isAlternate = row++ % 2 == 1)
-            }
-            cardState.fsrsScheduledDays.value?.let {
-                SettingsInfoRow(getText(R.string.fsrs_scheduled_days_label), "%.1f".format(it), isAlternate = row++ % 2 == 1)
-            }
-            cardState.fsrsLastReview.value?.let {
-                SettingsInfoRow(getText(R.string.fsrs_last_review_label), dateFormat.format(Date(it)), isAlternate = row++ % 2 == 1)
-            }
-            SettingsInfoRow(getText(R.string.fsrs_lapses_label), "${cardState.fsrsLapses.value}", isAlternate = row++ % 2 == 1)
+        fsrsEntries?.let { entries ->
+            Spacer(Modifier.height(dimensions.spacingLarge))
+            InfoCardGroup(
+                title = getText(R.string.fsrs_section_title),
+                rows = entries.map { it.label to it.value },
+                rowValueColor = { index -> if (entries[index].tertiary) MaterialTheme.colorScheme.tertiary else Color.Unspecified }
+            )
         }
     }
 }

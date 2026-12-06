@@ -98,6 +98,7 @@ import net.ericclark.studiare.screens.Dialogs.SavedPreferencesDialog
 import net.ericclark.studiare.screens.Dialogs.TextNormalizationDialog
 import net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup
 import net.ericclark.studiare.screens.UI_Components.ExpressiveDropdownMenuField
+import net.ericclark.studiare.screens.UI_Components.InfoCardGroup
 import net.ericclark.studiare.screens.UI_Components.KeyboardShortcutSettingsContent
 import net.ericclark.studiare.screens.UI_Components.ModeDefaultsSettingsContent
 import net.ericclark.studiare.screens.UI_Components.DeckOptionsCategoryContent
@@ -106,7 +107,6 @@ import net.ericclark.studiare.screens.UI_Components.SettingSwitchItem
 import net.ericclark.studiare.screens.UI_Components.SettingsCategoryRow
 import net.ericclark.studiare.screens.UI_Components.SettingsInfoRow
 import net.ericclark.studiare.screens.UI_Components.SettingsSegmentedSetting
-import net.ericclark.studiare.screens.UI_Components.SettingsSubsection
 import net.ericclark.studiare.screens.UI_Components.VoiceLanguageRow
 
 internal data class SettingCategoryData(
@@ -1153,63 +1153,67 @@ private fun AboutCategoryContent(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Column {
-        SettingsSubsection("App") {
-            SettingsInfoRow(
-                "App Version",
-                versionNum,
-                isAlternate = false,
-                onClick = {
-                    appVersionTapCount++
-                    // == 7, not >=, so the snackbar only fires on the tap that actually flips
-                    // isDebug — further taps past 7 would otherwise requeue it every time.
-                    if (appVersionTapCount == 7) {
-                        viewModel.enableDebugMode()
-                        scope.launch {
-                            val result = snackbarHostState.showSnackbar(
-                                message = debugModeEnabledMessage,
-                                actionLabel = debugModeEnabledAction
-                            )
-                            if (result == SnackbarResult.ActionPerformed) {
-                                onOpenDebugSettings()
+    Column(
+        modifier = Modifier.padding(horizontal = dimensions.paddingLarge),
+        verticalArrangement = Arrangement.spacedBy(dimensions.spacingLarge)
+    ) {
+        InfoCardGroup(
+            title = "App",
+            rows = listOf(
+                "App Version" to versionNum,
+                "Build Date" to buildDateString,
+                "Build Type" to if (BuildConfig.DEBUG) "Debug" else "Release",
+                "Version Code" to "${BuildConfig.VERSION_CODE}",
+                "Package" to context.packageName,
+                "Database Version" to "${net.ericclark.studiare.data.DATABASE_VERSION}",
+                "Target / Min SDK" to "${context.applicationInfo.targetSdkVersion} / ${context.applicationInfo.minSdkVersion}"
+            ),
+            // Only the "App Version" row (index 0) gets a tap handler — the 7-tap debug-mode
+            // Easter egg mirroring Android's own build-number trick.
+            rowOnClick = { index ->
+                val handler: (() -> Unit)? = if (index != 0) null else {
+                    {
+                        appVersionTapCount++
+                        // == 7, not >=, so the snackbar only fires on the tap that actually flips
+                        // isDebug — further taps past 7 would otherwise requeue it every time.
+                        if (appVersionTapCount == 7) {
+                            viewModel.enableDebugMode()
+                            scope.launch {
+                                val result = snackbarHostState.showSnackbar(
+                                    message = debugModeEnabledMessage,
+                                    actionLabel = debugModeEnabledAction
+                                )
+                                if (result == SnackbarResult.ActionPerformed) {
+                                    onOpenDebugSettings()
+                                }
                             }
                         }
                     }
                 }
-            )
-            SettingsInfoRow("Build Date", buildDateString, isAlternate = true)
-            SettingsInfoRow("Build Type", if (BuildConfig.DEBUG) "Debug" else "Release", isAlternate = false)
-            SettingsInfoRow("Version Code", "${BuildConfig.VERSION_CODE}", isAlternate = true)
-            SettingsInfoRow("Package", context.packageName, isAlternate = false)
-            SettingsInfoRow("Database Version", "${net.ericclark.studiare.data.DATABASE_VERSION}", isAlternate = true)
-            SettingsInfoRow("Target / Min SDK", "${context.applicationInfo.targetSdkVersion} / ${context.applicationInfo.minSdkVersion}", isAlternate = false)
-
-        }
-
-        SettingsSubsection("Device") {
-            SettingsInfoRow("Model", "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}", isAlternate = false)
-            SettingsInfoRow("Android", "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})", isAlternate = true)
-            SettingsInfoRow("Width size class", windowWidthSizeClass.toString(), isAlternate = false)
-            SettingsInfoRow("Height size class", windowHeightSizeClass.toString(), isAlternate = true)
-            SettingsInfoRow(getText(R.string.window_size), "${androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp} × ${androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp} dp", isAlternate = false)
-
-        }
-
-        SettingsSubsection("Backup") {
-            SettingsInfoRow("Last Export", formatTimestamp(lastExportTimestamp, context), isAlternate = false)
-            SettingsInfoRow("Last Import", formatTimestamp(lastImportTimestamp, context), isAlternate = true)
-
-        }
-
-        SettingsSubsection("Libraries Included") {
-            libraries.forEachIndexed { index, (name, purpose) ->
-                ListItem(
-                    headlineContent = { Text(name) },
-                    supportingContent = { Text(purpose) },
-                    colors = ListItemDefaults.colors(containerColor = if (index % 2 == 1) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.4f) else Color.Transparent)
-                )
+                handler
             }
-        }
+        )
+
+        InfoCardGroup(
+            title = "Device",
+            rows = listOf(
+                "Model" to "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}",
+                "Android" to "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+                "Width size class" to windowWidthSizeClass.toString(),
+                "Height size class" to windowHeightSizeClass.toString(),
+                getText(R.string.window_size) to "${androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp} × ${androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp} dp"
+            )
+        )
+
+        InfoCardGroup(
+            title = "Backup",
+            rows = listOf(
+                "Last Export" to formatTimestamp(lastExportTimestamp, context),
+                "Last Import" to formatTimestamp(lastImportTimestamp, context)
+            )
+        )
+
+        InfoCardGroup(title = "Libraries Included", rows = libraries)
     }
 }
 
@@ -1425,45 +1429,57 @@ private fun InfoCategoryContent(
     cardStats: FlashcardViewModel.CardStats,
     storageUsage: Pair<Long, Long>
 ) {
-    Column {
-        SettingsSubsection("Collection") {
-            SettingsInfoRow(getText(R.string.total_decks), "$totalDecks", isAlternate = false)
-            SettingsInfoRow(getText(R.string.total_sets), "$totalSets", isAlternate = true)
-            SettingsInfoRow(getText(R.string.total_cards), "$totalCards", isAlternate = false)
-            SettingsInfoRow("Tags", "$tagCount", isAlternate = true)
-            SettingsInfoRow("Collections", "$collectionCount", isAlternate = false)
+    val dimensions = LocalStudiareDimensions.current
+    Column(
+        modifier = Modifier.padding(horizontal = dimensions.paddingLarge),
+        verticalArrangement = Arrangement.spacedBy(dimensions.spacingLarge)
+    ) {
+        InfoCardGroup(
+            title = "Collection",
+            rows = listOf(
+                getText(R.string.total_decks) to "$totalDecks",
+                getText(R.string.total_sets) to "$totalSets",
+                getText(R.string.total_cards) to "$totalCards",
+                "Tags" to "$tagCount",
+                "Collections" to "$collectionCount"
+            )
+        )
 
-        }
+        InfoCardGroup(
+            title = "Study Activity",
+            rows = listOf(
+                "Saved sessions" to "$activeSessionCount",
+                "Total reviews" to "${cardStats.totalReviews}",
+                "Cards reviewed today" to "${cardStats.reviewedToday}"
+            )
+        )
 
-        SettingsSubsection("Study Activity") {
-            SettingsInfoRow("Saved sessions", "$activeSessionCount", isAlternate = false)
-            SettingsInfoRow("Total reviews", "${cardStats.totalReviews}", isAlternate = true)
-            SettingsInfoRow("Cards reviewed today", "${cardStats.reviewedToday}", isAlternate = false)
+        InfoCardGroup(
+            title = "Card Status",
+            rows = listOf(
+                FsrsState.NEW.asString() to "${cardStats.newCards}",
+                FsrsState.LEARNING.asString() to "${cardStats.learning}",
+                FsrsState.REVIEW.asString() to "${cardStats.review}",
+                FsrsState.RELEARNING.asString() to "${cardStats.relearning}",
+                getText(R.string.suspended) to "${cardStats.suspended}",
+                "Known" to if (totalCards > 0) "${cardStats.known} (${cardStats.known * 100 / totalCards}%)" else "0"
+            )
+        )
 
-        }
+        InfoCardGroup(
+            title = "Difficulty Spread",
+            rows = DifficultySetting.entries.map { level -> level.asString() to "${cardStats.difficultyCounts[level] ?: 0}" },
+            rowValueColor = { MaterialTheme.colorScheme.tertiary }
+        )
 
-        SettingsSubsection("Card Status") {
-            SettingsInfoRow(FsrsState.NEW.asString(), "${cardStats.newCards}", isAlternate = false)
-            SettingsInfoRow(FsrsState.LEARNING.asString(), "${cardStats.learning}", isAlternate = true)
-            SettingsInfoRow(FsrsState.REVIEW.asString(), "${cardStats.review}", isAlternate = false)
-            SettingsInfoRow(FsrsState.RELEARNING.asString(), "${cardStats.relearning}", isAlternate = true)
-            SettingsInfoRow(getText(R.string.suspended), "${cardStats.suspended}", isAlternate = false)
-            SettingsInfoRow("Known", if (totalCards > 0) "${cardStats.known} (${cardStats.known * 100 / totalCards}%)" else "0", isAlternate = true)
-
-        }
-
-        SettingsSubsection("Difficulty Spread") {
-            DifficultySetting.entries.forEachIndexed { index, level ->
-                SettingsInfoRow(level.asString(), "${cardStats.difficultyCounts[level] ?: 0}", isAlternate = index % 2 == 1, valueColor = MaterialTheme.colorScheme.tertiary)
-            }
-
-        }
-
-        SettingsSubsection("Storage Used") {
-            SettingsInfoRow("Database", formatBytes(storageUsage.first), isAlternate = false)
-            SettingsInfoRow("Downloaded files & cache", formatBytes(storageUsage.second), isAlternate = true)
-            SettingsInfoRow("Total", formatBytes(storageUsage.first + storageUsage.second), isAlternate = false)
-        }
+        InfoCardGroup(
+            title = "Storage Used",
+            rows = listOf(
+                "Database" to formatBytes(storageUsage.first),
+                "Downloaded files & cache" to formatBytes(storageUsage.second),
+                "Total" to formatBytes(storageUsage.first + storageUsage.second)
+            )
+        )
     }
 }
 

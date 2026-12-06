@@ -39,10 +39,10 @@ import net.ericclark.studiare.components.MaterialSymbols
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 
-/** Which tab of the Simple Editor's side sheet is showing — Statistics first, per the user's
- *  request, then Sort (the deck's card-order settings, moved out of Deck Settings into their own
- *  tab), then Settings, then (hardware-keyboard-gated, same as every other side sheet) Shortcuts. */
-enum class DeckEditorSheetTab { STATISTICS, SORT, SETTINGS, SHORTCUTS }
+/** Which tab of the Simple Editor's side sheet is showing — Sort (the deck's card-order settings,
+ *  moved out of Deck Settings into their own tab) first, then Settings, then Statistics, then
+ *  (hardware-keyboard-gated, same as every other side sheet) Shortcuts, per the user's request. */
+enum class DeckEditorSheetTab { SORT, SETTINGS, STATISTICS, SHORTCUTS }
 
 /**
  * The Simple Editor's single entry point into its [DeckEditorSheetHost] — one side-navigation
@@ -269,13 +269,6 @@ private fun DeckEditorSheetBody(
                 edgePadding = 0.dp
             ) {
                 Tab(
-                    selected = sheetTab == DeckEditorSheetTab.STATISTICS,
-                    onClick = { onTabChange(DeckEditorSheetTab.STATISTICS) },
-                    modifier = Modifier.widthIn(min = tabMinWidth)
-                ) {
-                    SideSheetTabLabel(Icons.Default.Info, getText(R.string.deck_statistics))
-                }
-                Tab(
                     selected = sheetTab == DeckEditorSheetTab.SORT,
                     onClick = { onTabChange(DeckEditorSheetTab.SORT) },
                     modifier = Modifier.widthIn(min = tabMinWidth)
@@ -288,6 +281,13 @@ private fun DeckEditorSheetBody(
                     modifier = Modifier.widthIn(min = tabMinWidth)
                 ) {
                     SideSheetTabLabel(Icons.Default.Settings, getText(R.string.deck_settings))
+                }
+                Tab(
+                    selected = sheetTab == DeckEditorSheetTab.STATISTICS,
+                    onClick = { onTabChange(DeckEditorSheetTab.STATISTICS) },
+                    modifier = Modifier.widthIn(min = tabMinWidth)
+                ) {
+                    SideSheetTabLabel(Icons.Default.Info, getText(R.string.deck_statistics))
                 }
                 if (hasHardwareKeyboard) {
                     Tab(

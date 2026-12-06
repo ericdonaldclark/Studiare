@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.ripple
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.Icons
@@ -35,6 +36,10 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import net.ericclark.studiare.BuildConfig
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.*
 import net.ericclark.studiare.screens.Dialogs.TextNormalizationDialog
@@ -56,7 +61,8 @@ private enum class PlaygroundExperiment(val label: String) {
     COMPLETION_SCREEN("Completion Screen"),
     TEXT_NORMALIZATION("Text Normalization"),
     DECK_TILE_REDESIGN("Deck Tile Redesign"),
-    SCROLL_FIELD("Scroll Field")
+    SCROLL_FIELD("Scroll Field"),
+    ABOUT_REDESIGN("About Redesign")
 }
 
 @Composable
@@ -97,6 +103,7 @@ fun UiPlaygroundScreen(navController: NavController, viewModel: FlashcardViewMod
                 PlaygroundExperiment.TEXT_NORMALIZATION -> TextNormalizationPlayground()
                 PlaygroundExperiment.DECK_TILE_REDESIGN -> DeckTileRedesignPlayground()
                 PlaygroundExperiment.SCROLL_FIELD -> ScrollFieldPlayground()
+                PlaygroundExperiment.ABOUT_REDESIGN -> AboutRedesignPlayground(viewModel)
             }
         }
     }
@@ -1287,6 +1294,98 @@ private fun BoxScope.PlaygroundRevealSheetFab(sheetState: SheetState, scope: Cor
         SmallFloatingActionButton(onClick = { scope.launch { sheetState.show() } }) {
             Icon(Icons.Default.Tune, contentDescription = "Show options")
         }
+    }
+}
+
+/**
+ * Mockup of the About section restyled after Android Settings' own "About phone" screen — plain
+ * (non-collapsible) section labels, each group rendered as one continuous rounded card with its
+ * rows stacked label-over-value and separated by hairline dividers, instead of the current
+ * expand/collapse subsections with alternating-stripe rows. Preview-only: pulls real device/build
+ * data so it reads like the actual screen, but isn't wired up as a replacement yet.
+ */
+@Composable
+private fun AboutRedesignPlayground(viewModel: FlashcardViewModel) {
+    val dimensions = LocalStudiareDimensions.current
+    val context = LocalContext.current
+
+    val versionNum = remember { BuildConfig.VERSION_NAME.split("-")[0] }
+    val dateFormat = remember { SimpleDateFormat("MM/dd/yy, h:mm a", Locale.getDefault()) }
+    val buildDateString = remember(viewModel.buildTime) { dateFormat.format(Date(viewModel.buildTime)) }
+    val lastExportTimestamp by viewModel.lastExportTimestamp.collectAsState()
+    val lastImportTimestamp by viewModel.lastImportTimestamp.collectAsState()
+    val notAvailableText = getText(R.string.not_available)
+    val formatTimestamp = { timestamp: Long ->
+        if (timestamp == 0L) notAvailableText else dateFormat.format(Date(timestamp))
+    }
+
+    val libraries = remember {
+        listOf(
+            "Jetpack Compose & Material 3" to "User interface",
+            "AndroidX Navigation, Lifecycle & DataStore" to "App structure and preferences",
+            "Room" to "Local database",
+            "Firebase (Auth, Firestore, Analytics, Crashlytics)" to "Sync, sign-in and diagnostics",
+            "Google Play Services Auth" to "Google sign-in",
+            "Ktor" to "Model downloads",
+            "sherpa-onnx" to "Offline speech recognition and synthesis",
+            "Kotlin Coroutines" to "Background work",
+            "Coil" to "Image loading",
+            "Compose Rich Editor" to "Rich text editing",
+            "OpenCSV" to "CSV import and export",
+            "Gson" to "JSON serialization",
+            "Apache Commons Compress & zstd-jni" to "Anki package import",
+            "AndroidX Security Crypto" to "Encrypted preferences",
+            "Compose Shimmer" to "Loading placeholders",
+            "AndroidX Core SplashScreen & ProfileInstaller" to "Startup"
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = dimensions.paddingLarge)
+    ) {
+        Spacer(Modifier.height(dimensions.spacingSmall))
+
+        InfoCardGroup(
+            title = "App",
+            rows = listOf(
+                "App Version" to versionNum,
+                "Build Date" to buildDateString,
+                "Build Type" to if (BuildConfig.DEBUG) "Debug" else "Release",
+                "Version Code" to "${BuildConfig.VERSION_CODE}",
+                "Package" to context.packageName,
+                "Database Version" to "${net.ericclark.studiare.data.DATABASE_VERSION}",
+                "Target / Min SDK" to "${context.applicationInfo.targetSdkVersion} / ${context.applicationInfo.minSdkVersion}"
+            )
+        )
+
+        Spacer(Modifier.height(dimensions.spacingLarge))
+
+        InfoCardGroup(
+            title = "Device",
+            rows = listOf(
+                "Model" to "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}",
+                "Android" to "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})"
+            )
+        )
+
+        Spacer(Modifier.height(dimensions.spacingLarge))
+
+        InfoCardGroup(
+            title = "Backup",
+            rows = listOf(
+                "Last Export" to formatTimestamp(lastExportTimestamp),
+                "Last Import" to formatTimestamp(lastImportTimestamp)
+            )
+        )
+
+        Spacer(Modifier.height(dimensions.spacingLarge))
+
+        InfoCardGroup(title = "Libraries Included", rows = libraries)
+
+        Spacer(Modifier.height(dimensions.paddingLarge))
     }
 }
 

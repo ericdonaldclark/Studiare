@@ -211,40 +211,6 @@ fun ColorPickerRow(
 }
 
 @Composable
-internal fun SettingsSubsection(
-    title: String,
-    initiallyExpanded: Boolean = false,
-    content: @Composable () -> Unit
-) {
-    var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
-    val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "subsectionChevron")
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { expanded = !expanded }
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Icon(
-            Icons.Default.ExpandMore,
-            contentDescription = if (expanded) "Collapse" else "Expand",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.graphicsLayer { rotationZ = rotation }
-        )
-    }
-    AnimatedVisibility(visible = expanded) {
-        Column { content() }
-    }
-}
-
-@Composable
 fun SettingsInfoRow(
     label: String,
     value: String,
@@ -278,6 +244,81 @@ fun SettingsInfoRow(
                 Text(label, style = MaterialTheme.typography.bodyLarge)
                 Text(value, style = valueStyle, fontWeight = FontWeight.Bold, color = valueColor)
             }
+        }
+    }
+}
+
+private val InfoGroupCornerLarge = 24.dp
+private val InfoGroupCornerSmall = 4.dp
+
+/**
+ * An Android-Settings-"About phone"-styled group of label/value rows: a plain (non-collapsible)
+ * section label followed by each row in its own [Card], with a small gap between them. Only the
+ * group's first and last rows get the large corner radius on their outer edge — every other
+ * corner (including the first/last row's inner edge) uses the small radius, so the stack of cards
+ * reads as one continuous rounded group rather than a single card or fully separate ones.
+ */
+@Composable
+internal fun InfoCardGroup(
+    title: String,
+    rows: List<Pair<String, String>>,
+    rowOnClick: (Int) -> (() -> Unit)? = { null },
+    // Color.Unspecified preserves the default "inherit onSurfaceVariant" value color — only
+    // stats/difficulty-highlight rows (tertiary) should pass an explicit override.
+    rowValueColor: @Composable (Int) -> Color = { Color.Unspecified },
+    // Defaults to a tint that contrasts against Settings' own page background — a caller whose
+    // surrounding container is already that same tone (e.g. DeckStats' side-sheet tab, which sits
+    // on a surfaceContainerHigh sheet) should pass one that actually contrasts against its own
+    // background instead, same reasoning as SettingsInfoRow's alternateColor used to need.
+    rowContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 20.dp, bottom = 8.dp)
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        rows.forEachIndexed { index, (label, value) ->
+            val isFirst = index == 0
+            val isLast = index == rows.lastIndex
+            val shape = RoundedCornerShape(
+                topStart = if (isFirst) InfoGroupCornerLarge else InfoGroupCornerSmall,
+                topEnd = if (isFirst) InfoGroupCornerLarge else InfoGroupCornerSmall,
+                bottomStart = if (isLast) InfoGroupCornerLarge else InfoGroupCornerSmall,
+                bottomEnd = if (isLast) InfoGroupCornerLarge else InfoGroupCornerSmall
+            )
+            InfoCardRow(label, value, shape, onClick = rowOnClick(index), valueColor = rowValueColor(index), containerColor = rowContainerColor)
+        }
+    }
+}
+
+@Composable
+internal fun InfoCardRow(
+    label: String,
+    value: String,
+    shape: RoundedCornerShape,
+    onClick: (() -> Unit)? = null,
+    valueColor: Color = Color.Unspecified,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh
+) {
+    Card(
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+            // Both colors are explicit (not inherited from the Card's own derived content color)
+            // so the label/value contrast stays consistent no matter which containerColor a
+            // caller passes — DeckStats' surfaceContainerHighest override washed this out when
+            // the label just inherited the Card's content color instead of a fixed one.
+            Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (valueColor == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else valueColor
+            )
         }
     }
 }
