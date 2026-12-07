@@ -910,6 +910,17 @@ enum class DeckSortMode(val value: Int, override val labelResId: Int) : StringRe
     }
 }
 
+enum class TagSortMode(val value: Int, override val labelResId: Int) : StringResourceEnum {
+    A_TO_Z(0, R.string.alphabetical_a_to_z),
+    Z_TO_A(1, R.string.alphabetical_z_to_a),
+    OLDEST_TO_NEWEST(2, R.string.oldest_to_newest),
+    NEWEST_TO_OLDEST(3, R.string.newest_to_oldest);
+
+    companion object {
+        fun fromInt(value: Int?): TagSortMode = entries.find { it.value == value } ?: A_TO_Z
+    }
+}
+
 /** The Pinned screen's four reorderable sections (Cards is deliberately not included — its own
  * position is always last, per the user's request when this was added). The persisted order is a
  * comma-separated list of [value]s (`DataAndPreferences.PINNED_SCREEN_SECTION_ORDER`); [fromString]

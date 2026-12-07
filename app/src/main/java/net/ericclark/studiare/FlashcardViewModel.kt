@@ -936,16 +936,14 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     val lastStudyCategory: StateFlow<StudyCategory> = preferenceManager.lastStudyCategoryFlow
         .map { name -> StudyCategory.entries.firstOrNull { it.name == name } ?: StudyCategory.LEARN }
         .stateIn(viewModelScope, SharingStarted.Eagerly, StudyCategory.LEARN)
-    val sortTagsByDateCreated: StateFlow<Boolean> = preferenceManager.sortTagsByDateCreatedFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val sortTagsMode: StateFlow<TagSortMode> = preferenceManager.sortTagsModeFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TagSortMode.A_TO_Z)
     val sortTemplatesByDateCreated: StateFlow<Boolean> = preferenceManager.sortTemplatesByDateCreatedFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val shortcutsCurrentScreenOnly: StateFlow<Boolean> = preferenceManager.shortcutsCurrentScreenOnlyFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val showSizeOverlay: StateFlow<Boolean> = preferenceManager.showSizeOverlayFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
-    val showShortcutsButton: StateFlow<Boolean> = preferenceManager.showShortcutsButtonFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
     val isDebug: StateFlow<Boolean> = preferenceManager.isDebugFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val shortcutRemaps: StateFlow<Map<String, Long>> = preferenceManager.shortcutRemapsFlow
@@ -2115,12 +2113,11 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     fun setSideSheetOnLeft(enabled: Boolean) { viewModelScope.launch { preferenceManager.setSideSheetOnLeft(enabled) } }
     private fun markTutorialSeen() { viewModelScope.launch { preferenceManager.setHasSeenTutorial(true) } }
     fun setLastStudyCategory(category: StudyCategory) { viewModelScope.launch { preferenceManager.setLastStudyCategory(category.name) } }
-    fun setSortTagsByDateCreated(enabled: Boolean) { viewModelScope.launch { preferenceManager.setSortTagsByDateCreated(enabled) } }
+    fun setSortTagsMode(mode: TagSortMode) { viewModelScope.launch { preferenceManager.setSortTagsMode(mode) } }
     fun setSortTemplatesByDateCreated(enabled: Boolean) { viewModelScope.launch { preferenceManager.setSortTemplatesByDateCreated(enabled) } }
     /** A one-shot routing decision at click-time, not reactive UI — reads `.value` directly rather than via `collectAsState()`. */
     fun deckEditRoute(deckId: String): String = if (alwaysOpenBulkEditor.value) "deckEditor?deckId=$deckId" else "simpleEditor?deckId=$deckId"
     fun setShortcutsCurrentScreenOnly(enabled: Boolean) { viewModelScope.launch { preferenceManager.setShortcutsCurrentScreenOnly(enabled) } }
-    fun setShowShortcutsButton(enabled: Boolean) { viewModelScope.launch { preferenceManager.setShowShortcutsButton(enabled) } }
     fun setShowSizeOverlay(enabled: Boolean) { viewModelScope.launch { preferenceManager.setShowSizeOverlay(enabled) } }
     fun enableDebugMode() { viewModelScope.launch { preferenceManager.setIsDebug(true) } }
     fun setShortcutRemap(id: String, key: androidx.compose.ui.input.key.Key?) {

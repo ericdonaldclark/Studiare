@@ -26,7 +26,6 @@ import net.ericclark.studiare.screens.Dialogs.ShortcutCaptureDialog
 @Composable
 internal fun KeyboardShortcutSettingsContent(viewModel: FlashcardViewModel, initialCategory: String? = null) {
     val dimensions = LocalStudiareDimensions.current
-    val showShortcutsButton by viewModel.showShortcutsButton.collectAsState()
     val remaps by viewModel.shortcutRemaps.collectAsState()
 
     val remappableShortcuts = remember { allShortcuts.filter { it.remappable != null } }
@@ -73,14 +72,6 @@ internal fun KeyboardShortcutSettingsContent(viewModel: FlashcardViewModel, init
     }
 
     Column {
-        SettingSwitchItem(
-            getText(R.string.show_shortcuts_button_title),
-            getText(R.string.show_shortcuts_button_desc),
-            showShortcutsButton
-        ) { viewModel.setShowShortcutsButton(it) }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingMedium))
-
         Text(
             getText(R.string.remap_shortcuts_title),
             style = MaterialTheme.typography.titleSmall,

@@ -37,6 +37,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -1526,7 +1527,7 @@ private fun TagsCategoryContent(
     val dimensions = LocalStudiareDimensions.current
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val isWideSettingsLayout = windowWidthSizeClass >= WindowWidthSizeClass.Expanded
-    val sortTagsByDateCreated by viewModel.sortTagsByDateCreated.collectAsState()
+    val sortTagsMode by viewModel.sortTagsMode.collectAsState()
     val sortTemplatesByDateCreated by viewModel.sortTemplatesByDateCreated.collectAsState()
     val tagNormalization by viewModel.tagNormalization.collectAsState()
     var showTagNormalizationDialog by remember { mutableStateOf(false) }
@@ -1561,11 +1562,20 @@ private fun TagsCategoryContent(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = dimensions.paddingSmall)
         )
-        SettingSwitchItem(
-            getText(R.string.sort_tags_by_date_created),
-            getText(R.string.sort_tags_by_date_created_desc),
-            sortTagsByDateCreated
-        ) { viewModel.setSortTagsByDateCreated(it) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+        ) {
+            TagSortMode.entries.forEach { option ->
+                SequencedSelectionChip(
+                    selected = option == sortTagsMode,
+                    onClick = { viewModel.setSortTagsMode(option) },
+                    label = { Text(option.asString(), maxLines = 1, softWrap = false) }
+                )
+            }
+        }
         Spacer(Modifier.height(dimensions.spacingSmall))
 
         if (tags.isEmpty()) {
@@ -1578,7 +1588,12 @@ private fun TagsCategoryContent(
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val sortedTags = if (sortTagsByDateCreated) tags.sortedByDescending { it.createdAt } else tags.sortedBy { it.name.lowercase() }
+                val sortedTags = when (sortTagsMode) {
+                    TagSortMode.A_TO_Z -> tags.sortedBy { it.name.lowercase() }
+                    TagSortMode.Z_TO_A -> tags.sortedByDescending { it.name.lowercase() }
+                    TagSortMode.OLDEST_TO_NEWEST -> tags.sortedBy { it.createdAt }
+                    TagSortMode.NEWEST_TO_OLDEST -> tags.sortedByDescending { it.createdAt }
+                }
                 sortedTags.forEach { tag ->
                     val tagRowRequester = remember(tag.id) { BringIntoViewRequester() }
                     var tagRowSize by remember(tag.id) { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }

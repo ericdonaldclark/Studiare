@@ -32,16 +32,14 @@
     <string name="press_the_new_key">Press the new key</string>
     <string name="shortcut_conflict_warning">Conflicts with another shortcut</string>
     <string name="reset_to_default">Reset to default</string>
-    <string name="show_shortcuts_button_title">Show shortcuts button</string>
-    <string name="show_shortcuts_button_desc">Show the keyboard-shortcuts button in the top bar when a hardware keyboard is detected</string>
     <string name="remap_shortcuts_title">Remap Shortcuts</string>
     <string name="remap_shortcuts_desc">Tap a shortcut\'s key to rebind it.</string>
     <string name="press_a_key">Press a key…</string>
     <string name="also_used_by">Also used by %1$s</string>
     <string name="keyboard_settings_title">Keyboard</string>
-    <string name="keyboard_settings_subtitle">Shortcut button • Remapping</string>
+    <string name="keyboard_settings_subtitle">Remap keyboard shortcuts</string>
     <string name="mode_defaults_title">Mode Defaults</string>
-    <string name="mode_defaults_subtitle">What new sessions start with, per mode</string>
+    <string name="mode_defaults_subtitle">Change default session settings</string>
     <string name="mode_defaults_desc">Set what each mode\'s options default to the next time you create a session of that kind.</string>
     <string name="deck_options_title">Deck Options</string>
     <string name="deck_options_subtitle">Card order • Prompt side • Language • Normalization</string>
@@ -458,6 +456,8 @@
     <string name="date_added_old_to_new">Date Added (Old to New)</string>
     <string name="date_modified_new_to_old">Date Modified (New to Old)</string>
     <string name="date_modified_old_to_new">Date Modified (Old to New)</string>
+    <string name="oldest_to_newest">Oldest to Newest</string>
+    <string name="newest_to_oldest">Newest to Oldest</string>
     <string name="save_and_close">Save &amp; Close</string>
     <string name="save_and_create">Save &amp; Create</string>
     <string name="cards_filter_">Filter cards…</string>
@@ -513,8 +513,6 @@
     <string name="tag_no_cards">No cards have this tag</string>
     <string name="tag_add">Add Tag</string>
     <string name="tags_manage">Manage Tags</string>
-    <string name="sort_tags_by_date_created">Sort tags by date created</string>
-    <string name="sort_tags_by_date_created_desc">Show the newest tags first instead of alphabetical order.</string>
     <string name="tags_section_title">Tags</string>
     <string name="sort_templates_by_date_created">Sort templates by date created</string>
     <string name="sort_templates_by_date_created_desc">Show the newest templates first instead of alphabetical order.</string>

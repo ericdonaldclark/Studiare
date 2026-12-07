@@ -104,10 +104,9 @@ class PreferenceManager(context: Context) {
         val PINNED_SCREEN_SECTION_ORDER = stringPreferencesKey("pinned_screen_section_order")
         val HAS_SEEN_TUTORIAL = booleanPreferencesKey("has_seen_tutorial")
         val LAST_STUDY_CATEGORY = stringPreferencesKey("last_study_category")
-        val SORT_TAGS_BY_DATE_CREATED = booleanPreferencesKey("sort_tags_by_date_created")
+        val SORT_TAGS_MODE = intPreferencesKey("sort_tags_mode")
         val SORT_TEMPLATES_BY_DATE_CREATED = booleanPreferencesKey("sort_templates_by_date_created")
         val SHORTCUTS_CURRENT_SCREEN_ONLY = booleanPreferencesKey("shortcuts_current_screen_only")
-        val SHOW_SHORTCUTS_BUTTON = booleanPreferencesKey("show_shortcuts_button")
         val SHOW_SIZE_OVERLAY = booleanPreferencesKey("show_size_overlay")
         val IS_DEBUG = booleanPreferencesKey("is_debug")
         val SHORTCUT_REMAPS = stringPreferencesKey("shortcut_remaps")
@@ -238,10 +237,9 @@ class PreferenceManager(context: Context) {
     val pinnedScreenSectionOrderFlow: Flow<String?> = dataStore.data.map { it[PINNED_SCREEN_SECTION_ORDER] }.distinctUntilChanged()
     val hasSeenTutorialFlow: Flow<Boolean> = dataStore.data.map { it[HAS_SEEN_TUTORIAL] ?: false }.distinctUntilChanged()
     val lastStudyCategoryFlow: Flow<String?> = dataStore.data.map { it[LAST_STUDY_CATEGORY] }.distinctUntilChanged()
-    val sortTagsByDateCreatedFlow: Flow<Boolean> = dataStore.data.map { it[SORT_TAGS_BY_DATE_CREATED] ?: false }.distinctUntilChanged()
+    val sortTagsModeFlow: Flow<TagSortMode> = dataStore.data.map { TagSortMode.fromInt(it[SORT_TAGS_MODE]) }.distinctUntilChanged()
     val sortTemplatesByDateCreatedFlow: Flow<Boolean> = dataStore.data.map { it[SORT_TEMPLATES_BY_DATE_CREATED] ?: false }.distinctUntilChanged()
     val shortcutsCurrentScreenOnlyFlow: Flow<Boolean> = dataStore.data.map { it[SHORTCUTS_CURRENT_SCREEN_ONLY] ?: true }.distinctUntilChanged()
-    val showShortcutsButtonFlow: Flow<Boolean> = dataStore.data.map { it[SHOW_SHORTCUTS_BUTTON] ?: true }.distinctUntilChanged()
     val showSizeOverlayFlow: Flow<Boolean> = dataStore.data.map { it[SHOW_SIZE_OVERLAY] ?: false }.distinctUntilChanged()
     val isDebugFlow: Flow<Boolean> = dataStore.data.map { it[IS_DEBUG] ?: false }.distinctUntilChanged()
     val shortcutRemapsFlow: Flow<Map<String, Long>> = dataStore.data.map { prefs ->
@@ -620,10 +618,9 @@ class PreferenceManager(context: Context) {
     suspend fun setPinnedScreenSectionOrder(stored: String) { dataStore.edit { it[PINNED_SCREEN_SECTION_ORDER] = stored } }
     suspend fun setHasSeenTutorial(seen: Boolean) { dataStore.edit { it[HAS_SEEN_TUTORIAL] = seen } }
     suspend fun setLastStudyCategory(name: String) { dataStore.edit { it[LAST_STUDY_CATEGORY] = name } }
-    suspend fun setSortTagsByDateCreated(enabled: Boolean) { dataStore.edit { it[SORT_TAGS_BY_DATE_CREATED] = enabled } }
+    suspend fun setSortTagsMode(mode: TagSortMode) { dataStore.edit { it[SORT_TAGS_MODE] = mode.value } }
     suspend fun setSortTemplatesByDateCreated(enabled: Boolean) { dataStore.edit { it[SORT_TEMPLATES_BY_DATE_CREATED] = enabled } }
     suspend fun setShortcutsCurrentScreenOnly(enabled: Boolean) { dataStore.edit { it[SHORTCUTS_CURRENT_SCREEN_ONLY] = enabled } }
-    suspend fun setShowShortcutsButton(enabled: Boolean) { dataStore.edit { it[SHOW_SHORTCUTS_BUTTON] = enabled } }
     suspend fun setShowSizeOverlay(enabled: Boolean) { dataStore.edit { it[SHOW_SIZE_OVERLAY] = enabled } }
     suspend fun setIsDebug(enabled: Boolean) { dataStore.edit { it[IS_DEBUG] = enabled } }
     suspend fun setShortcutRemap(id: String, keyCode: Long?) {
@@ -737,10 +734,9 @@ class PreferenceManager(context: Context) {
         PINNED_SCREEN_SESSION_SORT_DIRECTION.name to Direction.DESC.name,
         PINNED_SCREEN_SECTION_ORDER.name to PinnedSectionType.toStoredString(PinnedSectionType.DEFAULT_ORDER),
         HAS_SEEN_TUTORIAL.name to "false",
-        SORT_TAGS_BY_DATE_CREATED.name to "false",
+        SORT_TAGS_MODE.name to TagSortMode.A_TO_Z.value.toString(),
         SORT_TEMPLATES_BY_DATE_CREATED.name to "false",
         SHORTCUTS_CURRENT_SCREEN_ONLY.name to "true",
-        SHOW_SHORTCUTS_BUTTON.name to "true",
         SHOW_SIZE_OVERLAY.name to "false",
         IS_DEBUG.name to "false",
         SHORTCUT_REMAPS.name to "{}",

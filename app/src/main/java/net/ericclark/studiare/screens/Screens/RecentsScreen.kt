@@ -90,7 +90,6 @@ fun RecentsScreen(
 
     var shortcutsSheetOpen by remember { mutableStateOf(false) }
     val hasHardwareKeyboard = androidx.compose.ui.platform.LocalConfiguration.current.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY
-    val showShortcutsButton by viewModel.showShortcutsButton.collectAsState()
 
     var showRestartDialog by remember { mutableStateOf<ActiveSession?>(null) }
     var showDeleteDialog by remember { mutableStateOf<ActiveSession?>(null) }
@@ -138,7 +137,7 @@ fun RecentsScreen(
                 // (suppressed below) - opens the shortcuts-only side sheet instead of the old
                 // centered dialog, same gating (hardware keyboard attached, setting enabled).
                 sheetButton = {
-                    if (hasHardwareKeyboard && showShortcutsButton) {
+                    if (hasHardwareKeyboard) {
                         TooltipIconButton(
                             description = getText(R.string.keyboard_shortcuts),
                             onClick = { shortcutsSheetOpen = true }
