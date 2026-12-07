@@ -61,12 +61,13 @@ fun UniversalSearchIcon(onClick: () -> Unit, modifier: Modifier = Modifier) {
  * bar's trailing actions area, ahead of the side-sheet button. */
 @Composable
 fun UniversalSearchBar(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val dimensions = LocalStudiareDimensions.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .widthIn(min = 160.dp, max = 240.dp)
             .height(36.dp)
-            .clip(RoundedCornerShape(50))
+            .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp)
@@ -344,7 +345,7 @@ private fun SearchResultRow(result: SearchResult, onClick: () -> Unit) {
             Text(result.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(dimensions.spacingSmall))
             Surface(
-                shape = RoundedCornerShape(50),
+                shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                 color = MaterialTheme.colorScheme.secondaryContainer
             ) {
                 Text(

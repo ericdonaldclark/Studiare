@@ -445,10 +445,9 @@ internal fun <T> TypedChipGrid(
             leadingIcon = if (iconFor != null || (showCheckmarkWhenSelected && isSelected)) {
                 { ChipLeadingIcon(item, isSelected) }
             } else null,
-            // M3 Expressive's filter-chip look (squared, not pill) only for the checkmark
-            // treatment - FilterChip's own default shape already gets this right, so there's
-            // nothing to override; every other caller keeps the original pill shape.
-            shape = if (showCheckmarkWhenSelected) FilterChipDefaults.shape else RoundedCornerShape(50)
+            // Squared, not pill — the app's one shape system now (chips/buttons/badges all use
+            // the same rounded-rect scale; only true circles stay full-round).
+            shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
         )
     }
 
@@ -658,7 +657,7 @@ internal fun <T> TypedChipRow(
                 selected = selected == item,
                 onClick = { onSelected(item) },
                 label = { Text(labelFor(item), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                shape = RoundedCornerShape(50)
+                shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
             )
         }
     }

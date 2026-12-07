@@ -80,7 +80,7 @@ fun DeckSkeletonLoader(
                 .align(Alignment.CenterHorizontally)
                 .padding(horizontal = dimensions.paddingLarge, vertical = 8.dp)
                 .height(40.dp)
-                .clip(RoundedCornerShape(50))
+                .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
                 .background(skeletonFillDim)
         )
     }
@@ -249,7 +249,7 @@ internal fun DeckSkeletonItem(
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
-                                .clip(RoundedCornerShape(50))
+                                .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
                                 .background(fillDim)
                         )
                     }

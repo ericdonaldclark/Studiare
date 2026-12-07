@@ -39,7 +39,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 
 /**
- * The pill-shaped category switcher shown by both [KeyboardShortcutsDialog] and the Settings →
+ * The category switcher shown by both [KeyboardShortcutsDialog] and the Settings →
  * Keyboard remapping screen, so browsing "which part of the app" a shortcut belongs to always
  * looks and behaves the same.
  */
@@ -62,7 +62,7 @@ fun ShortcutCategoryChips(
                 selected = selectedCategory == category,
                 onClick = { onCategorySelected(category) },
                 label = { Text(category, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                shape = RoundedCornerShape(50)
+                shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
             )
         }
     }
@@ -406,6 +406,7 @@ fun Modifier.withShortcut(
 @Composable
 fun ShortcutHintOverlay(state: HintOverlayState, visible: Boolean) {
     if (!visible) return
+    val dimensions = LocalStudiareDimensions.current
     val textMeasurer = rememberTextMeasurer()
     var origin by remember { mutableStateOf(Offset.Zero) }
     // Badges must stay inside the area the user can actually see: on a Chromebook the shelf (and
@@ -444,7 +445,7 @@ fun ShortcutHintOverlay(state: HintOverlayState, visible: Boolean) {
                 color = Color.Black.copy(alpha = 0.85f),
                 topLeft = Offset(x, y),
                 size = Size(badgeWidth, badgeHeight),
-                cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx())
+                cornerRadius = CornerRadius(dimensions.cornerRadiusMedium.toPx(), dimensions.cornerRadiusMedium.toPx())
             )
             drawText(
                 textMeasurer = textMeasurer,

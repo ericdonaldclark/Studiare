@@ -233,7 +233,7 @@ private fun TimedSessionPill(state: StudyState, initialRemainingSeconds: Long) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
-            .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(dimensions.cornerRadiusMedium))
             .padding(horizontal = dimensions.paddingSmall, vertical = 4.dp)
     ) {
         Icon(

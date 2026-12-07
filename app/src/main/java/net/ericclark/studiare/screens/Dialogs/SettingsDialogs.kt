@@ -137,7 +137,7 @@ fun CustomThemeDialog(
                             )
                         },
                         label = { Text(getText(R.string.light_mode)) },
-                        shape = RoundedCornerShape(50)
+                        shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                     )
                     AssistChip(
                         onClick = {
@@ -147,18 +147,18 @@ fun CustomThemeDialog(
                             )
                         },
                         label = { Text(getText(R.string.dark_mode)) },
-                        shape = RoundedCornerShape(50)
+                        shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                     )
                     AssistChip(
                         onClick = { applyPreset(BlackAndWhiteColorScheme) },
                         label = { Text(getText(R.string.bw_mode)) },
-                        shape = RoundedCornerShape(50)
+                        shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                     )
                     if (isCustomThemeActive) {
                         AssistChip(
                             onClick = { applyCurrentPreset() },
                             label = { Text(getText(R.string.current_theme_preset)) },
-                            shape = RoundedCornerShape(50)
+                            shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                         )
                     }
                 }

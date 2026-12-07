@@ -1057,16 +1057,17 @@ internal fun SessionTileChipGrid(chips: List<SessionTileChipData>, modifier: Mod
     }
 }
 
-/** A fit-content, solid-filled pill chip. */
+/** A fit-content, solid-filled settings chip/badge. */
 @Composable
 internal fun SessionTileSettingsChip(
     text: String,
     containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer
 ) {
+    val dimensions = LocalStudiareDimensions.current
     Box(
         modifier = Modifier
-            .background(containerColor, RoundedCornerShape(50))
+            .background(containerColor, RoundedCornerShape(dimensions.cornerRadiusMedium))
             .padding(horizontal = 9.dp, vertical = 4.dp)
     ) {
         Text(text, style = MaterialTheme.typography.labelSmall, color = contentColor, fontWeight = FontWeight.SemiBold)

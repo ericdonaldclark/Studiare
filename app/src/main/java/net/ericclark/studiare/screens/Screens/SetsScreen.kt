@@ -825,37 +825,12 @@ fun SetManagerScreen(
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
+                                // Tighter spacing between these three menu items than the gap
+                                // below (Filter & Sort to the main Create Set FAB), which is
+                                // governed separately by this AnimatedVisibility's own bottom
+                                // padding above and stays unchanged.
+                                verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
                             ) {
-                                // Delete All Sets Option (Only show if there are sets)
-                                if (sortedSets.isNotEmpty()) {
-                                    androidx.compose.material3.ExtendedFloatingActionButton(
-                                        onClick = {
-                                            fabMenuExpanded = false
-                                            creationAction = SetCreationAction.DELETE_ALL
-                                        },
-                                        modifier = Modifier.withShortcut(Key.Delete, "Del", id = "sets.delete_all") {
-                                            fabMenuExpanded = false
-                                            creationAction = SetCreationAction.DELETE_ALL
-                                        },
-                                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                        icon = {
-                                            Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        text = {
-                                            Text(
-                                                getText(R.string.delete_all_sets),
-                                                style = MaterialTheme.typography.labelLarge
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
-                                    )
-                                }
-
                                 // Clone Option
                                 androidx.compose.material3.ExtendedFloatingActionButton(
                                     onClick = {

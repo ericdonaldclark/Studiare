@@ -396,7 +396,10 @@ private fun PickAndChooseListsAndControls(
                         modifier = Modifier
                             .width(40.dp)
                             .height(4.dp)
-                            .clip(RoundedCornerShape(50))
+                            // Clamped to fully round regardless (radius > half the 4dp height),
+                            // same as every other drag-handle grabber — not part of the chip/badge
+                            // pill audit, just using the house token instead of a bare literal.
+                            .clip(RoundedCornerShape(dimensions.cornerRadiusSmall))
                             .background(MaterialTheme.colorScheme.outlineVariant)
                     )
                 }

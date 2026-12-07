@@ -131,6 +131,7 @@ internal fun ShortcutRemapRow(
     onStartListening: () -> Unit,
     onReset: () -> Unit
 ) {
+    val dimensions = LocalStudiareDimensions.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -167,7 +168,7 @@ internal fun ShortcutRemapRow(
                 selected = isListening,
                 onClick = onStartListening,
                 label = { Text(if (isListening) getText(R.string.press_a_key) else currentDisplay, maxLines = 1) },
-                shape = RoundedCornerShape(50),
+                shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                 colors = if (conflicts.isNotEmpty() && !isListening) {
                     FilterChipDefaults.filterChipColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
