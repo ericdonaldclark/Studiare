@@ -24,6 +24,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.items
@@ -86,6 +87,7 @@ import net.ericclark.studiare.screens.UI_Components.DeckGridContent
 import net.ericclark.studiare.screens.UI_Components.DeckHierarchyTree
 import net.ericclark.studiare.screens.UI_Components.DeckSkeletonLoader
 import net.ericclark.studiare.screens.UI_Components.LoadingOverlay
+import net.ericclark.studiare.screens.UI_Components.StaggeredFabMenuItem
 import net.ericclark.studiare.screens.UI_Components.shouldUseFlowLayout
 
 enum class DeckViewMode { GRID, TREE }
@@ -114,6 +116,7 @@ fun DeckListScreen(
     var sortShortcutsSheetTab by remember { mutableStateOf<net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab?>(null) }
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
     BackHandler(fabMenuExpanded) { fabMenuExpanded = false }
+    DisposableEffect(Unit) { onDispose { fabMenuExpanded = false } }
 
     // Multi-select (see the roadmap plan file's "App-wide multi-select" section) — Grid, the
     // accordion Tree view (DrawerDeckHierarchyNode), and the desktop Miller-column Tree layout
@@ -1013,6 +1016,19 @@ fun DeckListScreen(
                                             }
                                         }
 
+                                        // Scrim overlay to click-away and close the menu
+                                        if (fabMenuExpanded) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(Color.Black.copy(alpha = 0.3f))
+                                                    .clickable(
+                                                        interactionSource = remember { MutableInteractionSource() },
+                                                        indication = null
+                                                    ) { fabMenuExpanded = false }
+                                            )
+                                        }
+
                                         if (selection.inSelectionMode) {
                                             // Grid only ever shows (and lets you select) a deck plus
                                             // its own immediate sets, so deckGroups' flatten is the
@@ -1175,87 +1191,84 @@ fun DeckListScreen(
                                         ) {
                                             // Add Deck / Import / Export live together in one FAB menu —
                                             // Sort and Settings stay as their own app bar buttons instead.
-                                            FloatingActionButtonMenu(
-                                                expanded = fabMenuExpanded,
-                                                button = {
-                                                    TooltipBox(
-                                                        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
-                                                            if (fabMenuExpanded) TooltipAnchorPosition.Start else TooltipAnchorPosition.Above
-                                                        ),
-                                                        tooltip = { PlainTooltip { Text(getText(R.string.deck_create)) } },
-                                                        state = rememberTooltipState()
+                                            Box(contentAlignment = Alignment.BottomEnd) {
+                                                Column(
+                                                    horizontalAlignment = Alignment.End,
+                                                    verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall),
+                                                    // Clears the main toggle FAB's larger (Medium, 80dp) unchecked size.
+                                                    modifier = Modifier.padding(bottom = 80.dp + dimensions.spacingSmall)
+                                                ) {
+                                                    StaggeredFabMenuItem(
+                                                        visible = fabMenuExpanded,
+                                                        revealOrder = 2,
+                                                        onClick = {
+                                                            fabMenuExpanded = false
+                                                            showExportDialog = true
+                                                        },
+                                                        icon = { Icon(Icons.Default.Upload, contentDescription = null) },
+                                                        text = { Text(getText(R.string.decks_export)) },
+                                                        shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                                                    )
+                                                    StaggeredFabMenuItem(
+                                                        visible = fabMenuExpanded,
+                                                        revealOrder = 1,
+                                                        onClick = {
+                                                            fabMenuExpanded = false
+                                                            importLauncher.launch(arrayOf("*/*"))
+                                                        },
+                                                        icon = { Icon(Icons.Default.Download, contentDescription = null) },
+                                                        text = { Text(getText(R.string.decks_import)) },
+                                                        shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                                                    )
+                                                    StaggeredFabMenuItem(
+                                                        visible = fabMenuExpanded,
+                                                        revealOrder = 0,
+                                                        onClick = {
+                                                            fabMenuExpanded = false
+                                                            navController.navigate("deckEditor")
+                                                        },
+                                                        icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                                                        text = { Text(getText(R.string.deck_create)) },
+                                                        shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                                                    )
+                                                }
+
+                                                TooltipBox(
+                                                    positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                                                        if (fabMenuExpanded) TooltipAnchorPosition.Start else TooltipAnchorPosition.Above
+                                                    ),
+                                                    tooltip = { PlainTooltip { Text(getText(R.string.deck_create)) } },
+                                                    state = rememberTooltipState()
+                                                ) {
+                                                    ToggleFloatingActionButton(
+                                                        checked = fabMenuExpanded,
+                                                        onCheckedChange = { fabMenuExpanded = it },
+                                                        containerSize = ToggleFloatingActionButtonDefaults.containerSizeMedium(),
+                                                        containerCornerRadius = ToggleFloatingActionButtonDefaults.containerCornerRadiusMedium(),
+                                                        // Default TopEnd anchors the shrink-to-X animation at the top-right
+                                                        // corner of the (larger) unchecked bounding box; BottomEnd keeps it
+                                                        // anchored where the FAB visually sits, at the bottom-right.
+                                                        contentAlignment = Alignment.BottomEnd,
+                                                        modifier = Modifier.withShortcut(
+                                                            Key.N,
+                                                            "N"
+                                                        ) { navController.navigate("deckEditor") }
                                                     ) {
-                                                        ToggleFloatingActionButton(
-                                                            checked = fabMenuExpanded,
-                                                            onCheckedChange = { fabMenuExpanded = it },
-                                                            containerSize = ToggleFloatingActionButtonDefaults.containerSizeMedium(),
-                                                            containerCornerRadius = ToggleFloatingActionButtonDefaults.containerCornerRadiusMedium(),
-                                                            // Default TopEnd anchors the shrink-to-X animation at the top-right
-                                                            // corner of the (larger) unchecked bounding box; BottomEnd keeps it
-                                                            // anchored where the FAB visually sits, at the bottom-right.
-                                                            contentAlignment = Alignment.BottomEnd,
-                                                            modifier = Modifier.withShortcut(
-                                                                Key.N,
-                                                                "N"
-                                                            ) { navController.navigate("deckEditor") }
-                                                        ) {
-                                                            val imageVector by remember {
-                                                                derivedStateOf {
-                                                                    if (checkedProgress > 0.5f) Icons.Filled.Close else Icons.Filled.Layers
-                                                                }
+                                                        val imageVector by remember {
+                                                            derivedStateOf {
+                                                                if (checkedProgress > 0.5f) Icons.Filled.Close else Icons.Filled.Layers
                                                             }
-                                                            Icon(
-                                                                painter = rememberVectorPainter(imageVector),
-                                                                contentDescription = getText(R.string.deck_actions),
-                                                                modifier = Modifier.animateIcon(
-                                                                    { checkedProgress },
-                                                                    size = ToggleFloatingActionButtonDefaults.iconSizeMedium()
-                                                                )
-                                                            )
                                                         }
+                                                        Icon(
+                                                            painter = rememberVectorPainter(imageVector),
+                                                            contentDescription = getText(R.string.deck_actions),
+                                                            modifier = Modifier.animateIcon(
+                                                                { checkedProgress },
+                                                                size = ToggleFloatingActionButtonDefaults.iconSizeMedium()
+                                                            )
+                                                        )
                                                     }
                                                 }
-                                            ) {
-                                                // Each item is independently measured by the menu's own
-                                                // staggered-animation layout (wrapping them in a shared
-                                                // Column to intrinsics-match would collapse them into one
-                                                // animated unit), so a shared minimum width is the
-                                                // reliable way to make all three match the widest label.
-                                                val fabMenuItemMinWidth = 200.dp
-                                                // The menu reserves bottom space equal to the button's full
-                                                // *unchecked* (Medium, 80dp) box, not its actual closed-X
-                                                // size (56dp) — M3 doesn't expose that gap as a param, so
-                                                // nudge the items down by the 24dp difference to close it.
-                                                val fabMenuItemOffsetY = 20.dp
-                                                FloatingActionButtonMenuItem(
-                                                    onClick = {
-                                                        fabMenuExpanded = false
-                                                        showExportDialog = true
-                                                    },
-                                                    modifier = Modifier.offset(y = fabMenuItemOffsetY).widthIn(min = fabMenuItemMinWidth),
-                                                    icon = { Icon(Icons.Default.Upload, contentDescription = null) },
-                                                    text = { Text(getText(R.string.decks_export)) }
-                                                )
-                                                Spacer(Modifier.height(5.dp))
-                                                FloatingActionButtonMenuItem(
-                                                    onClick = {
-                                                        fabMenuExpanded = false
-                                                        importLauncher.launch(arrayOf("*/*"))
-                                                    },
-                                                    modifier = Modifier.offset(y = fabMenuItemOffsetY).widthIn(min = fabMenuItemMinWidth),
-                                                    icon = { Icon(Icons.Default.Download, contentDescription = null) },
-                                                    text = { Text(getText(R.string.decks_import)) }
-                                                )
-                                                Spacer(Modifier.height(5.dp))
-                                                FloatingActionButtonMenuItem(
-                                                    onClick = {
-                                                        fabMenuExpanded = false
-                                                        navController.navigate("deckEditor")
-                                                    },
-                                                    modifier = Modifier.offset(y = fabMenuItemOffsetY).widthIn(min = fabMenuItemMinWidth),
-                                                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                                                    text = { Text(getText(R.string.deck_create)) }
-                                                )
                                             }
                                         }
                                         }
