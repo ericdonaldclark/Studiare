@@ -1,5 +1,9 @@
 package net.ericclark.studiare.data
 
+import android.content.Context
+import net.ericclark.studiare.R
+import net.ericclark.studiare.components.getText
+
 /**
  * Builds a hand-authored, fixed-id "tutorial deck" — each card's front names a specific app
  * feature and its back explains it, with the card itself configured to demonstrate that feature
@@ -21,14 +25,14 @@ object SampleDeckProvider {
     private const val SET_ID = "sample-deck-showcase-idioms-set"
 
     /** Returns the decks (root + nested set) and their cards, ready to insert via [DeckDao]/[CardDao]. */
-    fun buildDecksWithCards(): List<DeckWithCards> {
+    fun buildDecksWithCards(context: Context): List<DeckWithCards> {
         val now = System.currentTimeMillis()
-        val rootCards = buildRootCards(now)
-        val setCards = buildSetCards(now)
+        val rootCards = buildRootCards(context, now)
+        val setCards = buildSetCards(context, now)
 
         val rootDeck = Deck(
             id = ROOT_DECK_ID,
-            name = "Studiare Feature Showcase",
+            name = getText(context, R.string.sample_deck_name),
             parentDeckId = null,
             createdAt = now, updatedAt = now,
             normalizationType = NormalizationType.UPPERCASE_FIRST_LETTER,
@@ -38,22 +42,20 @@ object SampleDeckProvider {
             cardIds = rootCards.map { it.id },
             frontLanguage = "en",
             backLanguage = "en",
-            description = "A tutorial deck — each card explains one of Studiare's features and " +
-                "demonstrates it directly. Study it like any other deck, or open individual cards " +
-                "in the editor to see how each feature is configured. Delete it whenever you're ready.",
+            description = getText(context, R.string.sample_deck_description),
             isPendingSync = true, isDeleted = false
         )
 
         val idiomsSet = Deck(
             id = SET_ID,
-            name = "Idioms & Expressions",
+            name = getText(context, R.string.sample_set_name),
             parentDeckId = ROOT_DECK_ID,
             createdAt = now, updatedAt = now,
             deckSortMode = DeckSortMode.DATE_ADDED_OLD_TO_NEW,
             cardIds = setCards.map { it.id },
             frontLanguage = "en",
             backLanguage = "en",
-            description = "A child set nested under the showcase deck, demonstrating Studiare's set hierarchy and per-set linkage settings.",
+            description = getText(context, R.string.sample_set_description),
             linkageSettings = LinkageSettings(
                 syncCardAdditions = true, syncCardDeletions = false,
                 linkCardData = false,
@@ -69,116 +71,86 @@ object SampleDeckProvider {
         )
     }
 
-    private fun buildRootCards(now: Long) = listOf(
+    private fun buildRootCards(context: Context, now: Long) = listOf(
             sampleCard("sample-card-intro", ROOT_DECK_ID, now,
-                "Welcome to Studiare!",
-                "This is a sample deck, not a translation deck — every card here explains one of " +
-                    "the app's features, and the card itself is set up to demonstrate it. Flip " +
-                    "through them like a normal study session, or open each card in the editor to " +
-                    "see exactly how it's configured. Delete this deck anytime from the Decks screen."),
+                getText(context, R.string.sample_card_intro_front),
+                getText(context, R.string.sample_card_intro_back)),
 
             sampleCard("sample-card-tags", ROOT_DECK_ID, now,
-                "Adding Tags",
-                "Open this card in the editor (Simple or Bulk) and look for the tag row below the " +
-                    "card content — tap \"Add Tag\" to pick an existing tag or create a new one with " +
-                    "its own name and color. Tags group related cards across a deck so you can " +
-                    "filter a study session down to just a topic, or manage every tag at once from " +
-                    "Settings → Tags & Templates."),
+                getText(context, R.string.sample_card_tags_front),
+                getText(context, R.string.sample_card_tags_back)),
 
             sampleCard("sample-card-flags", ROOT_DECK_ID, now,
-                "Colored Flags",
-                "This card has a blue flag set. Flags are a free-form marker — red for \"needs " +
-                    "fixing,\" blue for \"interesting,\" or whatever meaning you give them — and you " +
-                    "can filter a study session to just the cards carrying one.",
+                getText(context, R.string.sample_card_flags_front),
+                getText(context, R.string.sample_card_flags_back),
                 flag = CardFlag.BLUE),
 
             sampleCard("sample-card-richtext", ROOT_DECK_ID, now,
-                "Rich Text Formatting",
-                "Plain text answer, but check this card's front — it's not plain. Cards can use " +
-                    "<b>bold</b>, <i>italic</i>, and other HTML formatting instead of plain text.",
-                frontRichText = "This front uses <b>bold</b> and <i>italic</i> HTML formatting."),
+                getText(context, R.string.sample_card_richtext_front),
+                getText(context, R.string.sample_card_richtext_back),
+                frontRichText = getText(context, R.string.sample_card_richtext_front_html)),
 
             sampleCard("sample-card-notefield", ROOT_DECK_ID, now,
-                "Custom Note Fields",
-                "Open this card in the editor and look for an \"Example Sentence\" field below the " +
-                    "front/back — decks can define extra per-card fields like that (plain text, " +
-                    "rich text, audio, images) via the Template Editor in Deck Settings.",
+                getText(context, R.string.sample_card_notefield_front),
+                getText(context, R.string.sample_card_notefield_back),
                 frontNotes = listOf(NoteField(
-                    name = "Example Sentence",
-                    content = "<i>This whole field only exists because this deck's template defines it.</i>",
+                    name = getText(context, R.string.sample_card_notefield_name),
+                    content = getText(context, R.string.sample_card_notefield_content),
                     type = MediaType.HTML
                 ))),
 
             sampleCard("sample-card-pinned", ROOT_DECK_ID, now,
-                "Pinned Cards",
-                "Notice the pin on this card — pinned cards can be sorted to the front of the " +
-                    "Simple/Bulk Editor and show up on the Pinned screen, so the ones you care about " +
-                    "most are always easy to find.",
+                getText(context, R.string.sample_card_pinned_front),
+                getText(context, R.string.sample_card_pinned_back),
                 isPinned = true),
 
             sampleCard("sample-card-known", ROOT_DECK_ID, now,
-                "Known Cards",
-                "This card is marked \"Known.\" Mark cards you've already mastered so study sessions " +
-                    "can optionally skip or de-prioritize them.",
+                getText(context, R.string.sample_card_known_front),
+                getText(context, R.string.sample_card_known_back),
                 isKnown = true),
 
             sampleCard("sample-card-difficulty", ROOT_DECK_ID, now,
-                "Difficulty Ratings",
-                "This card's difficulty is set to 4 out of 5. Rate cards by difficulty to drive " +
-                    "weighted study (harder cards appear more often) or to filter a session to just " +
-                    "a difficulty range.",
+                getText(context, R.string.sample_card_difficulty_front),
+                getText(context, R.string.sample_card_difficulty_back),
                 difficulty = DifficultySetting.FOUR),
 
             sampleCard("sample-card-language", ROOT_DECK_ID, now,
-                "Language Settings",
-                "This deck has a front and back language set (both English here) — Deck Settings " +
-                    "lets each side have its own, which drives text-to-speech pronunciation and " +
-                    "voice-input matching in audio-based study modes."),
+                getText(context, R.string.sample_card_language_front),
+                getText(context, R.string.sample_card_language_back)),
 
             sampleCard("sample-card-sort", ROOT_DECK_ID, now,
-                "Card Order & Case Normalization",
-                "This deck's Card Order is set to alphabetical (A–Z), and Case Normalization " +
-                    "capitalizes the first letter of typed answers automatically — both live in " +
-                    "Deck Settings, alongside the prompt-side and daily-limit settings."),
+                getText(context, R.string.sample_card_sort_front),
+                getText(context, R.string.sample_card_sort_back)),
 
             sampleCard("sample-card-sets", ROOT_DECK_ID, now,
-                "Nested Sets",
-                "Open Set Manager for this deck and you'll find \"Idioms & Expressions\" nested " +
-                    "underneath it — decks can contain child Sets, each with their own cards and " +
-                    "settings, to group a big deck into smaller chunks without leaving the deck."),
+                getText(context, R.string.sample_card_sets_front),
+                getText(context, R.string.sample_card_sets_back)),
 
             sampleCard("sample-card-presets", ROOT_DECK_ID, now,
-                "Session Presets",
-                "Open this deck's Study Hub and look at the Presets carousel at the top — this deck " +
-                    "ships with three saved presets (Quick Flashcard Review, Spaced Repetition/FSRS, " +
-                    "and a Matching Game) so you can jump straight into a pre-configured study " +
-                    "session with one tap instead of setting one up from scratch.")
+                getText(context, R.string.sample_card_presets_front),
+                getText(context, R.string.sample_card_presets_back))
     )
 
-    private fun buildSetCards(now: Long) = listOf(
+    private fun buildSetCards(context: Context, now: Long) = listOf(
             sampleCard("sample-card-linkage", SET_ID, now,
-                "Linked Sets",
-                "This set's Deck Settings only partially link back to its parent deck — its card " +
-                    "data and card order are independent, but its field configuration stays in " +
-                    "sync. Each set controls exactly what it shares with its parent via its own " +
-                    "Linkage Settings."),
+                getText(context, R.string.sample_card_linkage_front),
+                getText(context, R.string.sample_card_linkage_back)),
 
             sampleCard("sample-card-idiom-example", SET_ID, now,
-                "Piece of cake",
-                "Pan comido — an ordinary content card living inside the nested set, to show sets " +
-                    "hold real cards just like any other deck.")
+                getText(context, R.string.sample_card_idiom_front),
+                getText(context, R.string.sample_card_idiom_back))
     )
 
     /** A few saved [SessionPreset]s pointed at the showcase deck, covering different modes/scheduling.
      * [numCards] is capped to the deck's actual card count (never a hardcoded guess) so a preset
      * can never resolve to zero cards and trip the "no cards due" empty-session guard. */
-    fun buildSessionPresets(): List<SessionPreset> {
+    fun buildSessionPresets(context: Context): List<SessionPreset> {
         val now = System.currentTimeMillis()
-        val rootCardCount = buildRootCards(now).size
+        val rootCardCount = buildRootCards(context, now).size
         return listOf(
             SessionPreset(
                 id = "sample-preset-flashcard", deckId = ROOT_DECK_ID,
-                name = "Quick Flashcard Review",
+                name = getText(context, R.string.sample_preset_flashcard_name),
                 sessionMode = SessionMode.FLASHCARD,
                 isWeighted = true, numCards = 10,
                 selectionMode = SelectionMode.ANY, sortMode = SortMode.RANDOM,
@@ -187,7 +159,7 @@ object SampleDeckProvider {
             ),
             SessionPreset(
                 id = "sample-preset-fsrs", deckId = ROOT_DECK_ID,
-                name = "Spaced Repetition (FSRS)",
+                name = getText(context, R.string.sample_preset_fsrs_name),
                 sessionMode = SessionMode.FLASHCARD,
                 isGraded = true, numCards = rootCardCount,
                 selectionMode = SelectionMode.ANY, sortMode = SortMode.CARD_ORDER,
@@ -196,7 +168,7 @@ object SampleDeckProvider {
             ),
             SessionPreset(
                 id = "sample-preset-matching", deckId = ROOT_DECK_ID,
-                name = "Matching Game",
+                name = getText(context, R.string.sample_preset_matching_name),
                 sessionMode = SessionMode.MATCHING,
                 numCards = 6,
                 selectionMode = SelectionMode.ANY, sortMode = SortMode.RANDOM,

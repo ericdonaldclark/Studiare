@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
 import kotlin.math.roundToInt
@@ -50,9 +51,44 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 
-/** Phone settings list row: title and subtitle, opens the category's page on tap. */
+/** As many of [sections] (in order) as fit on one line at [maxWidthPx], joined by " · ", followed
+ * by "N More" for however many don't fit — found by trying from "show everything" down to "show
+ * just one" and taking the first candidate [textMeasurer] reports no overflow for, the same
+ * measure-before-first-draw approach used elsewhere to avoid a visible resize/truncate flash. */
+private fun fitSectionsSubtitle(
+    sections: List<String>,
+    maxWidthPx: Int,
+    textMeasurer: androidx.compose.ui.text.TextMeasurer,
+    style: androidx.compose.ui.text.TextStyle,
+    moreFormat: String
+): String {
+    if (sections.isEmpty()) return ""
+    fun candidate(shownCount: Int): String {
+        val shown = sections.take(shownCount).joinToString(" · ")
+        val remaining = sections.size - shownCount
+        return if (remaining > 0) "$shown · ${String.format(moreFormat, remaining)}" else shown
+    }
+    fun fits(text: String): Boolean = !textMeasurer.measure(
+        text = text,
+        style = style,
+        maxLines = 1,
+        constraints = Constraints(maxWidth = maxWidthPx)
+    ).hasVisualOverflow
+
+    for (shownCount in sections.size downTo 1) {
+        val text = candidate(shownCount)
+        if (fits(text)) return text
+    }
+    // Not even one section plus "N More" fits (extremely narrow) — let the Text's own
+    // maxLines/ellipsis below handle the rest rather than showing nothing.
+    return candidate(1)
+}
+
+/** Phone settings list row: title and subtitle, opens the category's page on tap. [subtitle] is
+ * this category's section names — as many as fit on one line are joined by interpuncts, with the
+ * rest collapsed into a trailing "N More" (see [fitSectionsSubtitle]). */
 @Composable
-internal fun SettingsCategoryRow(title: String, subtitle: String?, dimensions: StudiareDimensions, onClick: () -> Unit) {
+internal fun SettingsCategoryRow(title: String, subtitle: List<String>, dimensions: StudiareDimensions, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -65,12 +101,23 @@ internal fun SettingsCategoryRow(title: String, subtitle: String?, dimensions: S
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold
         )
-        if (subtitle != null) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        if (subtitle.isNotEmpty()) {
+            val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val subtitleStyle = MaterialTheme.typography.bodyMedium
+            val moreFormat = getText(R.string.settings_subtitle_more)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val maxWidthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
+                val displayedSubtitle = remember(subtitle, maxWidthPx, subtitleStyle) {
+                    fitSectionsSubtitle(subtitle, maxWidthPx, textMeasurer, subtitleStyle, moreFormat)
+                }
+                Text(
+                    text = displayedSubtitle,
+                    style = subtitleStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -164,40 +211,6 @@ fun ColorPickerRow(
 }
 
 @Composable
-internal fun SettingsSubsection(
-    title: String,
-    initiallyExpanded: Boolean = false,
-    content: @Composable () -> Unit
-) {
-    var expanded by rememberSaveable(title) { mutableStateOf(initiallyExpanded) }
-    val rotation by animateFloatAsState(if (expanded) 180f else 0f, label = "subsectionChevron")
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { expanded = !expanded }
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Icon(
-            Icons.Default.ExpandMore,
-            contentDescription = if (expanded) "Collapse" else "Expand",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.graphicsLayer { rotationZ = rotation }
-        )
-    }
-    AnimatedVisibility(visible = expanded) {
-        Column { content() }
-    }
-}
-
-@Composable
 fun SettingsInfoRow(
     label: String,
     value: String,
@@ -231,6 +244,81 @@ fun SettingsInfoRow(
                 Text(label, style = MaterialTheme.typography.bodyLarge)
                 Text(value, style = valueStyle, fontWeight = FontWeight.Bold, color = valueColor)
             }
+        }
+    }
+}
+
+private val InfoGroupCornerLarge = 24.dp
+private val InfoGroupCornerSmall = 4.dp
+
+/**
+ * An Android-Settings-"About phone"-styled group of label/value rows: a plain (non-collapsible)
+ * section label followed by each row in its own [Card], with a small gap between them. Only the
+ * group's first and last rows get the large corner radius on their outer edge — every other
+ * corner (including the first/last row's inner edge) uses the small radius, so the stack of cards
+ * reads as one continuous rounded group rather than a single card or fully separate ones.
+ */
+@Composable
+internal fun InfoCardGroup(
+    title: String,
+    rows: List<Pair<String, String>>,
+    rowOnClick: (Int) -> (() -> Unit)? = { null },
+    // Color.Unspecified preserves the default "inherit onSurfaceVariant" value color — only
+    // stats/difficulty-highlight rows (tertiary) should pass an explicit override.
+    rowValueColor: @Composable (Int) -> Color = { Color.Unspecified },
+    // Defaults to a tint that contrasts against Settings' own page background — a caller whose
+    // surrounding container is already that same tone (e.g. DeckStats' side-sheet tab, which sits
+    // on a surfaceContainerHigh sheet) should pass one that actually contrasts against its own
+    // background instead, same reasoning as SettingsInfoRow's alternateColor used to need.
+    rowContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 20.dp, bottom = 8.dp)
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        rows.forEachIndexed { index, (label, value) ->
+            val isFirst = index == 0
+            val isLast = index == rows.lastIndex
+            val shape = RoundedCornerShape(
+                topStart = if (isFirst) InfoGroupCornerLarge else InfoGroupCornerSmall,
+                topEnd = if (isFirst) InfoGroupCornerLarge else InfoGroupCornerSmall,
+                bottomStart = if (isLast) InfoGroupCornerLarge else InfoGroupCornerSmall,
+                bottomEnd = if (isLast) InfoGroupCornerLarge else InfoGroupCornerSmall
+            )
+            InfoCardRow(label, value, shape, onClick = rowOnClick(index), valueColor = rowValueColor(index), containerColor = rowContainerColor)
+        }
+    }
+}
+
+@Composable
+internal fun InfoCardRow(
+    label: String,
+    value: String,
+    shape: RoundedCornerShape,
+    onClick: (() -> Unit)? = null,
+    valueColor: Color = Color.Unspecified,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh
+) {
+    Card(
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+            // Both colors are explicit (not inherited from the Card's own derived content color)
+            // so the label/value contrast stays consistent no matter which containerColor a
+            // caller passes — DeckStats' surfaceContainerHighest override washed this out when
+            // the label just inherited the Card's content color instead of a fixed one.
+            Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (valueColor == Color.Unspecified) MaterialTheme.colorScheme.onSurfaceVariant else valueColor
+            )
         }
     }
 }
@@ -457,12 +545,14 @@ internal fun <T> ConnectedButtonGroup(
     contentPadding: PaddingValues? = null,
     equalWidth: Boolean = true,
     perButtonModifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     @Composable
     fun ButtonContent(index: Int, item: T, checked: Boolean, buttonModifier: Modifier) {
         ToggleButton(
             checked = checked,
             onCheckedChange = { onSelected(item) },
+            enabled = enabled,
             modifier = buttonModifier.then(perButtonModifier).semantics { role = Role.RadioButton },
             shapes = when (index) {
                 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()

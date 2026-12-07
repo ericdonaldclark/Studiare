@@ -215,6 +215,10 @@ fun <T> ExpressiveDropdownMenuField(
     }
 }
 
+/** One row in [DeckStats]'s info groups — [tertiary] mirrors the difficulty-highlight color
+ * [InfoCardGroup]'s `rowValueColor` otherwise has no per-entry data to key off of. */
+private data class DeckStatRow(val label: String, val value: String, val tertiary: Boolean = false)
+
 @Composable
 fun DeckStats(deckWithCards: DeckWithCards, showTitle: Boolean = true) {
     val dimensions = LocalStudiareDimensions.current
@@ -226,95 +230,79 @@ fun DeckStats(deckWithCards: DeckWithCards, showTitle: Boolean = true) {
     val now = remember { System.currentTimeMillis() }
     val dueNowCount = deckWithCards.cards.count { it.absoluteDueDate != null && it.absoluteDueDate <= now }
 
-    // DeckStats' own Card is surfaceContainerHigh, which is the same tone SettingsInfoRow's
-    // default alternate-row tint is drawn from — the zebra striping washed out to nearly
-    // invisible as a result. surfaceContainerHighest actually contrasts against it.
-    val alternateRowColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val frontLanguageName = remember(deckWithCards.deck.frontLanguage) {
+        try { Locale(deckWithCards.deck.frontLanguage).displayLanguage } catch (e: Exception) { deckWithCards.deck.frontLanguage }
+    }
+    val backLanguageName = remember(deckWithCards.deck.backLanguage) {
+        try { Locale(deckWithCards.deck.backLanguage).displayLanguage } catch (e: Exception) { deckWithCards.deck.backLanguage }
+    }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(dimensions.cornerRadiusMedium), // Larger rounding
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) // Stronger contrast
-    ) {
-        Column(modifier = Modifier.padding(vertical = dimensions.paddingSmall)) {
-            // Omitted when this is already the Statistics tab's own headline (the Simple/Bulk
-            // Editor side sheet) - showing both duplicated the same text twice in the same tab.
-            if (showTitle) {
-                Text(
-                    getText(R.string.deck_statistics),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.paddingLarge)
-                )
-                Spacer(Modifier.height(dimensions.spacingSmall))
-            }
-
-            var row = 0
-            SettingsInfoRow(getText(R.string.date_created), dateFormat.format(Date(deckWithCards.deck.createdAt)), isAlternate = row++ % 2 == 1, alternateColor = alternateRowColor)
-            SettingsInfoRow(getText(R.string.last_updated), dateFormat.format(Date(deckWithCards.deck.updatedAt)), isAlternate = row++ % 2 == 1, alternateColor = alternateRowColor)
-            SettingsInfoRow(
-                "Last Exported",
-                deckWithCards.deck.lastExportedAt?.let { dateFormat.format(Date(it)) } ?: getText(R.string.not_available),
-                isAlternate = row++ % 2 == 1,
-                alternateColor = alternateRowColor
-            )
-            SettingsInfoRow(getText(R.string.total_cards), "$totalCards", isAlternate = row++ % 2 == 1, alternateColor = alternateRowColor)
-            SettingsInfoRow(getText(R.string.known_label), "$knownCount", isAlternate = row++ % 2 == 1, alternateColor = alternateRowColor)
-            SettingsInfoRow(getText(R.string.unknown_label), "$unknownCount", isAlternate = row++ % 2 == 1, alternateColor = alternateRowColor)
-            SettingsInfoRow(getText(R.string.due_now_label), "$dueNowCount", isAlternate = row++ % 2 == 1, alternateColor = alternateRowColor)
-            deckWithCards.deck.averageQuizScore?.let {
-                SettingsInfoRow(getText(R.string.avg_score_label), "${(it * 100).roundToInt()}%", isAlternate = row++ % 2 == 1, alternateColor = alternateRowColor, valueColor = MaterialTheme.colorScheme.tertiary)
-            }
-
-            Spacer(Modifier.height(dimensions.spacingSmall))
-            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(Modifier.height(dimensions.spacingSmall))
-
-            Text(
-                getText(R.string.difficulty_breakdown),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = dimensions.paddingLarge)
-            )
-            DifficultySetting.entries.forEachIndexed { index, difficulty ->
-                val count = difficultyCounts[difficulty] ?: 0
-                SettingsInfoRow("${getText(R.string.difficulty)} ${difficulty.value}", "$count", isAlternate = index % 2 == 1, alternateColor = alternateRowColor, valueColor = MaterialTheme.colorScheme.tertiary)
-            }
-
-            Spacer(Modifier.height(dimensions.spacingSmall))
-            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Spacer(Modifier.height(dimensions.spacingSmall))
-
-            Text(
-                getText(R.string.deck_settings),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = dimensions.paddingLarge)
-            )
-            val frontLanguageName = remember(deckWithCards.deck.frontLanguage) {
-                try { Locale(deckWithCards.deck.frontLanguage).displayLanguage } catch (e: Exception) { deckWithCards.deck.frontLanguage }
-            }
-            val backLanguageName = remember(deckWithCards.deck.backLanguage) {
-                try { Locale(deckWithCards.deck.backLanguage).displayLanguage } catch (e: Exception) { deckWithCards.deck.backLanguage }
-            }
-            var metaRow = 0
-            SettingsInfoRow(
-                "Type",
-                if (deckWithCards.deck.parentDeckId != null) "Set" else "Deck",
-                isAlternate = metaRow++ % 2 == 1,
-                alternateColor = alternateRowColor
-            )
-            SettingsInfoRow(getText(R.string.language_front), frontLanguageName, isAlternate = metaRow++ % 2 == 1, alternateColor = alternateRowColor)
-            SettingsInfoRow(getText(R.string.language_back), backLanguageName, isAlternate = metaRow++ % 2 == 1, alternateColor = alternateRowColor)
-            SettingsInfoRow(getText(R.string.case_normalization), deckWithCards.deck.normalizationType.asString(), isAlternate = metaRow++ % 2 == 1, alternateColor = alternateRowColor)
-            SettingsInfoRow(getText(R.string.card_order), deckWithCards.deck.deckSortMode.asString(), isAlternate = metaRow++ % 2 == 1, alternateColor = alternateRowColor)
-            SettingsInfoRow(getText(R.string.default_prompt_side), deckWithCards.deck.defaultPromptSide.asString(), isAlternate = metaRow++ % 2 == 1, alternateColor = alternateRowColor)
-            SettingsInfoRow("Daily New Card Limit", "${deckWithCards.deck.dailyNewCardLimit}", isAlternate = metaRow++ % 2 == 1, alternateColor = alternateRowColor)
-            SettingsInfoRow("Daily Review Limit", "${deckWithCards.deck.dailyReviewLimit}", isAlternate = metaRow++ % 2 == 1, alternateColor = alternateRowColor)
-            SettingsInfoRow("Pinned", if (deckWithCards.deck.isPinned) "Yes" else "No", isAlternate = metaRow++ % 2 == 1, alternateColor = alternateRowColor)
+    val statsEntries = buildList {
+        add(DeckStatRow(getText(R.string.date_created), dateFormat.format(Date(deckWithCards.deck.createdAt))))
+        add(DeckStatRow(getText(R.string.last_updated), dateFormat.format(Date(deckWithCards.deck.updatedAt))))
+        add(DeckStatRow("Last Exported", deckWithCards.deck.lastExportedAt?.let { dateFormat.format(Date(it)) } ?: getText(R.string.not_available)))
+        add(DeckStatRow(getText(R.string.total_cards), "$totalCards"))
+        add(DeckStatRow(getText(R.string.known_label), "$knownCount"))
+        add(DeckStatRow(getText(R.string.unknown_label), "$unknownCount"))
+        add(DeckStatRow(getText(R.string.due_now_label), "$dueNowCount"))
+        deckWithCards.deck.averageQuizScore?.let {
+            add(DeckStatRow(getText(R.string.avg_score_label), "${(it * 100).roundToInt()}%", tertiary = true))
         }
+    }
+
+    val difficultyEntries = DifficultySetting.entries.map { difficulty ->
+        DeckStatRow("${getText(R.string.difficulty)} ${difficulty.value}", "${difficultyCounts[difficulty] ?: 0}", tertiary = true)
+    }
+
+    val settingsEntries = listOf(
+        DeckStatRow("Type", if (deckWithCards.deck.parentDeckId != null) "Set" else "Deck"),
+        DeckStatRow(getText(R.string.language_front), frontLanguageName),
+        DeckStatRow(getText(R.string.language_back), backLanguageName),
+        DeckStatRow(getText(R.string.case_normalization), deckWithCards.deck.normalizationType.asString()),
+        DeckStatRow(getText(R.string.card_order), deckWithCards.deck.deckSortMode.asString()),
+        DeckStatRow(getText(R.string.default_prompt_side), deckWithCards.deck.defaultPromptSide.asString()),
+        DeckStatRow("Daily New Card Limit", "${deckWithCards.deck.dailyNewCardLimit}"),
+        DeckStatRow("Daily Review Limit", "${deckWithCards.deck.dailyReviewLimit}"),
+        DeckStatRow("Pinned", if (deckWithCards.deck.isPinned) "Yes" else "No")
+    )
+
+    // DeckStats sits inside the side sheet's own surfaceContainerHigh tab background — the same
+    // tone InfoCardRow's default container color is drawn from, which would make every row
+    // invisible against it. surfaceContainerHighest actually contrasts.
+    val rowContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+
+    Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingLarge)) {
+        // Omitted when this is already the Statistics tab's own headline (the Simple/Bulk
+        // Editor side sheet) - showing both duplicated the same text twice in the same tab.
+        if (showTitle) {
+            Text(
+                getText(R.string.deck_statistics),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.paddingLarge)
+            )
+        }
+
+        InfoCardGroup(
+            title = getText(R.string.deck_stats_section_title),
+            rows = statsEntries.map { it.label to it.value },
+            rowValueColor = { index -> if (statsEntries[index].tertiary) MaterialTheme.colorScheme.tertiary else Color.Unspecified },
+            rowContainerColor = rowContainerColor
+        )
+
+        InfoCardGroup(
+            title = getText(R.string.difficulty_breakdown),
+            rows = difficultyEntries.map { it.label to it.value },
+            rowValueColor = { index -> if (difficultyEntries[index].tertiary) MaterialTheme.colorScheme.tertiary else Color.Unspecified },
+            rowContainerColor = rowContainerColor
+        )
+
+        InfoCardGroup(
+            title = getText(R.string.deck_settings),
+            rows = settingsEntries.map { it.label to it.value },
+            rowContainerColor = rowContainerColor
+        )
     }
 }
 
@@ -899,7 +887,7 @@ fun LinkageSettingsDialog(
                         .verticalScroll(rememberScrollState())
                 ) {
                     Text(
-                        "Control how this Set syncs with its parent Deck. Unlinking a property allows you to customize it locally.",
+                        getText(R.string.linkage_set_sync_desc),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -907,37 +895,37 @@ fun LinkageSettingsDialog(
                     Spacer(Modifier.height(dimensions.spacingMedium))
 
                     LinkageToggleRow(
-                        label = "Sync Card Additions to Parent",
+                        label = getText(R.string.linkage_sync_card_additions),
                         isLinked = settings.syncCardAdditions,
                         onToggle = { settings = settings.copy(syncCardAdditions = it) }
                     )
                     LinkageToggleRow(
-                        label = "Sync Card Deletions to Parent",
+                        label = getText(R.string.linkage_sync_card_deletions),
                         isLinked = settings.syncCardDeletions,
                         onToggle = { settings = settings.copy(syncCardDeletions = it) }
                     )
                     LinkageToggleRow(
-                        label = "Link Card Data (Text edits)",
+                        label = getText(R.string.linkage_link_card_data),
                         isLinked = settings.linkCardData,
                         onToggle = { settings = settings.copy(linkCardData = it) }
                     )
                     LinkageToggleRow(
-                        label = "Link Field Config (Language & Templates)",
+                        label = getText(R.string.linkage_link_field_config),
                         isLinked = settings.linkFieldConfig,
                         onToggle = { settings = settings.copy(linkFieldConfig = it) }
                     )
                     LinkageToggleRow(
-                        label = "Link Normalization (Text Cleanup)",
+                        label = getText(R.string.linkage_link_normalization),
                         isLinked = settings.linkNormalization,
                         onToggle = { settings = settings.copy(linkNormalization = it) }
                     )
                     LinkageToggleRow(
-                        label = "Link Scoring (FSRS weights)",
+                        label = getText(R.string.linkage_link_scoring),
                         isLinked = settings.linkScoring,
                         onToggle = { settings = settings.copy(linkScoring = it) }
                     )
                     LinkageToggleRow(
-                        label = "Link Metadata (Timestamps)",
+                        label = getText(R.string.linkage_link_metadata),
                         isLinked = settings.linkMetadata,
                         onToggle = { settings = settings.copy(linkMetadata = it) }
                     )

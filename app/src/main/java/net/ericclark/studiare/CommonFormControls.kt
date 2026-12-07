@@ -108,7 +108,6 @@ fun CustomTopAppBar(
     var showShortcutsDialog by remember { mutableStateOf(false) }
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val hasHardwareKeyboard = configuration.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY
-    val showShortcutsButton by viewModel.showShortcutsButton.collectAsState()
     val sheetOnLeft = net.ericclark.studiare.LocalSideSheetOnLeft.current
     val resolvedSheetButton: @Composable () -> Unit = {
         sheetButton()
@@ -134,7 +133,7 @@ fun CustomTopAppBar(
             // On a session screen (onOpenSessionSheet != null) this button is redundant - the
             // session sheet's own Keyboard tab, reachable via the gear/side-nav icon below, covers
             // the same shortcuts list - so it's left out there entirely rather than duplicating it.
-            if (onOpenSessionSheet == null && !suppressShortcutsButton && hasHardwareKeyboard && showShortcutsButton) {
+            if (onOpenSessionSheet == null && !suppressShortcutsButton && hasHardwareKeyboard) {
                 TooltipIconButton(
                     description = getText(R.string.keyboard_shortcuts),
                     onClick = { showShortcutsDialog = true },

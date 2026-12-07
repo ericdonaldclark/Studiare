@@ -6,7 +6,13 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -14,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.ripple
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.Icons
@@ -35,6 +42,12 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import net.ericclark.studiare.BuildConfig
+import net.ericclark.studiare.components.FloatingFilterOverlay
+import net.ericclark.studiare.components.TagChip
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.*
 import net.ericclark.studiare.screens.Dialogs.TextNormalizationDialog
@@ -56,7 +69,9 @@ private enum class PlaygroundExperiment(val label: String) {
     COMPLETION_SCREEN("Completion Screen"),
     TEXT_NORMALIZATION("Text Normalization"),
     DECK_TILE_REDESIGN("Deck Tile Redesign"),
-    SCROLL_FIELD("Scroll Field")
+    SCROLL_FIELD("Scroll Field"),
+    ABOUT_REDESIGN("About Redesign"),
+    PICK_AND_CHOOSE_REDESIGN("Pick & Choose Redesign")
 }
 
 @Composable
@@ -97,6 +112,8 @@ fun UiPlaygroundScreen(navController: NavController, viewModel: FlashcardViewMod
                 PlaygroundExperiment.TEXT_NORMALIZATION -> TextNormalizationPlayground()
                 PlaygroundExperiment.DECK_TILE_REDESIGN -> DeckTileRedesignPlayground()
                 PlaygroundExperiment.SCROLL_FIELD -> ScrollFieldPlayground()
+                PlaygroundExperiment.ABOUT_REDESIGN -> AboutRedesignPlayground(viewModel)
+                PlaygroundExperiment.PICK_AND_CHOOSE_REDESIGN -> PickAndChooseRedesignPlayground()
             }
         }
     }
@@ -1290,6 +1307,98 @@ private fun BoxScope.PlaygroundRevealSheetFab(sheetState: SheetState, scope: Cor
     }
 }
 
+/**
+ * Mockup of the About section restyled after Android Settings' own "About phone" screen — plain
+ * (non-collapsible) section labels, each group rendered as one continuous rounded card with its
+ * rows stacked label-over-value and separated by hairline dividers, instead of the current
+ * expand/collapse subsections with alternating-stripe rows. Preview-only: pulls real device/build
+ * data so it reads like the actual screen, but isn't wired up as a replacement yet.
+ */
+@Composable
+private fun AboutRedesignPlayground(viewModel: FlashcardViewModel) {
+    val dimensions = LocalStudiareDimensions.current
+    val context = LocalContext.current
+
+    val versionNum = remember { BuildConfig.VERSION_NAME.split("-")[0] }
+    val dateFormat = remember { SimpleDateFormat("MM/dd/yy, h:mm a", Locale.getDefault()) }
+    val buildDateString = remember(viewModel.buildTime) { dateFormat.format(Date(viewModel.buildTime)) }
+    val lastExportTimestamp by viewModel.lastExportTimestamp.collectAsState()
+    val lastImportTimestamp by viewModel.lastImportTimestamp.collectAsState()
+    val notAvailableText = getText(R.string.not_available)
+    val formatTimestamp = { timestamp: Long ->
+        if (timestamp == 0L) notAvailableText else dateFormat.format(Date(timestamp))
+    }
+
+    val libraries = remember {
+        listOf(
+            "Jetpack Compose & Material 3" to "User interface",
+            "AndroidX Navigation, Lifecycle & DataStore" to "App structure and preferences",
+            "Room" to "Local database",
+            "Firebase (Auth, Firestore, Analytics, Crashlytics)" to "Sync, sign-in and diagnostics",
+            "Google Play Services Auth" to "Google sign-in",
+            "Ktor" to "Model downloads",
+            "sherpa-onnx" to "Offline speech recognition and synthesis",
+            "Kotlin Coroutines" to "Background work",
+            "Coil" to "Image loading",
+            "Compose Rich Editor" to "Rich text editing",
+            "OpenCSV" to "CSV import and export",
+            "Gson" to "JSON serialization",
+            "Apache Commons Compress & zstd-jni" to "Anki package import",
+            "AndroidX Security Crypto" to "Encrypted preferences",
+            "Compose Shimmer" to "Loading placeholders",
+            "AndroidX Core SplashScreen & ProfileInstaller" to "Startup"
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = dimensions.paddingLarge)
+    ) {
+        Spacer(Modifier.height(dimensions.spacingSmall))
+
+        InfoCardGroup(
+            title = "App",
+            rows = listOf(
+                "App Version" to versionNum,
+                "Build Date" to buildDateString,
+                "Build Type" to if (BuildConfig.DEBUG) "Debug" else "Release",
+                "Version Code" to "${BuildConfig.VERSION_CODE}",
+                "Package" to context.packageName,
+                "Database Version" to "${net.ericclark.studiare.data.DATABASE_VERSION}",
+                "Target / Min SDK" to "${context.applicationInfo.targetSdkVersion} / ${context.applicationInfo.minSdkVersion}"
+            )
+        )
+
+        Spacer(Modifier.height(dimensions.spacingLarge))
+
+        InfoCardGroup(
+            title = "Device",
+            rows = listOf(
+                "Model" to "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}",
+                "Android" to "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})"
+            )
+        )
+
+        Spacer(Modifier.height(dimensions.spacingLarge))
+
+        InfoCardGroup(
+            title = "Backup",
+            rows = listOf(
+                "Last Export" to formatTimestamp(lastExportTimestamp),
+                "Last Import" to formatTimestamp(lastImportTimestamp)
+            )
+        )
+
+        Spacer(Modifier.height(dimensions.spacingLarge))
+
+        InfoCardGroup(title = "Libraries Included", rows = libraries)
+
+        Spacer(Modifier.height(dimensions.paddingLarge))
+    }
+}
+
 @Composable
 private fun PlaygroundSectionLabel(text: String) {
     Text(
@@ -1303,4 +1412,447 @@ private fun PlaygroundSectionLabel(text: String) {
 @Composable
 private fun PlaygroundLabel(text: String) {
     Text(text = text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+private enum class PickChoosePreviewLayout(val label: String) { WIDE("Wide"), COMPACT("Compact") }
+
+private fun sortedPickChooseCards(cards: List<Card>, sortMode: DeckSortMode): List<Card> = when (sortMode) {
+    DeckSortMode.A_TO_Z -> cards.sortedBy { it.front.lowercase() }
+    DeckSortMode.Z_TO_A -> cards.sortedByDescending { it.front.lowercase() }
+    DeckSortMode.ONE_TO_FIVE -> cards.sortedWith(compareBy<Card> { it.difficulty.value }.thenBy { it.front.lowercase() })
+    DeckSortMode.FIVE_TO_ONE -> cards.sortedWith(compareByDescending<Card> { it.difficulty.value }.thenBy { it.front.lowercase() })
+    DeckSortMode.DATE_ADDED_OLD_TO_NEW -> cards.sortedWith(compareBy<Card> { it.createdAt }.thenBy { it.front.lowercase() })
+    DeckSortMode.DATE_ADDED_NEW_TO_OLD -> cards.sortedWith(compareByDescending<Card> { it.createdAt }.thenBy { it.front.lowercase() })
+    DeckSortMode.DATE_MODIFIED_NEW_TO_OLD -> cards.sortedWith(compareByDescending<Card> { it.updatedAt }.thenBy { it.front.lowercase() })
+    DeckSortMode.DATE_MODIFIED_OLD_TO_NEW -> cards.sortedWith(compareBy<Card> { it.updatedAt }.thenBy { it.front.lowercase() })
+}
+
+/**
+ * Pick & Choose (Manual Set Creator) redesign: adds the same sort/filter vocabulary the deck
+ * editors already use ([DeckSortMode] for ordering, [FloatingFilterOverlay] for text + tag +
+ * difficulty + known/unknown filtering) to the Available/Selected word picker, replacing the
+ * flag-color mockup with real tags ([TagChip]) since cards don't carry flags here. "Wide" vs
+ * "Compact" is a manual toggle (not actual window-width detection) so both of
+ * [ManualSetCreatorDialog]'s layout branches can be reviewed side by side on one device.
+ */
+@Composable
+private fun PickAndChooseRedesignPlayground() {
+    val dimensions = LocalStudiareDimensions.current
+
+    val sampleTags = remember {
+        listOf(
+            TagDefinition(name = "Travel", color = "#42A5F5"),
+            TagDefinition(name = "Nature", color = "#66BB6A"),
+            TagDefinition(name = "Emotion", color = "#AB47BC"),
+            TagDefinition(name = "Food", color = "#FFA726")
+        )
+    }
+    val tagLookup = remember(sampleTags) { sampleTags.associateBy { it.name } }
+
+    val sampleCards = remember {
+        val base = System.currentTimeMillis()
+        listOf(
+            Card(front = "CENTRO", tags = listOf("Travel"), difficulty = DifficultySetting.TWO, createdAt = base + 1, updatedAt = base + 40),
+            Card(front = "CHIAVE", tags = listOf("Travel"), difficulty = DifficultySetting.ONE, createdAt = base + 2, updatedAt = base + 10),
+            Card(front = "CIELO", tags = listOf("Nature"), difficulty = DifficultySetting.ONE, createdAt = base + 3, updatedAt = base + 60),
+            Card(front = "CORAGGIO", tags = listOf("Emotion"), difficulty = DifficultySetting.FOUR, createdAt = base + 4, updatedAt = base + 20),
+            Card(front = "ELEMENTO", tags = listOf("Nature"), difficulty = DifficultySetting.THREE, createdAt = base + 5, updatedAt = base + 50),
+            Card(front = "ESTATE", tags = listOf("Nature", "Travel"), difficulty = DifficultySetting.ONE, createdAt = base + 6, updatedAt = base + 15),
+            Card(front = "FIDUCIA", tags = listOf("Emotion"), difficulty = DifficultySetting.FIVE, createdAt = base + 7, updatedAt = base + 70),
+            Card(front = "FINE", tags = emptyList(), difficulty = DifficultySetting.TWO, createdAt = base + 8, updatedAt = base + 5),
+            Card(front = "GENTE", tags = listOf("Emotion"), difficulty = DifficultySetting.THREE, createdAt = base + 9, updatedAt = base + 65),
+            Card(front = "GIOIA", tags = listOf("Emotion"), difficulty = DifficultySetting.TWO, createdAt = base + 10, updatedAt = base + 25),
+            Card(front = "LIBRO", tags = emptyList(), difficulty = DifficultySetting.ONE, createdAt = base + 11, updatedAt = base + 35),
+            Card(front = "MARE", tags = listOf("Nature", "Travel"), difficulty = DifficultySetting.TWO, createdAt = base + 12, updatedAt = base + 45),
+            Card(front = "NOTTE", tags = emptyList(), difficulty = DifficultySetting.THREE, createdAt = base + 13, updatedAt = base + 55),
+            Card(front = "OCEANO", tags = listOf("Nature"), difficulty = DifficultySetting.FOUR, createdAt = base + 14, updatedAt = base + 30),
+            Card(front = "PAROLA", tags = emptyList(), difficulty = DifficultySetting.TWO, createdAt = base + 15, updatedAt = base + 12),
+            Card(front = "VIAGGIO", tags = listOf("Travel"), difficulty = DifficultySetting.FIVE, createdAt = base + 16, updatedAt = base + 75)
+        )
+    }
+
+    var previewLayout by remember { mutableStateOf(PickChoosePreviewLayout.WIDE) }
+    var setName by remember { mutableStateOf("Italian Vocab — Set 2") }
+    var cardToPreview by remember { mutableStateOf<Card?>(null) }
+    var sortMode by remember { mutableStateOf(DeckSortMode.A_TO_Z) }
+    var filterOverlayVisible by remember { mutableStateOf(false) }
+    var filterText by remember { mutableStateOf("") }
+    val selectedTagNames = remember { mutableStateListOf<String>() }
+    var selectedDifficulty by remember { mutableStateOf<Int?>(null) }
+    val selectedKnownStates = remember { mutableStateListOf<Boolean>() }
+    val selectedIds = remember { mutableStateListOf(sampleCards.last().id) }
+    // Compact's split-view pane divider: how tall the Selected pane is, in px, dragged between
+    // minPanePx and maxPanePx. The Available pane always gets whatever's left of the fixed total.
+    val density = LocalDensity.current
+    val totalListHeightDp = 440.dp
+    val dividerHeightDp = 28.dp
+    val minPanePx = with(density) { 70.dp.toPx() }
+    val maxPanePx = with(density) { (totalListHeightDp - dividerHeightDp - 70.dp).toPx() }
+    var selectedPanePx by remember { mutableFloatStateOf(with(density) { 170.dp.toPx() }.coerceIn(minPanePx, maxPanePx)) }
+
+    fun matches(card: Card): Boolean {
+        if (filterText.isNotBlank() && !card.front.contains(filterText, ignoreCase = true)) return false
+        if (selectedTagNames.isNotEmpty() && card.tags.none { it in selectedTagNames }) return false
+        if (selectedDifficulty != null && card.difficulty.value != selectedDifficulty) return false
+        if (selectedKnownStates.isNotEmpty() && card.isKnown !in selectedKnownStates) return false
+        return true
+    }
+
+    val matchingCards = sampleCards.filter(::matches)
+    val available = sortedPickChooseCards(matchingCards.filter { it.id !in selectedIds }, sortMode)
+    val selected = sortedPickChooseCards(sampleCards.filter { it.id in selectedIds && matches(it) }, sortMode)
+    val activeFilterCount = selectedTagNames.size + (if (selectedDifficulty != null) 1 else 0) + selectedKnownStates.size
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(dimensions.paddingLarge),
+        verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
+    ) {
+        PlaygroundSectionLabel("Preview width")
+        TypedChipRow(
+            items = PickChoosePreviewLayout.entries,
+            selected = previewLayout,
+            labelFor = { it.label },
+            onSelected = { previewLayout = it }
+        )
+
+        val frameModifier = if (previewLayout == PickChoosePreviewLayout.COMPACT) {
+            Modifier.widthIn(max = 420.dp).align(Alignment.CenterHorizontally)
+        } else {
+            Modifier.fillMaxWidth()
+        }
+
+        Card(
+            shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            modifier = frameModifier
+        ) {
+            Column(modifier = Modifier.padding(dimensions.paddingLarge), verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)) {
+                Text("Pick & Choose", style = MaterialTheme.typography.headlineSmall)
+                // Was a static subtitle — the redesign had no way to name/rename the set at all,
+                // so this is now the same inline OutlinedTextField shape DeckEditorSettings uses
+                // for Deck Name.
+                OutlinedTextField(
+                    value = setName,
+                    onValueChange = { setName = it },
+                    label = { Text("Set Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                )
+
+                if (previewLayout == PickChoosePreviewLayout.WIDE) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        // One scrolling row, never wrapping — plain Row + horizontalScroll instead
+                        // of StableWrapChipRows (which wraps onto new lines), since there's always
+                        // enough width here to scroll rather than stack.
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+                        ) {
+                            DeckSortMode.entries.forEach { option ->
+                                SequencedSelectionChip(
+                                    selected = option == sortMode,
+                                    onClick = { sortMode = option },
+                                    label = { Text(option.asString(), maxLines = 1, softWrap = false) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(dimensions.spacingSmall))
+                        BadgedBox(badge = { if (activeFilterCount > 0) Badge { Text("$activeFilterCount") } }) {
+                            FilledTonalIconButton(onClick = { filterOverlayVisible = true }) {
+                                Icon(Icons.Default.FilterList, contentDescription = getText(R.string.filter))
+                            }
+                        }
+                    }
+                } else {
+                    // Compact: sort uses the same labeled ExposedDropdownMenuBox pattern the
+                    // export dialog's format picker uses (single-pick, closes on selection);
+                    // filter reverts to the same badged icon button + floating overlay wide
+                    // uses, at the end of the same row.
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        PickChooseSortDropdown(
+                            sortMode = sortMode,
+                            onSortModeChange = { sortMode = it },
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(dimensions.spacingSmall))
+                        BadgedBox(badge = { if (activeFilterCount > 0) Badge { Text("$activeFilterCount") } }) {
+                            FilledTonalIconButton(onClick = { filterOverlayVisible = true }) {
+                                Icon(Icons.Default.FilterList, contentDescription = getText(R.string.filter))
+                            }
+                        }
+                    }
+                }
+
+                if (previewLayout == PickChoosePreviewLayout.WIDE) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)) {
+                        PickChooseColumn(
+                            title = "${getText(R.string.available)} (${available.size})",
+                            cards = available,
+                            tagLookup = tagLookup,
+                            modifier = Modifier.weight(1f),
+                            isSelected = false,
+                            onToggle = { card -> selectedIds.add(card.id) },
+                            onLongPress = { card -> cardToPreview = card }
+                        )
+                        PickChooseColumn(
+                            title = "${getText(R.string.selected_label)} (${selected.size})",
+                            cards = selected,
+                            tagLookup = tagLookup,
+                            modifier = Modifier.weight(1f),
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            isSelected = true,
+                            onToggle = { card -> selectedIds.remove(card.id) },
+                            onLongPress = { card -> cardToPreview = card }
+                        )
+                    }
+                } else {
+                    // No tabs — both panes stay visible at once, split by a draggable divider
+                    // instead of switching between them, so there's no single-list view to toggle.
+                    val selectedPaneHeightDp = with(density) { selectedPanePx.toDp() }
+                    val availablePaneHeightDp = totalListHeightDp - dividerHeightDp - selectedPaneHeightDp
+
+                    PickChooseColumn(
+                        title = "${getText(R.string.selected_label)} (${selected.size})",
+                        cards = selected,
+                        tagLookup = tagLookup,
+                        listModifier = Modifier.fillMaxWidth().height(selectedPaneHeightDp),
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        isSelected = true,
+                        onToggle = { card -> selectedIds.remove(card.id) },
+                        onLongPress = { card -> cardToPreview = card }
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(dividerHeightDp)
+                            .draggable(
+                                orientation = Orientation.Vertical,
+                                state = rememberDraggableState { delta ->
+                                    selectedPanePx = (selectedPanePx + delta).coerceIn(minPanePx, maxPanePx)
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(40.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.outlineVariant)
+                        )
+                    }
+
+                    PickChooseColumn(
+                        title = "${getText(R.string.available)} (${available.size})",
+                        cards = available,
+                        tagLookup = tagLookup,
+                        listModifier = Modifier.fillMaxWidth().height(availablePaneHeightDp),
+                        isSelected = false,
+                        onToggle = { card -> selectedIds.add(card.id) },
+                        onLongPress = { card -> cardToPreview = card }
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = {}) { Text(getText(R.string.cancel)) }
+                    Spacer(Modifier.width(dimensions.spacingSmall))
+                    Button(onClick = {}, enabled = selected.isNotEmpty()) { Text(getText(R.string.save_set)) }
+                }
+            }
+        }
+    }
+
+    FloatingFilterOverlay(
+        visible = filterOverlayVisible,
+        filterText = filterText,
+        onFilterTextChange = { filterText = it },
+        onDismiss = { filterOverlayVisible = false },
+        availableTags = sampleTags,
+        selectedTags = selectedTagNames.toSet(),
+        onToggleTag = { tag -> if (tag in selectedTagNames) selectedTagNames.remove(tag) else selectedTagNames.add(tag) },
+        showQuickFilters = true,
+        selectedDifficulty = selectedDifficulty,
+        onDifficultySelected = { selectedDifficulty = it },
+        selectedKnownStates = selectedKnownStates.toSet(),
+        onToggleKnown = { known -> if (known in selectedKnownStates) selectedKnownStates.remove(known) else selectedKnownStates.add(known) }
+    )
+
+    // Same full-screen card viewer a long-press opens on a study-session card — reused as-is
+    // here for a long-press on a Pick & Choose row, showing the card's front side + its notes.
+    cardToPreview?.let { card ->
+        FullScreenCardViewerDialog(
+            text = card.frontRichText ?: card.front,
+            isRichText = card.frontRichText != null,
+            notes = card.frontNotes,
+            tags = card.tags.mapNotNull { tagLookup[it] },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            onDismiss = { cardToPreview = null }
+        )
+    }
+}
+
+/**
+ * Compact layout's sort control — the exact labeled `ExposedDropdownMenuBox` +
+ * `DropdownMenu` pattern [ExportDecksDialog]'s format picker uses (see
+ * `exposed_dropdown_menu_pattern.md`): a single-pick field that closes the menu on selection,
+ * with the selected row's tertiary-container "pill" + checkmark the same as that pattern.
+ */
+@Composable
+private fun PickChooseSortDropdown(sortMode: DeckSortMode, onSortModeChange: (DeckSortMode) -> Unit, modifier: Modifier = Modifier) {
+    val dimensions = LocalStudiareDimensions.current
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    ExposedDropdownMenuBox(
+        expanded = menuExpanded,
+        onExpandedChange = { menuExpanded = it },
+        modifier = modifier
+    ) {
+        OutlinedTextField(
+            value = sortMode.asString(),
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(getText(R.string.sort)) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuExpanded) },
+            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+            textStyle = MaterialTheme.typography.bodyLarge,
+            singleLine = true,
+            modifier = Modifier
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth()
+        )
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+        ) {
+            DeckSortMode.entries.forEach { option ->
+                val isSelected = option == sortMode
+                DropdownMenuItem(
+                    text = { Text(option.asString()) },
+                    onClick = { onSortModeChange(option); menuExpanded = false },
+                    trailingIcon = if (isSelected) { { Icon(Icons.Filled.Check, contentDescription = null) } } else null,
+                    colors = if (isSelected) {
+                        MenuDefaults.itemColors(
+                            textColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            trailingIconColor = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    } else {
+                        MenuDefaults.itemColors()
+                    },
+                    modifier = Modifier
+                        .padding(horizontal = dimensions.spacingSmall)
+                        .let {
+                            if (isSelected) it.clip(RoundedCornerShape(dimensions.cornerRadiusMedium)).background(MaterialTheme.colorScheme.tertiaryContainer)
+                            else it
+                        }
+                )
+            }
+        }
+    }
+}
+
+// Matches SettingsComponents.kt's private InfoGroupCornerLarge/Small exactly, for the same
+// "About phone"-style joined-card look: only the group's outer top/bottom edge gets the large
+// radius, every other corner (including each row's own opposite edge) stays small.
+private val PickChooseCardCornerLarge = 24.dp
+private val PickChooseCardCornerSmall = 4.dp
+
+@Composable
+private fun PickChooseColumn(
+    title: String?,
+    cards: List<Card>,
+    tagLookup: Map<String, TagDefinition>,
+    modifier: Modifier = Modifier,
+    // Defaults to the old wrap-with-a-cap behavior (wide/tabbed-compact callers); the
+    // draggable-split compact layout instead passes an exact `.height(...)` here so each pane
+    // occupies precisely its share of the divider-adjusted total.
+    listModifier: Modifier = Modifier.heightIn(max = 360.dp),
+    containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    isSelected: Boolean,
+    onToggle: (Card) -> Unit,
+    onLongPress: (Card) -> Unit
+) {
+    val dimensions = LocalStudiareDimensions.current
+    Column(modifier = modifier) {
+        if (title != null) {
+            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = dimensions.spacingSmall))
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(listModifier)
+                .verticalScroll(rememberScrollState()),
+            // A 2dp gap instead of spacingSmall, same as InfoCardGroup, so the stack of cards
+            // reads as one continuous rounded group rather than fully separate cards.
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (cards.isEmpty()) {
+                Text(
+                    "No words match the current search and filters.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(dimensions.paddingSmall)
+                )
+            }
+            cards.forEachIndexed { index, card ->
+                val isFirst = index == 0
+                val isLast = index == cards.lastIndex
+                val shape = RoundedCornerShape(
+                    topStart = if (isFirst) PickChooseCardCornerLarge else PickChooseCardCornerSmall,
+                    topEnd = if (isFirst) PickChooseCardCornerLarge else PickChooseCardCornerSmall,
+                    bottomStart = if (isLast) PickChooseCardCornerLarge else PickChooseCardCornerSmall,
+                    bottomEnd = if (isLast) PickChooseCardCornerLarge else PickChooseCardCornerSmall
+                )
+                Card(
+                    shape = shape,
+                    colors = CardDefaults.cardColors(containerColor = containerColor),
+                    // The whole card toggles add/remove now, not just its trailing button (the
+                    // button stays only as a visual affordance of which way tapping will go), and
+                    // a long-press opens the same full-screen card viewer study sessions use.
+                    modifier = Modifier.fillMaxWidth().combinedClickable(
+                        onClick = { onToggle(card) },
+                        onLongClick = { onLongPress(card) }
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.paddingMedium, vertical = dimensions.paddingSmall),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Front text + tags share one scrollable row instead of stacking, so a
+                        // long front/tag combination scrolls horizontally in place instead of
+                        // wrapping or growing the card's height; the toggle button stays pinned
+                        // outside this scrollable area.
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+                        ) {
+                            Text(card.front, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                            card.tags.forEach { tagName ->
+                                val def = tagLookup[tagName]
+                                TagChip(text = tagName, colorHex = def?.color ?: "#9E9E9E")
+                            }
+                        }
+                        Spacer(Modifier.width(dimensions.spacingSmall))
+                        IconButton(onClick = { onToggle(card) }) {
+                            Icon(
+                                if (isSelected) Icons.Default.Remove else Icons.Default.Add,
+                                contentDescription = getText(if (isSelected) R.string.card_remove else R.string.card_add)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

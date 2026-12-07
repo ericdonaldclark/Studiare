@@ -273,6 +273,7 @@ class MainActivity : ComponentActivity() {
                 viewModel(factory = FlashcardViewModelFactory(context.applicationContext as Application))
 
             val themeMode by viewModel.themeMode.collectAsState()
+            val useSystemTheme by viewModel.useSystemTheme.collectAsState()
             val customColors by viewModel.customThemeColors.collectAsState()
 
             splashScreen.setKeepOnScreenCondition {
@@ -404,8 +405,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val isDark = isSystemInDarkTheme()
-            val resolvedColorScheme = when (themeMode) {
+            val systemIsDark = isSystemInDarkTheme()
+            // While "Use system theme" is on, the Light/Dark/B&W/Custom picker is disabled in
+            // Settings and ignored here too — the app just follows the device's own light/dark
+            // setting with the standard Material palette, same as a fresh install.
+            val resolvedColorScheme = if (useSystemTheme) null else when (themeMode) {
                 ThemeMode.BLACK_AND_WHITE -> BlackAndWhiteColorScheme
                 ThemeMode.CUSTOM -> remember(customColors) {
                     val customBackground = parseHexColor(customColors.background)
@@ -426,7 +430,7 @@ class MainActivity : ComponentActivity() {
             }
 
             StudiareTheme(
-                darkTheme = themeMode == ThemeMode.DARK,
+                darkTheme = if (useSystemTheme) systemIsDark else themeMode == ThemeMode.DARK,
                 customColorScheme = resolvedColorScheme,
                 reducedMotion = reducedMotionActive,
                 content = content

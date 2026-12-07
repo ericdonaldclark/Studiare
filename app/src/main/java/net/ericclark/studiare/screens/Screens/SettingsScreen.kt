@@ -31,11 +31,13 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -97,6 +99,7 @@ import net.ericclark.studiare.screens.Dialogs.SavedPreferencesDialog
 import net.ericclark.studiare.screens.Dialogs.TextNormalizationDialog
 import net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup
 import net.ericclark.studiare.screens.UI_Components.ExpressiveDropdownMenuField
+import net.ericclark.studiare.screens.UI_Components.InfoCardGroup
 import net.ericclark.studiare.screens.UI_Components.KeyboardShortcutSettingsContent
 import net.ericclark.studiare.screens.UI_Components.ModeDefaultsSettingsContent
 import net.ericclark.studiare.screens.UI_Components.DeckOptionsCategoryContent
@@ -105,13 +108,14 @@ import net.ericclark.studiare.screens.UI_Components.SettingSwitchItem
 import net.ericclark.studiare.screens.UI_Components.SettingsCategoryRow
 import net.ericclark.studiare.screens.UI_Components.SettingsInfoRow
 import net.ericclark.studiare.screens.UI_Components.SettingsSegmentedSetting
-import net.ericclark.studiare.screens.UI_Components.SettingsSubsection
 import net.ericclark.studiare.screens.UI_Components.VoiceLanguageRow
 
 internal data class SettingCategoryData(
     val id: String,
     val title: String,
-    val subtitle: String?,
+    /** The names of this category's sections, in display order — [SettingsCategoryRow] (compact
+     * mode's category list) joins as many as fit on one line, followed by "N More" for the rest. */
+    val subtitle: List<String>,
     val content: @Composable () -> Unit
 )
 
@@ -123,6 +127,7 @@ internal data class AppToolsSubCategory(
     val title: String,
     val subtitle: String
 )
+
 
 @SuppressLint("LocalContextGetResourceValueCall")
 @Composable
@@ -599,35 +604,38 @@ fun SettingsScreen(
         SettingCategoryData(
             id = "customization",
             title = getText(R.string.customization),
-            subtitle = stringResource(R.string.customization_subtitle, themeName, spacingName),
+            subtitle = listOf(
+                getText(R.string.theme), getText(R.string.spacing), getText(R.string.layout_header),
+                getText(R.string.loading_header), getText(R.string.motion_header), getText(R.string.editor_header)
+            ),
             content = { CustomizationCategoryContent(viewModel) { showCustomThemeDialog = true } }
         ),
         if (hasHardwareKeyboard) {
             SettingCategoryData(
                 id = "keyboard",
                 title = getText(R.string.keyboard_settings_title),
-                subtitle = getText(R.string.keyboard_settings_subtitle),
+                subtitle = listOf(getText(R.string.keyboard_settings_subtitle)),
                 content = { KeyboardShortcutSettingsContent(viewModel) }
             )
         } else null,
         SettingCategoryData(
             id = "mode_defaults",
             title = getText(R.string.mode_defaults_title),
-            subtitle = getText(R.string.mode_defaults_subtitle),
+            subtitle = listOf(getText(R.string.mode_defaults_subtitle)),
             content = { ModeDefaultsSettingsContent(viewModel, snackbarHostState) }
         ),
         SettingCategoryData(
             id = "backup",
             title = getText(R.string.backup_and_sync),
-            subtitle = if (!isBackendConnected) "Not set up" else if (isUserAnonymous) getText(R.string.offline_mode) else stringResource(R.string.connected_as, userEmail ?: ""),
+            subtitle = listOf(
+                getText(R.string.media_storage_header), getText(R.string.cloud_sync_section_title), getText(R.string.automatic_backups)
+            ),
             content = { BackupSyncCategoryContent(viewModel, isImportingJson, jsonPickerLauncher, snackbarHostState) }
         ),
         SettingCategoryData(
             id = "audio_voice",
             title = getText(R.string.audio_voice_category),
-            subtitle = "${stringResource(R.string.downloaded_count, downloadedCount, detectedLanguages.size)} • " +
-                (currentWhisperSize?.let { stringResource(R.string.speech_recognition_subtitle_active, it.asString()) }
-                    ?: getText(R.string.speech_recognition_subtitle_none)),
+            subtitle = listOf(getText(R.string.audio_output), getText(R.string.speech_recognition_category)),
             content = {
                 AudioVoiceCategoryContent(
                     viewModel = viewModel,
@@ -647,17 +655,16 @@ fun SettingsScreen(
         SettingCategoryData(
             id = "deck_options",
             title = getText(R.string.deck_options_title),
-            subtitle = getText(R.string.deck_options_subtitle),
+            subtitle = listOf(
+                getText(R.string.sort_card_order), getText(R.string.default_prompt_side),
+                getText(R.string.language_set), getText(R.string.case_normalization)
+            ),
             content = { DeckOptionsCategoryContent(viewModel, snackbarHostState) }
         ),
         SettingCategoryData(
             id = "tags",
             title = getText(R.string.tags_and_templates),
-            subtitle = stringResource(
-                R.string.tags_and_templates_defined_format,
-                pluralStringResource(R.plurals.tags_count_label, tags.size, tags.size),
-                pluralStringResource(R.plurals.templates_count_label, templateSets.size, templateSets.size)
-            ),
+            subtitle = listOf(getText(R.string.tags_section_title), getText(R.string.templates_section_title)),
             content = {
                 TagsCategoryContent(
                     viewModel, tags, tagToEditState, tagToCleanupState, showTagEditorState,
@@ -670,7 +677,7 @@ fun SettingsScreen(
         SettingCategoryData(
             id = "app_tools_info",
             title = getText(R.string.app_tools_and_info),
-            subtitle = getText(if (isDebug) R.string.app_tools_and_info_subtitle else R.string.app_tools_and_info_subtitle_no_debug),
+            subtitle = appToolsSubCategories.map { it.title },
             content = {
                 AppToolsAndInfoCategoryContent(
                     viewModel = viewModel,
@@ -767,6 +774,20 @@ fun SettingsScreen(
                     viewModel.setSettingsOpenCategoryId(categories.getOrNull(selectedWideCategoryIndex)?.id)
                 }
                 previousWindowWidthSizeClass = windowWidthSizeClass
+            }
+
+            // Wide layout's content pane is driven by selectedWideCategoryIndex, not
+            // openCategoryId (that's compact's own "which category is drilled into" state) — so
+            // a caller that only sets openCategoryId, like universal search's SETTING/TAG/TEMPLATE
+            // navigation, otherwise lands on whatever category selectedWideCategoryIndex already
+            // held (index 0 by default) instead of the one it asked for. Keep the wide index in
+            // sync whenever openCategoryId changes while already wide, same resolution the
+            // fold-transition effect above already does for the expand case.
+            LaunchedEffect(openCategoryId, isWideLayout) {
+                if (isWideLayout && openCategoryId != null) {
+                    val idx = categories.indexOfFirst { it.id == openCategoryId }
+                    if (idx >= 0) viewModel.setSettingsSelectedWideCategoryIndex(idx)
+                }
             }
 
             val motionScheme = MaterialTheme.motionScheme
@@ -1147,63 +1168,67 @@ private fun AboutCategoryContent(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    Column {
-        SettingsSubsection("App") {
-            SettingsInfoRow(
-                "App Version",
-                versionNum,
-                isAlternate = false,
-                onClick = {
-                    appVersionTapCount++
-                    // == 7, not >=, so the snackbar only fires on the tap that actually flips
-                    // isDebug — further taps past 7 would otherwise requeue it every time.
-                    if (appVersionTapCount == 7) {
-                        viewModel.enableDebugMode()
-                        scope.launch {
-                            val result = snackbarHostState.showSnackbar(
-                                message = debugModeEnabledMessage,
-                                actionLabel = debugModeEnabledAction
-                            )
-                            if (result == SnackbarResult.ActionPerformed) {
-                                onOpenDebugSettings()
+    Column(
+        modifier = Modifier.padding(horizontal = dimensions.paddingLarge),
+        verticalArrangement = Arrangement.spacedBy(dimensions.spacingLarge)
+    ) {
+        InfoCardGroup(
+            title = "App",
+            rows = listOf(
+                "App Version" to versionNum,
+                "Build Date" to buildDateString,
+                "Build Type" to if (BuildConfig.DEBUG) "Debug" else "Release",
+                "Version Code" to "${BuildConfig.VERSION_CODE}",
+                "Package" to context.packageName,
+                "Database Version" to "${net.ericclark.studiare.data.DATABASE_VERSION}",
+                "Target / Min SDK" to "${context.applicationInfo.targetSdkVersion} / ${context.applicationInfo.minSdkVersion}"
+            ),
+            // Only the "App Version" row (index 0) gets a tap handler — the 7-tap debug-mode
+            // Easter egg mirroring Android's own build-number trick.
+            rowOnClick = { index ->
+                val handler: (() -> Unit)? = if (index != 0) null else {
+                    {
+                        appVersionTapCount++
+                        // == 7, not >=, so the snackbar only fires on the tap that actually flips
+                        // isDebug — further taps past 7 would otherwise requeue it every time.
+                        if (appVersionTapCount == 7) {
+                            viewModel.enableDebugMode()
+                            scope.launch {
+                                val result = snackbarHostState.showSnackbar(
+                                    message = debugModeEnabledMessage,
+                                    actionLabel = debugModeEnabledAction
+                                )
+                                if (result == SnackbarResult.ActionPerformed) {
+                                    onOpenDebugSettings()
+                                }
                             }
                         }
                     }
                 }
-            )
-            SettingsInfoRow("Build Date", buildDateString, isAlternate = true)
-            SettingsInfoRow("Build Type", if (BuildConfig.DEBUG) "Debug" else "Release", isAlternate = false)
-            SettingsInfoRow("Version Code", "${BuildConfig.VERSION_CODE}", isAlternate = true)
-            SettingsInfoRow("Package", context.packageName, isAlternate = false)
-            SettingsInfoRow("Database Version", "${net.ericclark.studiare.data.DATABASE_VERSION}", isAlternate = true)
-            SettingsInfoRow("Target / Min SDK", "${context.applicationInfo.targetSdkVersion} / ${context.applicationInfo.minSdkVersion}", isAlternate = false)
-
-        }
-
-        SettingsSubsection("Device") {
-            SettingsInfoRow("Model", "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}", isAlternate = false)
-            SettingsInfoRow("Android", "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})", isAlternate = true)
-            SettingsInfoRow("Width size class", windowWidthSizeClass.toString(), isAlternate = false)
-            SettingsInfoRow("Height size class", windowHeightSizeClass.toString(), isAlternate = true)
-            SettingsInfoRow(getText(R.string.window_size), "${androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp} × ${androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp} dp", isAlternate = false)
-
-        }
-
-        SettingsSubsection("Backup") {
-            SettingsInfoRow("Last Export", formatTimestamp(lastExportTimestamp, context), isAlternate = false)
-            SettingsInfoRow("Last Import", formatTimestamp(lastImportTimestamp, context), isAlternate = true)
-
-        }
-
-        SettingsSubsection("Libraries Included") {
-            libraries.forEachIndexed { index, (name, purpose) ->
-                ListItem(
-                    headlineContent = { Text(name) },
-                    supportingContent = { Text(purpose) },
-                    colors = ListItemDefaults.colors(containerColor = if (index % 2 == 1) MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.4f) else Color.Transparent)
-                )
+                handler
             }
-        }
+        )
+
+        InfoCardGroup(
+            title = "Device",
+            rows = listOf(
+                "Model" to "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}",
+                "Android" to "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})",
+                "Width size class" to windowWidthSizeClass.toString(),
+                "Height size class" to windowHeightSizeClass.toString(),
+                getText(R.string.window_size) to "${androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp} × ${androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp} dp"
+            )
+        )
+
+        InfoCardGroup(
+            title = "Backup",
+            rows = listOf(
+                "Last Export" to formatTimestamp(lastExportTimestamp, context),
+                "Last Import" to formatTimestamp(lastImportTimestamp, context)
+            )
+        )
+
+        InfoCardGroup(title = "Libraries Included", rows = libraries)
     }
 }
 
@@ -1419,45 +1444,57 @@ private fun InfoCategoryContent(
     cardStats: FlashcardViewModel.CardStats,
     storageUsage: Pair<Long, Long>
 ) {
-    Column {
-        SettingsSubsection("Collection") {
-            SettingsInfoRow(getText(R.string.total_decks), "$totalDecks", isAlternate = false)
-            SettingsInfoRow(getText(R.string.total_sets), "$totalSets", isAlternate = true)
-            SettingsInfoRow(getText(R.string.total_cards), "$totalCards", isAlternate = false)
-            SettingsInfoRow("Tags", "$tagCount", isAlternate = true)
-            SettingsInfoRow("Collections", "$collectionCount", isAlternate = false)
+    val dimensions = LocalStudiareDimensions.current
+    Column(
+        modifier = Modifier.padding(horizontal = dimensions.paddingLarge),
+        verticalArrangement = Arrangement.spacedBy(dimensions.spacingLarge)
+    ) {
+        InfoCardGroup(
+            title = "Collection",
+            rows = listOf(
+                getText(R.string.total_decks) to "$totalDecks",
+                getText(R.string.total_sets) to "$totalSets",
+                getText(R.string.total_cards) to "$totalCards",
+                "Tags" to "$tagCount",
+                "Collections" to "$collectionCount"
+            )
+        )
 
-        }
+        InfoCardGroup(
+            title = "Study Activity",
+            rows = listOf(
+                "Saved sessions" to "$activeSessionCount",
+                "Total reviews" to "${cardStats.totalReviews}",
+                "Cards reviewed today" to "${cardStats.reviewedToday}"
+            )
+        )
 
-        SettingsSubsection("Study Activity") {
-            SettingsInfoRow("Saved sessions", "$activeSessionCount", isAlternate = false)
-            SettingsInfoRow("Total reviews", "${cardStats.totalReviews}", isAlternate = true)
-            SettingsInfoRow("Cards reviewed today", "${cardStats.reviewedToday}", isAlternate = false)
+        InfoCardGroup(
+            title = "Card Status",
+            rows = listOf(
+                FsrsState.NEW.asString() to "${cardStats.newCards}",
+                FsrsState.LEARNING.asString() to "${cardStats.learning}",
+                FsrsState.REVIEW.asString() to "${cardStats.review}",
+                FsrsState.RELEARNING.asString() to "${cardStats.relearning}",
+                getText(R.string.suspended) to "${cardStats.suspended}",
+                "Known" to if (totalCards > 0) "${cardStats.known} (${cardStats.known * 100 / totalCards}%)" else "0"
+            )
+        )
 
-        }
+        InfoCardGroup(
+            title = "Difficulty Spread",
+            rows = DifficultySetting.entries.map { level -> level.asString() to "${cardStats.difficultyCounts[level] ?: 0}" },
+            rowValueColor = { MaterialTheme.colorScheme.tertiary }
+        )
 
-        SettingsSubsection("Card Status") {
-            SettingsInfoRow(FsrsState.NEW.asString(), "${cardStats.newCards}", isAlternate = false)
-            SettingsInfoRow(FsrsState.LEARNING.asString(), "${cardStats.learning}", isAlternate = true)
-            SettingsInfoRow(FsrsState.REVIEW.asString(), "${cardStats.review}", isAlternate = false)
-            SettingsInfoRow(FsrsState.RELEARNING.asString(), "${cardStats.relearning}", isAlternate = true)
-            SettingsInfoRow(getText(R.string.suspended), "${cardStats.suspended}", isAlternate = false)
-            SettingsInfoRow("Known", if (totalCards > 0) "${cardStats.known} (${cardStats.known * 100 / totalCards}%)" else "0", isAlternate = true)
-
-        }
-
-        SettingsSubsection("Difficulty Spread") {
-            DifficultySetting.entries.forEachIndexed { index, level ->
-                SettingsInfoRow(level.asString(), "${cardStats.difficultyCounts[level] ?: 0}", isAlternate = index % 2 == 1, valueColor = MaterialTheme.colorScheme.tertiary)
-            }
-
-        }
-
-        SettingsSubsection("Storage Used") {
-            SettingsInfoRow("Database", formatBytes(storageUsage.first), isAlternate = false)
-            SettingsInfoRow("Downloaded files & cache", formatBytes(storageUsage.second), isAlternate = true)
-            SettingsInfoRow("Total", formatBytes(storageUsage.first + storageUsage.second), isAlternate = false)
-        }
+        InfoCardGroup(
+            title = "Storage Used",
+            rows = listOf(
+                "Database" to formatBytes(storageUsage.first),
+                "Downloaded files & cache" to formatBytes(storageUsage.second),
+                "Total" to formatBytes(storageUsage.first + storageUsage.second)
+            )
+        )
     }
 }
 
@@ -1490,7 +1527,7 @@ private fun TagsCategoryContent(
     val dimensions = LocalStudiareDimensions.current
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val isWideSettingsLayout = windowWidthSizeClass >= WindowWidthSizeClass.Expanded
-    val sortTagsByDateCreated by viewModel.sortTagsByDateCreated.collectAsState()
+    val sortTagsMode by viewModel.sortTagsMode.collectAsState()
     val sortTemplatesByDateCreated by viewModel.sortTemplatesByDateCreated.collectAsState()
     val tagNormalization by viewModel.tagNormalization.collectAsState()
     var showTagNormalizationDialog by remember { mutableStateOf(false) }
@@ -1525,11 +1562,20 @@ private fun TagsCategoryContent(
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(bottom = dimensions.paddingSmall)
         )
-        SettingSwitchItem(
-            getText(R.string.sort_tags_by_date_created),
-            getText(R.string.sort_tags_by_date_created_desc),
-            sortTagsByDateCreated
-        ) { viewModel.setSortTagsByDateCreated(it) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+        ) {
+            TagSortMode.entries.forEach { option ->
+                SequencedSelectionChip(
+                    selected = option == sortTagsMode,
+                    onClick = { viewModel.setSortTagsMode(option) },
+                    label = { Text(option.asString(), maxLines = 1, softWrap = false) }
+                )
+            }
+        }
         Spacer(Modifier.height(dimensions.spacingSmall))
 
         if (tags.isEmpty()) {
@@ -1542,7 +1588,12 @@ private fun TagsCategoryContent(
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val sortedTags = if (sortTagsByDateCreated) tags.sortedByDescending { it.createdAt } else tags.sortedBy { it.name.lowercase() }
+                val sortedTags = when (sortTagsMode) {
+                    TagSortMode.A_TO_Z -> tags.sortedBy { it.name.lowercase() }
+                    TagSortMode.Z_TO_A -> tags.sortedByDescending { it.name.lowercase() }
+                    TagSortMode.OLDEST_TO_NEWEST -> tags.sortedBy { it.createdAt }
+                    TagSortMode.NEWEST_TO_OLDEST -> tags.sortedByDescending { it.createdAt }
+                }
                 sortedTags.forEach { tag ->
                     val tagRowRequester = remember(tag.id) { BringIntoViewRequester() }
                     var tagRowSize by remember(tag.id) { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
@@ -2035,6 +2086,7 @@ private fun CustomizationCategoryContent(
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val windowHeightSizeClass = LocalWindowHeightSizeClass.current
     val themeMode by viewModel.themeMode.collectAsState()
+    val useSystemTheme by viewModel.useSystemTheme.collectAsState()
     val spacingMode by viewModel.spacingMode.collectAsState()
     val storedDeckSetsDisplayMode by viewModel.deckSetsDisplayMode.collectAsState()
     val storedTreeLargeScreenLayout by viewModel.treeLargeScreenLayout.collectAsState()
@@ -2057,15 +2109,29 @@ private fun CustomizationCategoryContent(
             modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.theme, dimensions.cornerRadiusMedium),
             title = { Text(getText(R.string.theme), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall)) }
         ) { segmentedModifier ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = segmentedModifier.fillMaxWidth().padding(bottom = dimensions.spacingSmall)
+            ) {
+                Text(getText(R.string.use_system_theme), style = MaterialTheme.typography.bodyLarge)
+                StudiareSwitch(checked = useSystemTheme, onCheckedChange = { viewModel.setUseSystemTheme(it) })
+            }
             val themes = listOf(
                 getText(R.string.light_mode) to 0,
                 getText(R.string.dark_mode) to 1,
                 getText(R.string.bw_mode) to 2,
                 getText(R.string.custom) to 3
             )
+            // While following the system theme, the group shows whichever of Light/Dark is
+            // actually in effect right now (not whatever was last manually picked) — Light and
+            // Dark are the only two the system can resolve to, so B&W/Custom never highlight here.
+            val displayedThemeMode = if (useSystemTheme) {
+                if (isSystemInDarkTheme()) ThemeMode.DARK else ThemeMode.LIGHT
+            } else themeMode
             ConnectedButtonGroup(
                 items = themes.map { it.second },
-                selected = themeMode,
+                selected = displayedThemeMode,
                 onSelected = { mode -> if (mode == 3) onShowCustomThemeDialog() else viewModel.setThemeMode(mode) },
                 labelFor = { mode -> themes.first { it.second == mode }.first },
                 iconFor = { mode, checked ->
@@ -2076,7 +2142,8 @@ private fun CustomizationCategoryContent(
                     }
                 },
                 modifier = segmentedModifier.padding(bottom = dimensions.spacingMedium),
-                equalWidth = false
+                equalWidth = false,
+                enabled = !useSystemTheme
             )
         }
 
@@ -2521,7 +2588,7 @@ private fun BackupSyncCategoryContent(
                                         CircularWavyProgressIndicator(modifier = Modifier.size(28.dp))
                                         Spacer(Modifier.height(8.dp))
                                         Text(
-                                            text = "Syncing with cloud...",
+                                            text = getText(R.string.syncing_with_cloud),
                                             style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.colorScheme.primary
                                         )

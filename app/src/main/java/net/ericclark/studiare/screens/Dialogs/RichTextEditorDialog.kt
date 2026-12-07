@@ -139,7 +139,7 @@ private fun ColorSwatch(color: Color?, selected: Boolean, onClick: () -> Unit) {
         if (color == null) {
             Icon(
                 Icons.Default.FormatColorReset,
-                contentDescription = "Clear color",
+                contentDescription = getText(R.string.clear_color_description),
                 modifier = Modifier.size(18.dp),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -359,43 +359,43 @@ fun RichTextEditorDialog(
                             val currentDecoration = state.currentSpanStyle.textDecoration ?: TextDecoration.None
 
                             RichTextToggleButton(
-                                description = "Bold",
+                                description = getText(R.string.rich_text_bold),
                                 active = state.currentSpanStyle.fontWeight == FontWeight.Bold,
                                 onClick = { state.toggleSpanStyle(SpanStyle(fontWeight = FontWeight.Bold)); nudgeRedraw() }
                             ) { Icon(Icons.Default.FormatBold, "Bold") }
 
                             RichTextToggleButton(
-                                description = "Italic",
+                                description = getText(R.string.rich_text_italic),
                                 active = state.currentSpanStyle.fontStyle == FontStyle.Italic,
                                 onClick = { state.toggleSpanStyle(SpanStyle(fontStyle = FontStyle.Italic)); nudgeRedraw() }
                             ) { Icon(Icons.Default.FormatItalic, "Italic") }
 
                             RichTextToggleButton(
-                                description = "Underline",
+                                description = getText(R.string.rich_text_underline),
                                 active = currentDecoration.contains(TextDecoration.Underline),
                                 onClick = { toggleDecoration(TextDecoration.Underline); nudgeRedraw() }
                             ) { Icon(Icons.Default.FormatUnderlined, "Underline") }
 
                             RichTextToggleButton(
-                                description = "Strikethrough",
+                                description = getText(R.string.rich_text_strikethrough),
                                 active = currentDecoration.contains(TextDecoration.LineThrough),
                                 onClick = { toggleDecoration(TextDecoration.LineThrough); nudgeRedraw() }
                             ) { Icon(Icons.Default.FormatStrikethrough, "Strikethrough") }
 
                             RichTextToggleButton(
-                                description = "Subscript",
+                                description = getText(R.string.rich_text_subscript),
                                 active = state.currentSpanStyle.baselineShift == BaselineShift.Subscript,
                                 onClick = { toggleBaselineShift(BaselineShift.Subscript); nudgeRedraw() }
                             ) { Icon(Icons.Default.Subscript, "Subscript") }
 
                             RichTextToggleButton(
-                                description = "Superscript",
+                                description = getText(R.string.rich_text_superscript),
                                 active = state.currentSpanStyle.baselineShift == BaselineShift.Superscript,
                                 onClick = { toggleBaselineShift(BaselineShift.Superscript); nudgeRedraw() }
                             ) { Icon(Icons.Default.Superscript, "Superscript") }
 
                             RichTextToggleButton(
-                                description = "Code",
+                                description = getText(R.string.rich_text_code),
                                 active = state.isCodeSpan,
                                 onClick = { state.toggleCodeSpan(); nudgeRedraw() }
                             ) { Icon(Icons.Default.Code, "Code") }
@@ -403,7 +403,7 @@ fun RichTextEditorDialog(
                             VerticalDivider(modifier = Modifier.height(32.dp).padding(horizontal = 2.dp))
 
                             RichTextToggleButton(
-                                description = "Clear formatting",
+                                description = getText(R.string.rich_text_clear_formatting),
                                 active = false,
                                 onClick = { state.clearSpanStyles(); nudgeRedraw() }
                             ) { Icon(Icons.Default.FormatClear, "Clear formatting") }
@@ -413,7 +413,7 @@ fun RichTextEditorDialog(
                             val hasSelection = !state.selection.collapsed
 
                             RichTextToggleButton(
-                                description = "Cut",
+                                description = getText(R.string.rich_text_cut),
                                 active = false,
                                 enabled = hasSelection,
                                 onClick = {
@@ -436,7 +436,7 @@ fun RichTextEditorDialog(
                             ) { Icon(Icons.Default.ContentCopy, getText(R.string.copy)) }
 
                             RichTextToggleButton(
-                                description = "Paste",
+                                description = getText(R.string.rich_text_paste),
                                 active = false,
                                 onClick = {
                                     val clipped = clipboardManager.getText()?.text
@@ -502,13 +502,13 @@ fun RichTextEditorDialog(
                             )
 
                             RichTextToggleButton(
-                                description = "Bulleted list",
+                                description = getText(R.string.rich_text_bulleted_list),
                                 active = state.isUnorderedList,
                                 onClick = { state.toggleUnorderedList(); nudgeRedraw() }
                             ) { Icon(Icons.Default.FormatListBulleted, "Bulleted list") }
 
                             RichTextToggleButton(
-                                description = "Numbered list",
+                                description = getText(R.string.rich_text_numbered_list),
                                 active = state.isOrderedList,
                                 onClick = { state.toggleOrderedList(); nudgeRedraw() }
                             ) { Icon(Icons.Default.FormatListNumbered, "Numbered list") }
@@ -517,7 +517,7 @@ fun RichTextEditorDialog(
 
                             Box {
                                 RichTextToggleButton(
-                                    description = "Text color",
+                                    description = getText(R.string.rich_text_color),
                                     active = state.currentSpanStyle.color != Color.Unspecified,
                                     onClick = {
                                         // The dropdown popup opening can disturb the field's live
@@ -564,7 +564,7 @@ fun RichTextEditorDialog(
 
                             Box {
                                 RichTextToggleButton(
-                                    description = "Highlight",
+                                    description = getText(R.string.rich_text_highlight),
                                     active = state.currentSpanStyle.background != Color.Unspecified,
                                     onClick = {
                                         highlightSelectionSnapshot = state.selection
@@ -606,20 +606,20 @@ fun RichTextEditorDialog(
 
                             Box {
                                 RichTextToggleButton(
-                                    description = "Link",
+                                    description = getText(R.string.link_icon_description),
                                     active = state.isLink,
                                     onClick = {
                                         linkUrl = ""
                                         linkSelectionSnapshot = state.selection
                                         showLinkPopup = true
                                     }
-                                ) { Icon(Icons.Default.Link, "Link") }
+                                ) { Icon(Icons.Default.Link, getText(R.string.link_icon_description)) }
                                 DropdownMenu(expanded = showLinkPopup, onDismissRequest = { showLinkPopup = false }) {
                                     Column(modifier = Modifier.padding(dimensions.paddingMedium).width(240.dp)) {
                                         OutlinedTextField(
                                             value = linkUrl,
                                             onValueChange = { linkUrl = it },
-                                            placeholder = { Text("https://...") },
+                                            placeholder = { Text(getText(R.string.link_url_placeholder)) },
                                             modifier = Modifier.fillMaxWidth(),
                                             singleLine = true
                                         )
@@ -634,7 +634,7 @@ fun RichTextEditorDialog(
                                             },
                                             modifier = Modifier.align(Alignment.End),
                                             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                                        ) { Text("Add") }
+                                        ) { Text(getText(R.string.add)) }
                                     }
                                 }
                             }
@@ -642,7 +642,7 @@ fun RichTextEditorDialog(
                             VerticalDivider(modifier = Modifier.height(32.dp).padding(horizontal = 2.dp))
 
                             RichTextToggleButton(
-                                description = "Emphasize",
+                                description = getText(R.string.rich_text_emphasize),
                                 active = state.currentSpanStyle.fontSize == emphasisFontSize,
                                 onClick = { toggleEmphasis(); nudgeRedraw() }
                             ) { Icon(Icons.Default.Title, "Emphasize") }

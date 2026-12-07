@@ -1540,7 +1540,7 @@ fun DeckListScreen(
                                         modifier = Modifier.align(Alignment.CenterStart)
                                     )
                                     Text(
-                                        text = "Backup & Sync",
+                                        text = getText(R.string.backup_sync_button),
                                         style = MaterialTheme.typography.titleMedium,
                                         modifier = Modifier.align(Alignment.Center)
                                     )
