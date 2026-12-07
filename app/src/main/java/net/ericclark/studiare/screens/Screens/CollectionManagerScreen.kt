@@ -28,6 +28,7 @@ import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.CollectionWithDecks
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import net.ericclark.studiare.withShortcut
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,6 +49,9 @@ fun CollectionManagerScreen(
     var showCreateDialog by remember { mutableStateOf(false) }
     var collectionToRename by remember { mutableStateOf<CollectionWithDecks?>(null) }
     var expandedCollectionId by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     if (showCreateDialog || collectionToRename != null) {
         val isEditMode = collectionToRename != null
@@ -127,7 +131,8 @@ fun CollectionManagerScreen(
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
                 text = { Text(getText(R.string.new_collection)) }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         if (allCollections.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
@@ -191,7 +196,21 @@ fun CollectionManagerScreen(
                                 TooltipIconButton(description = getText(R.string.rename), onClick = { collectionToRename = collectionData }) {
                                     Icon(Icons.Default.Edit, contentDescription = getText(R.string.rename), tint = MaterialTheme.colorScheme.primary)
                                 }
-                                TooltipIconButton(description = getText(R.string.delete), onClick = { viewModel.deleteCollection(collectionData.collection.id) }) {
+                                TooltipIconButton(description = getText(R.string.delete), onClick = {
+                                    viewModel.deleteCollection(collectionData.collection.id) { deleted ->
+                                        coroutineScope.launch {
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                            val result = snackbarHostState.showSnackbar(
+                                                message = getText(context, R.string.collection_deleted),
+                                                actionLabel = getText(context, R.string.undo),
+                                                duration = SnackbarDuration.Short
+                                            )
+                                            if (result == SnackbarResult.ActionPerformed) {
+                                                viewModel.restoreCollection(deleted)
+                                            }
+                                        }
+                                    }
+                                }) {
                                     Icon(Icons.Default.Delete, contentDescription = getText(R.string.delete), tint = MaterialTheme.colorScheme.error)
                                 }
 

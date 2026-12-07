@@ -63,7 +63,9 @@ fun DeckHierarchyTree(
     // Settings: the desktop column browser (off = original accordion) and loading indicator (off = skeleton).
     useLargeScreenLayout: Boolean = true,
     useLoadingIndicator: Boolean = true,
-    selection: SelectionController
+    selection: SelectionController,
+    snackbarHostState: SnackbarHostState,
+    onBackupData: () -> Unit
 ) {
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val motionScheme = MaterialTheme.motionScheme
@@ -95,7 +97,9 @@ fun DeckHierarchyTree(
             navController = navController,
             viewModel = viewModel,
             orderedSetIds = orderedSetIds,
-            selection = selection
+            selection = selection,
+            snackbarHostState = snackbarHostState,
+            onBackupData = onBackupData
         )
     } else {
         // Cap the width and center it so the tree doesn't stretch across wide screens.
@@ -115,6 +119,8 @@ fun DeckHierarchyTree(
                     // 1-9 open root decks, matching the grid's own numbered shortcuts.
                     shortcutIndex = index,
                     selection = selection,
+                    snackbarHostState = snackbarHostState,
+                    onBackupData = onBackupData,
                     modifier = Modifier.animateItem(
                         fadeInSpec = motionScheme.defaultEffectsSpec(),
                         fadeOutSpec = motionScheme.defaultEffectsSpec(),
@@ -142,7 +148,9 @@ internal fun DeckHierarchyColumns(
     navController: NavController,
     viewModel: net.ericclark.studiare.FlashcardViewModel,
     orderedSetIds: Map<String, List<String>>,
-    selection: SelectionController
+    selection: SelectionController,
+    snackbarHostState: SnackbarHostState,
+    onBackupData: () -> Unit
 ) {
     // selectedPath[d] = the id selected in column d; column d+1 (if present) shows its content.
     // Lives on the ViewModel (not remember) so it survives navigating to another screen and back.
@@ -210,7 +218,9 @@ internal fun DeckHierarchyColumns(
                         if (selectedPath.getOrNull(0) == id) selectedPath.clear()
                         else { selectedPath.clear(); selectedPath.add(id) }
                     },
-                    selection = selection
+                    selection = selection,
+                    snackbarHostState = snackbarHostState,
+                    onBackupData = onBackupData
                 )
                 var depth = 0
                 while (depth < selectedPath.size) {
@@ -250,7 +260,9 @@ internal fun DeckHierarchyColumns(
                                             selectedPath.add(id)
                                         }
                                     },
-                                    selection = selection
+                                    selection = selection,
+                                    snackbarHostState = snackbarHostState,
+                                    onBackupData = onBackupData
                                 )
                             }
                         }
@@ -279,7 +291,9 @@ internal fun TreeColumn(
     navController: NavController,
     viewModel: net.ericclark.studiare.FlashcardViewModel,
     onSelectChild: (String) -> Unit,
-    selection: SelectionController
+    selection: SelectionController,
+    snackbarHostState: SnackbarHostState,
+    onBackupData: () -> Unit
 ) {
     val motionScheme = MaterialTheme.motionScheme
     Column(modifier = Modifier.width(width).fillMaxHeight()) {
@@ -292,7 +306,7 @@ internal fun TreeColumn(
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
             )
-            TreeNodeDetail(node = node, allDecks = allDecks, allSessions = allSessions, navController = navController, viewModel = viewModel)
+            TreeNodeDetail(node = node, allDecks = allDecks, allSessions = allSessions, navController = navController, viewModel = viewModel, snackbarHostState = snackbarHostState, onBackupData = onBackupData)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
         LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -324,7 +338,9 @@ internal fun TreeColumn(
                         multiSelected = selection.isSelected(child.deck.id),
                         selectionMode = selection.inSelectionMode,
                         onToggleSelect = { selection.toggle(child.deck.id) },
-                        onLongClick = { selection.enterWith(child.deck.id) }
+                        onLongClick = { selection.enterWith(child.deck.id) },
+                        snackbarHostState = snackbarHostState,
+                        onBackupData = onBackupData
                     )
                 }
             }
@@ -340,8 +356,12 @@ internal fun TreeNodeDetail(
     allDecks: List<DeckWithCards>,
     allSessions: List<ActiveSession>,
     navController: NavController,
-    viewModel: net.ericclark.studiare.FlashcardViewModel
+    viewModel: net.ericclark.studiare.FlashcardViewModel,
+    snackbarHostState: SnackbarHostState,
+    onBackupData: () -> Unit
 ) {
+    val coroutineScope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var showNewSessionDialog by remember(node.deck.id) { mutableStateOf(false) }
     var showSetEditor by remember(node.deck.id) { mutableStateOf(false) }
     var pendingResume by remember(node.deck.id) { mutableStateOf<ActiveSession?>(null) }
@@ -380,8 +400,23 @@ internal fun TreeNodeDetail(
         ConfirmationDialog(
             title = getText(R.string.delete_session_title),
             text = getText(R.string.delete_session_desc),
-            onConfirm = { viewModel.deleteSession(session); sessionToDelete = null },
-            onDismiss = { sessionToDelete = null }
+            onConfirm = {
+                viewModel.deleteSession(session)
+                coroutineScope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = getText(context, R.string.session_deleted),
+                        actionLabel = getText(context, R.string.undo),
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.restoreDeletedSession(session)
+                    }
+                }
+                sessionToDelete = null
+            },
+            onDismiss = { sessionToDelete = null },
+            onBackupData = onBackupData
         )
     }
     if (showSetEditor) {
@@ -545,54 +580,53 @@ internal fun TreeChildRow(
     multiSelected: Boolean = false,
     selectionMode: Boolean = false,
     onToggleSelect: () -> Unit = {},
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    snackbarHostState: SnackbarHostState,
+    onBackupData: () -> Unit
 ) {
     var showOverflow by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showCreateSetOptions by remember { mutableStateOf(false) }
     var setCreationAction by remember { mutableStateOf<SetCreationAction?>(null) }
     val isDeck = deckWithCards.deck.parentDeckId == null
+    val coroutineScope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    fun deleteDeckWithUndo() {
+        viewModel.deleteDeck(deckWithCards.deck.id) { snapshotDecks, snapshotCards ->
+            coroutineScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val result = snackbarHostState.showSnackbar(
+                    message = getText(context, R.string.deck_deleted),
+                    actionLabel = getText(context, R.string.undo),
+                    duration = SnackbarDuration.Short
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    viewModel.restoreDeletedDeck(snapshotDecks, snapshotCards)
+                }
+            }
+        }
+    }
 
     if (showDeleteConfirm) {
         if (isDeck) {
-            AnimatedDialog(onDismissRequest = { showDeleteConfirm = false }, dismissOnScrimClick = false) {
-                val dimensions = LocalStudiareDimensions.current
-                Surface(
-                    shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 6.dp
-                ) {
-                    Column(
-                        modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(Icons.Default.DeleteForever, contentDescription = null)
-                        Spacer(Modifier.height(dimensions.spacingSmall))
-                        Text(getText(R.string.delete_deck_question), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(dimensions.spacingSmall))
-                        Text(stringResource(R.string.delete_deck_confirm, deckWithCards.deck.name), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(dimensions.spacingLarge))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(
-                                onClick = { showDeleteConfirm = false },
-                                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                            ) { Text(getText(R.string.cancel)) }
-                            Spacer(Modifier.width(dimensions.spacingSmall))
-                            Button(
-                                onClick = { viewModel.deleteDeck(deckWithCards.deck.id); showDeleteConfirm = false },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                            ) { Text(getText(R.string.delete)) }
-                        }
-                    }
-                }
-            }
+            ConfirmationDialog(
+                title = getText(R.string.delete_deck_question),
+                text = stringResource(R.string.delete_deck_confirm, deckWithCards.deck.name),
+                icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+                confirmButtonText = getText(R.string.delete),
+                confirmButtonColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                onConfirm = { deleteDeckWithUndo(); showDeleteConfirm = false },
+                onDismiss = { showDeleteConfirm = false },
+                onBackupData = onBackupData
+            )
         } else {
             ConfirmationDialog(
                 title = getText(R.string.delete_set_question),
                 text = stringResource(R.string.delete_set_confirm, deckWithCards.deck.name),
-                onConfirm = { viewModel.deleteDeck(deckWithCards.deck.id); showDeleteConfirm = false },
-                onDismiss = { showDeleteConfirm = false }
+                onConfirm = { deleteDeckWithUndo(); showDeleteConfirm = false },
+                onDismiss = { showDeleteConfirm = false },
+                onBackupData = onBackupData
             )
         }
     }
@@ -608,7 +642,9 @@ internal fun TreeChildRow(
         parentDeck = deckWithCards,
         action = setCreationAction,
         viewModel = viewModel,
-        onDismiss = { setCreationAction = null }
+        onDismiss = { setCreationAction = null },
+        snackbarHostState = snackbarHostState,
+        onBackupData = onBackupData
     )
 
     val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }

@@ -54,6 +54,7 @@ import net.ericclark.studiare.screens.Dialogs.ManualSetEditorDialog
 import net.ericclark.studiare.screens.Dialogs.SetCreationAction
 import net.ericclark.studiare.screens.Dialogs.SetCreationDialogHost
 import net.ericclark.studiare.screens.Dialogs.studyRouteFor
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,6 +71,8 @@ fun DrawerDeckHierarchyNode(
     // 1-9 shortcut to open this node; only meaningful (and only ever passed) for root-level items.
     shortcutIndex: Int = -1,
     selection: SelectionController,
+    snackbarHostState: SnackbarHostState,
+    onBackupData: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     // Backed by the ViewModel (not remember) so expand state survives navigating away and back.
@@ -90,6 +93,24 @@ fun DrawerDeckHierarchyNode(
     var sessionToRestart by remember { mutableStateOf<ActiveSession?>(null) }
     var sessionForDetails by remember { mutableStateOf<ActiveSession?>(null) }
     var sessionToDelete by remember { mutableStateOf<ActiveSession?>(null) }
+    val coroutineScope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    fun deleteDeckWithUndo() {
+        viewModel.deleteDeck(deckWithCards.deck.id) { snapshotDecks, snapshotCards ->
+            coroutineScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val result = snackbarHostState.showSnackbar(
+                    message = getText(context, R.string.deck_deleted),
+                    actionLabel = getText(context, R.string.undo),
+                    duration = SnackbarDuration.Short
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    viewModel.restoreDeletedDeck(snapshotDecks, snapshotCards)
+                }
+            }
+        }
+    }
     val activeStudyState = viewModel.studyState
     LaunchedEffect(activeStudyState?.sessionId, pendingResume) {
         val pending = pendingResume
@@ -120,44 +141,23 @@ fun DrawerDeckHierarchyNode(
     if (showDeleteConfirm) {
         val isTopLevel = deckWithCards.deck.parentDeckId == null
         if (isTopLevel) {
-            AnimatedDialog(onDismissRequest = { showDeleteConfirm = false }, dismissOnScrimClick = false) {
-                val dimensions = LocalStudiareDimensions.current
-                Surface(
-                    shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 6.dp
-                ) {
-                    Column(
-                        modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(Icons.Default.DeleteForever, contentDescription = null)
-                        Spacer(Modifier.height(dimensions.spacingSmall))
-                        Text(getText(R.string.delete_deck_question), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(dimensions.spacingSmall))
-                        Text(stringResource(R.string.delete_deck_confirm, deckWithCards.deck.name), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(dimensions.spacingLarge))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(
-                                onClick = { showDeleteConfirm = false },
-                                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                            ) { Text(getText(R.string.cancel)) }
-                            Spacer(Modifier.width(dimensions.spacingSmall))
-                            Button(
-                                onClick = { viewModel.deleteDeck(deckWithCards.deck.id); showDeleteConfirm = false },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                            ) { Text(getText(R.string.delete)) }
-                        }
-                    }
-                }
-            }
+            ConfirmationDialog(
+                title = getText(R.string.delete_deck_question),
+                text = stringResource(R.string.delete_deck_confirm, deckWithCards.deck.name),
+                icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+                confirmButtonText = getText(R.string.delete),
+                confirmButtonColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                onConfirm = { deleteDeckWithUndo(); showDeleteConfirm = false },
+                onDismiss = { showDeleteConfirm = false },
+                onBackupData = onBackupData
+            )
         } else {
             ConfirmationDialog(
                 title = getText(R.string.delete_set_question),
                 text = stringResource(R.string.delete_set_confirm, deckWithCards.deck.name),
-                onConfirm = { viewModel.deleteDeck(deckWithCards.deck.id); showDeleteConfirm = false },
-                onDismiss = { showDeleteConfirm = false }
+                onConfirm = { deleteDeckWithUndo(); showDeleteConfirm = false },
+                onDismiss = { showDeleteConfirm = false },
+                onBackupData = onBackupData
             )
         }
     }
@@ -182,8 +182,23 @@ fun DrawerDeckHierarchyNode(
         ConfirmationDialog(
             title = getText(R.string.delete_session_title),
             text = getText(R.string.delete_session_desc),
-            onConfirm = { viewModel.deleteSession(session); sessionToDelete = null },
-            onDismiss = { sessionToDelete = null }
+            onConfirm = {
+                viewModel.deleteSession(session)
+                coroutineScope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = getText(context, R.string.session_deleted),
+                        actionLabel = getText(context, R.string.undo),
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.restoreDeletedSession(session)
+                    }
+                }
+                sessionToDelete = null
+            },
+            onDismiss = { sessionToDelete = null },
+            onBackupData = onBackupData
         )
     }
     if (showCreateSetOptions) {
@@ -197,7 +212,9 @@ fun DrawerDeckHierarchyNode(
         parentDeck = deckWithCards,
         action = setCreationAction,
         viewModel = viewModel,
-        onDismiss = { setCreationAction = null }
+        onDismiss = { setCreationAction = null },
+        snackbarHostState = snackbarHostState,
+        onBackupData = onBackupData
     )
 
     if (showSetEditor) {
@@ -591,7 +608,9 @@ fun DrawerDeckHierarchyNode(
                         onNavigateAction = onNavigateAction,
                         depth = depth + 1,
                         orderedSetIds = orderedSetIds,
-                        selection = selection
+                        selection = selection,
+                        snackbarHostState = snackbarHostState,
+                        onBackupData = onBackupData
                     )
                 }
             }

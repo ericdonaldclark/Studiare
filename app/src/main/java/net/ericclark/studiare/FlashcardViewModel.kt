@@ -1992,6 +1992,11 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     fun endStudySession() { studySessionManager.endStudySession() }
     fun deleteCurrentStudySession() { studySessionManager.deleteCurrentStudySession() }
     fun deleteSession(session: ActiveSession) { studySessionManager.deleteSession(session) }
+    /** Undoes [deleteSession] — the caller already holds the pre-delete session object (it's
+     * passed into deleteSession itself), so this just re-inserts it directly. */
+    fun restoreDeletedSession(session: ActiveSession) {
+        viewModelScope.launch(Dispatchers.IO) { sessionDao.insertOrUpdate(session.copy(isPendingSync = true)) }
+    }
     fun pinSession(session: ActiveSession, name: String) { studySessionManager.pinSession(session, name) }
     fun unpinSession(session: ActiveSession) { studySessionManager.unpinSession(session) }
     fun setSessionHiddenFromRecents(session: ActiveSession, hidden: Boolean) { studySessionManager.setSessionHiddenFromRecents(session, hidden) }
@@ -2297,9 +2302,37 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /** See [saveSingleCard] — same pipeline, with the one card excluded instead of upserted. */
-    fun deleteSingleCard(deck: DeckWithCards, cardId: String) {
-        val cardsToSave = deck.cards.filter { it.id != cardId }.map { it.toCardDataForSave() }
+    /** See [saveSingleCard] — same pipeline, with [cardIds] excluded instead of upserted, for a
+     * single deck's own card list (unlike [deleteCard], which strips a card from every deck that
+     * references it). Batched into one save instead of one call per id — doing it id-by-id would
+     * have each call recompute "all cards minus this one" from the same stale [deck] snapshot,
+     * so only the last call's removal would actually stick. Returns each removed card together
+     * with its original index in [deck.cards], so the caller can offer an Undo that restores
+     * them to those exact positions via [restoreCardsToDeck] instead of appending them at the
+     * end. */
+    fun deleteCardsFromDeck(deck: DeckWithCards, cardIds: Set<String>): List<Pair<CardDataForSave, Int>> {
+        if (cardIds.isEmpty()) return emptyList()
+        val removed = deck.cards.withIndex().filter { (_, c) -> c.id in cardIds }.map { (index, c) -> c.toCardDataForSave() to index }
+        val cardsToSave = deck.cards.filter { it.id !in cardIds }.map { it.toCardDataForSave() }
+        checkForDuplicatesInEditor(
+            deck.deck.id, deck.deck.name, cardsToSave, deck.deck.normalizationType, deck.deck.deckSortMode,
+            deck.deck.parentDeckId, deck.deck.frontLanguage, deck.deck.backLanguage, deck.deck.description,
+            deck.deck.dailyNewCardLimit, deck.deck.dailyReviewLimit, deck.deck.frontNoteTemplates, deck.deck.backNoteTemplates,
+            textCorrections = deck.deck.textCorrections
+        )
+        return removed
+    }
+
+    /** Undoes [deleteCardsFromDeck] — re-inserts each removed card at its original index
+     * (ascending order, so each insertion doesn't shift a later one out of place first),
+     * restoring the deck's card order as closely as possible to how it was before the delete. */
+    fun restoreCardsToDeck(deck: DeckWithCards, removed: List<Pair<CardDataForSave, Int>>) {
+        if (removed.isEmpty()) return
+        val removedIds = removed.map { it.first.id }.toSet()
+        val cardsToSave = deck.cards.filter { it.id !in removedIds }.map { it.toCardDataForSave() }.toMutableList()
+        removed.sortedBy { it.second }.forEach { (cardData, index) ->
+            cardsToSave.add(index.coerceIn(0, cardsToSave.size), cardData)
+        }
         checkForDuplicatesInEditor(
             deck.deck.id, deck.deck.name, cardsToSave, deck.deck.normalizationType, deck.deck.deckSortMode,
             deck.deck.parentDeckId, deck.deck.frontLanguage, deck.deck.backLanguage, deck.deck.description,
@@ -2531,19 +2564,27 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun clearDeckReviewData(deckId: String) {
+    fun clearDeckReviewData(deckId: String, onCleared: (List<Card>) -> Unit = {}) {
         val deck = localDecks.find { it.id == deckId } ?: return
-        clearReviewDataForCards(deck.cardIds.toSet())
+        clearReviewDataForCards(deck.cardIds.toSet(), onCleared)
     }
 
     /** Same reset [clearDeckReviewData] applies deck-wide, but scoped to just the given cards —
      * backs the per-card/multi-select "Clear Data" action in both deck editors' card overflow
      * menus, which should only ever touch the card(s) it was invoked on. */
-    fun clearCardReviewData(cardIds: Set<String>) = clearReviewDataForCards(cardIds)
+    fun clearCardReviewData(cardIds: Set<String>, onCleared: (List<Card>) -> Unit = {}) = clearReviewDataForCards(cardIds, onCleared)
 
-    private fun clearReviewDataForCards(cardIds: Set<String>) {
+    /** Undoes [clearDeckReviewData]/[clearCardReviewData] — re-inserts the exact pre-clear card rows. */
+    fun restoreClearedReviewData(snapshot: List<Card>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (snapshot.isNotEmpty()) cardDao.insertOrUpdateAll(snapshot.map { it.copy(isPendingSync = true) })
+        }
+    }
+
+    private fun clearReviewDataForCards(cardIds: Set<String>, onCleared: (List<Card>) -> Unit = {}) {
         val cardsToReset = localCards.filter { it.id in cardIds }
         if (cardsToReset.isEmpty()) return
+        val preClearSnapshot = cardsToReset
 
         viewModelScope.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) { isProcessing = true }
@@ -2572,6 +2613,7 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
 
                 withContext(Dispatchers.Main) {
                     toastMessage = "Review data cleared for ${cardsToReset.size} cards."
+                    onCleared(preClearSnapshot)
                 }
             } catch (e: Exception) {
                 AppLogger.e(TAG, "Failed to clear review data", e)
@@ -2810,7 +2852,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun deleteDeck(deckId: String) {
+    /** Deletes [deckId] and every sub-deck/set under it, plus any card that becomes orphaned as a
+     * result, and reports [onDeleted] with the exact pre-delete rows, so the caller can offer an
+     * Undo snackbar that restores them via [restoreDeletedDeck]. */
+    fun deleteDeck(deckId: String, onDeleted: (List<Deck>, List<Card>) -> Unit = { _, _ -> }) {
         val deck = localDecks.find { it.id == deckId } ?: return
         viewModelScope.launch(Dispatchers.IO) {
             val timestamp = System.currentTimeMillis()
@@ -2823,6 +2868,9 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
             val cardsToDelete = deck.cardIds.filter { cid ->
                 localDecks.none { d -> d.id !in decksToDelete && d.cardIds.contains(cid) }
             }
+
+            val deckSnapshot = localDecks.filter { it.id in decksToDelete }
+            val cardSnapshot = localCards.filter { it.id in cardsToDelete }
 
             // 3. Bulk delete based on Auth State
             if (isUserAnonymous.value) {
@@ -2837,6 +2885,49 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
                     cardDao.softDeleteCards(cardsToDelete, timestamp)
                     handleCardDeletionsInSessions(cardsToDelete)
                 }
+            }
+            withContext(Dispatchers.Main) { onDeleted(deckSnapshot, cardSnapshot) }
+        }
+    }
+
+    /** [deleteDeck] for several decks/sets at once, as a single snapshot+delete pass so the
+     * caller can offer one combined Undo covering all of them, rather than one per deck. */
+    fun deleteDecks(deckIds: List<String>, onDeleted: (List<Deck>, List<Card>) -> Unit = { _, _ -> }) {
+        val targets = localDecks.filter { it.id in deckIds }
+        if (targets.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val timestamp = System.currentTimeMillis()
+            val decksToDelete = (deckIds + localDecks.filter { it.parentDeckId in deckIds }.map { it.id }).distinct()
+            val cardsToDelete = targets.flatMap { it.cardIds }.distinct().filter { cid ->
+                localDecks.none { d -> d.id !in decksToDelete && d.cardIds.contains(cid) }
+            }
+
+            val deckSnapshot = localDecks.filter { it.id in decksToDelete }
+            val cardSnapshot = localCards.filter { it.id in cardsToDelete }
+
+            if (isUserAnonymous.value) {
+                deckDao.hardDeleteDecks(decksToDelete)
+                if (cardsToDelete.isNotEmpty()) {
+                    cardDao.hardDeleteCards(cardsToDelete)
+                    handleCardDeletionsInSessions(cardsToDelete)
+                }
+            } else {
+                deckDao.softDeleteDecks(decksToDelete, timestamp)
+                if (cardsToDelete.isNotEmpty()) {
+                    cardDao.softDeleteCards(cardsToDelete, timestamp)
+                    handleCardDeletionsInSessions(cardsToDelete)
+                }
+            }
+            withContext(Dispatchers.Main) { onDeleted(deckSnapshot, cardSnapshot) }
+        }
+    }
+
+    /** Undoes [deleteDeck]/[deleteDecks] — re-inserts the exact rows it snapshotted beforehand. */
+    fun restoreDeletedDeck(snapshotDecks: List<Deck>, snapshotCards: List<Card>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            database.withTransaction {
+                deckDao.insertOrUpdateAll(snapshotDecks)
+                if (snapshotCards.isNotEmpty()) cardDao.insertOrUpdateAll(snapshotCards)
             }
         }
     }
@@ -3013,13 +3104,14 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun deleteAllSetsForDeck(parentDeckId: String) {
+    fun deleteAllSetsForDeck(parentDeckId: String, onDeleted: (List<Deck>) -> Unit = {}) {
         val sets = localDecks.filter { it.parentDeckId == parentDeckId }
         if (sets.isEmpty()) return
 
         viewModelScope.launch(Dispatchers.IO) {
             val timestamp = System.currentTimeMillis()
             val setIds = sets.map { it.id }
+            val setSnapshot = sets
 
             if (isUserAnonymous.value) {
                 deckDao.hardDeleteDecks(setIds)
@@ -3030,10 +3122,26 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
                 val sessionsToDelete = _allActiveSessions.value.filter { it.deckId in setIds }
                 sessionsToDelete.forEach { sessionDao.softDelete(it.id) }
             }
+            withContext(Dispatchers.Main) { onDeleted(setSnapshot) }
         }
     }
 
-    fun deleteCard(cardId: String) {
+    /** Undoes [deleteAllSetsForDeck] — re-inserts the exact set rows it snapshotted beforehand.
+     * Sessions tied to those sets are not restored (same as every other delete-undo in the app,
+     * which only ever restores the decks/cards themselves). */
+    fun restoreDeletedSets(snapshot: List<Deck>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (snapshot.isNotEmpty()) deckDao.insertOrUpdateAll(snapshot.map { it.copy(isPendingSync = true) })
+        }
+    }
+
+    /** Deletes [cardId] (deck-agnostic — strips it from every deck that references it, unlike
+     * [deleteSingleCard]'s single-deck removal) and reports [onDeleted] with the exact pre-delete
+     * card row and the decks it was removed from, so the caller can offer an Undo snackbar that
+     * restores both via [restoreDeletedCard]. */
+    fun deleteCard(cardId: String, onDeleted: (Card, List<Deck>) -> Unit = { _, _ -> }) {
+        val cardSnapshot = localCards.find { it.id == cardId } ?: return
+        val affectedDecks = localDecks.filter { it.cardIds.contains(cardId) }
         viewModelScope.launch(Dispatchers.IO) {
             if (isUserAnonymous.value) {
                 cardDao.hardDelete(cardId)
@@ -3041,9 +3149,19 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
                 cardDao.softDelete(cardId, System.currentTimeMillis())
             }
             handleCardDeletionsInSessions(listOf(cardId))
-            localDecks.filter { it.cardIds.contains(cardId) }.forEach {
+            affectedDecks.forEach {
                 deckDao.insertOrUpdate(it.copy(cardIds = it.cardIds - cardId, updatedAt = System.currentTimeMillis(), isPendingSync = true))
             }
+            withContext(Dispatchers.Main) { onDeleted(cardSnapshot, affectedDecks) }
+        }
+    }
+
+    /** Undoes [deleteCard] — restores the exact card row and re-adds it to every deck that
+     * referenced it, both exactly as they were snapshotted before the delete. */
+    fun restoreDeletedCard(card: Card, affectedDecks: List<Deck>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            cardDao.insertOrUpdate(card.copy(isPendingSync = true))
+            if (affectedDecks.isNotEmpty()) deckDao.insertOrUpdateAll(affectedDecks)
         }
     }
 
@@ -3156,7 +3274,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun deleteCollection(collectionId: String) {
+    /** Deletes the collection and reports [onDeleted] with the exact pre-delete row, so the
+     * caller can offer an Undo snackbar that restores it via [restoreCollection]. */
+    fun deleteCollection(collectionId: String, onDeleted: (DeckCollection) -> Unit = {}) {
+        val snapshot = allCollectionsWithDecks.value.find { it.collection.id == collectionId }?.collection ?: return
         viewModelScope.launch(Dispatchers.IO) {
             if (isUserAnonymous.value) {
                 deckCollectionDao.hardDelete(collectionId)
@@ -3167,6 +3288,14 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
             if (_selectedCollectionId.value == collectionId) {
                 _selectedCollectionId.value = null
             }
+            withContext(Dispatchers.Main) { onDeleted(snapshot) }
+        }
+    }
+
+    /** Undoes [deleteCollection] — re-inserts the exact row it snapshotted beforehand. */
+    fun restoreCollection(snapshot: DeckCollection) {
+        viewModelScope.launch(Dispatchers.IO) {
+            deckCollectionDao.insertOrUpdate(snapshot.copy(isDeleted = false, isPendingSync = true))
         }
     }
 
@@ -3227,10 +3356,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
      * "Remove" callback) would keep pointing at a now-nonexistent template id and its now-stale
      * seed fields forever — showing the deleted template's name as blank (not found in the active
      * list) but still seeding/displaying its fields. */
-    fun deleteTemplateSet(templateSet: TemplateSet) {
+    fun deleteTemplateSet(templateSet: TemplateSet, onDeleted: (TemplateSet, List<Deck>) -> Unit = { _, _ -> }) {
+        val affectedDecks = localDecks.filter { it.activeTemplateSetId == templateSet.id }
         viewModelScope.launch(Dispatchers.IO) {
             templateSetDao.softDelete(templateSet.id)
-            val affectedDecks = localDecks.filter { it.activeTemplateSetId == templateSet.id }
             if (affectedDecks.isNotEmpty()) {
                 val now = System.currentTimeMillis()
                 deckDao.insertOrUpdateAll(affectedDecks.map {
@@ -3244,14 +3373,25 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 })
             }
+            withContext(Dispatchers.Main) { onDeleted(templateSet, affectedDecks) }
+        }
+    }
+
+    /** Undoes [deleteTemplateSet] — restores the template set itself and re-links every deck
+     * that was using it, exactly as it was before the delete. */
+    fun restoreDeletedTemplateSet(templateSet: TemplateSet, affectedDecks: List<Deck>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            templateSetDao.insertOrUpdate(templateSet.copy(isPendingSync = true))
+            if (affectedDecks.isNotEmpty()) deckDao.insertOrUpdateAll(affectedDecks.map { it.copy(isPendingSync = true) })
         }
     }
 
     /** Clears this deck's link to whatever shared [TemplateSet] it's currently using, and its own
      * default seed fields — the Template Editor's "Remove" action. Never touches any card's
      * existing fields; the template itself (shared, possibly still used elsewhere) is untouched
-     * too, only this one deck's reference to it. */
-    fun removeDeckTemplate(deck: DeckWithCards) {
+     * too, only this one deck's reference to it. Reports [onRemoved] with the exact pre-removal
+     * row, so the caller can offer an Undo snackbar that restores it via [restoreDeckTemplate]. */
+    fun removeDeckTemplate(deck: DeckWithCards, onRemoved: (Deck) -> Unit = {}) {
         viewModelScope.launch(Dispatchers.IO) {
             deckDao.insertOrUpdate(
                 deck.deck.copy(
@@ -3263,6 +3403,14 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
                     isPendingSync = true
                 )
             )
+            withContext(Dispatchers.Main) { onRemoved(deck.deck) }
+        }
+    }
+
+    /** Undoes [removeDeckTemplate] — re-inserts the exact row it snapshotted beforehand. */
+    fun restoreDeckTemplate(snapshot: Deck) {
+        viewModelScope.launch(Dispatchers.IO) {
+            deckDao.insertOrUpdate(snapshot.copy(isPendingSync = true))
         }
     }
 
@@ -3376,6 +3524,62 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
                 card.copy(tags = card.tags + tagName, updatedAt = System.currentTimeMillis(), isPendingSync = true)
             }
             if (cardsToUpdate.isNotEmpty()) cardDao.insertOrUpdateAll(cardsToUpdate)
+        }
+    }
+
+    /** [addTagToCards] + [removeTagFromCards] combined into one DB pass, reporting [onComplete]
+     * with the pre-change snapshot of every affected card so the caller can offer an Undo snackbar
+     * that restores them exactly via [restoreCardsSnapshot]. Backs Settings' "Manage Cards" bulk
+     * tag picker, whose single Apply button can add and remove in the same action. */
+    fun applyTagChangesToCards(tagName: String, cardIdsToAdd: Collection<String>, cardIdsToRemove: Collection<String>, onComplete: (List<Card>) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val affectedIds = cardIdsToAdd.toSet() + cardIdsToRemove.toSet()
+            val snapshot = localCards.filter { it.id in affectedIds }
+            val updated = snapshot.map { card ->
+                var tags = card.tags
+                if (card.id in cardIdsToAdd && tagName !in tags) tags = tags + tagName
+                if (card.id in cardIdsToRemove) tags = tags - tagName
+                card.copy(tags = tags, updatedAt = System.currentTimeMillis(), isPendingSync = true)
+            }
+            if (updated.isNotEmpty()) cardDao.insertOrUpdateAll(updated)
+            withContext(Dispatchers.Main) { onComplete(snapshot) }
+        }
+    }
+
+    /** [addTemplateFieldsToCards] + [removeTemplateFieldsFromCards] combined into one DB pass,
+     * same shape as [applyTagChangesToCards] — backs Settings' "Manage Cards" bulk template-field
+     * picker. */
+    fun applyTemplateFieldChangesToCards(templateSet: TemplateSet, cardIdsToAdd: Collection<String>, cardIdsToRemove: Collection<String>, onComplete: (List<Card>) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val affectedIds = cardIdsToAdd.toSet() + cardIdsToRemove.toSet()
+            val snapshot = localCards.filter { it.id in affectedIds }
+            val templateFrontKeys = templateSet.frontFields.map { it.name to it.type }.toSet()
+            val templateBackKeys = templateSet.backFields.map { it.name to it.type }.toSet()
+            val updated = snapshot.map { card ->
+                var frontNotes = card.frontNotes
+                var backNotes = card.backNotes
+                if (card.id in cardIdsToAdd) {
+                    val currentFrontKeys = frontNotes.map { it.name to it.type }
+                    val currentBackKeys = backNotes.map { it.name to it.type }
+                    frontNotes = frontNotes + templateSet.frontFields.filter { (it.name to it.type) !in currentFrontKeys }.map { it.copy(content = "") }
+                    backNotes = backNotes + templateSet.backFields.filter { (it.name to it.type) !in currentBackKeys }.map { it.copy(content = "") }
+                }
+                if (card.id in cardIdsToRemove) {
+                    frontNotes = frontNotes.filterNot { (it.name to it.type) in templateFrontKeys }
+                    backNotes = backNotes.filterNot { (it.name to it.type) in templateBackKeys }
+                }
+                card.copy(frontNotes = frontNotes, backNotes = backNotes, updatedAt = System.currentTimeMillis(), isPendingSync = true)
+            }
+            if (updated.isNotEmpty()) cardDao.insertOrUpdateAll(updated)
+            withContext(Dispatchers.Main) { onComplete(snapshot) }
+        }
+    }
+
+    /** Shared Undo primitive for [applyTagChangesToCards]/[applyTemplateFieldChangesToCards] —
+     * re-inserts the exact rows they snapshotted beforehand. */
+    fun restoreCardsSnapshot(cards: List<Card>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            if (cards.isNotEmpty()) cardDao.insertOrUpdateAll(cards)
         }
     }
 

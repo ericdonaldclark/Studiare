@@ -79,7 +79,7 @@ private fun displayValue(entry: PreferenceEntry): String {
 
 /** Full-screen table of every saved preference. Booleans flip inline; other types open a small edit dialog. */
 @Composable
-fun SavedPreferencesDialog(viewModel: FlashcardViewModel, onDismiss: () -> Unit) {
+fun SavedPreferencesDialog(viewModel: FlashcardViewModel, onDismiss: () -> Unit, onBackupData: (() -> Unit)? = null) {
     val allEntries by viewModel.savedPreferences.collectAsState()
     var editing by remember { mutableStateOf<PreferenceEntry?>(null) }
     var confirmResetAll by remember { mutableStateOf(false) }
@@ -199,35 +199,18 @@ fun SavedPreferencesDialog(viewModel: FlashcardViewModel, onDismiss: () -> Unit)
     }
 
     if (confirmResetAll) {
-        val dimensions = net.ericclark.studiare.ui.theme.LocalStudiareDimensions.current
-        net.ericclark.studiare.AnimatedDialog(onDismissRequest = { confirmResetAll = false }, dismissOnScrimClick = false) {
-            Surface(
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(dimensions.cornerRadiusMedium),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 6.dp
-            ) {
-                Column(
-                    modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(Icons.Filled.Emergency, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(32.dp))
-                    Spacer(Modifier.height(dimensions.spacingSmall))
-                    Text(getText(R.string.pref_reset_all_confirm), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(dimensions.spacingLarge))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { confirmResetAll = false }) { Text(getText(R.string.cancel)) }
-                        Spacer(Modifier.width(dimensions.spacingSmall))
-                        Button(
-                            onClick = {
-                                viewModel.resetAllPreferences()
-                                confirmResetAll = false
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                        ) { Text(getText(R.string.pref_reset_all)) }
-                    }
-                }
-            }
-        }
+        net.ericclark.studiare.ConfirmationDialog(
+            title = getText(R.string.pref_reset_all),
+            text = getText(R.string.pref_reset_all_confirm),
+            confirmButtonText = getText(R.string.pref_reset_all),
+            confirmButtonColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            onConfirm = {
+                viewModel.resetAllPreferences()
+                confirmResetAll = false
+            },
+            onDismiss = { confirmResetAll = false },
+            onBackupData = onBackupData
+        )
     }
 
     editing?.let { entry ->

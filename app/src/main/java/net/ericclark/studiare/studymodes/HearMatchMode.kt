@@ -31,6 +31,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
@@ -119,8 +121,9 @@ fun HearMatchScreen(navController: NavController, viewModel: FlashcardViewModel)
         mutableStateOf(if (isDesktopWidth) net.ericclark.studiare.screens.UI_Components.SessionSheetTab.PROGRESS else null)
     }
 
+    val snackbarHostState = remember { SnackbarHostState() }
     if (showEditDialog) {
-        card?.let { c -> EditCardDialog(cardToEdit = c, viewModel = viewModel, onDismiss = { showEditDialog = false }) }
+        card?.let { c -> EditCardDialog(cardToEdit = c, viewModel = viewModel, onDismiss = { showEditDialog = false }, snackbarHostState = snackbarHostState) }
     }
 
     // Auto-play every option once, front to back, when the setting is on — sequenced with
@@ -175,7 +178,8 @@ fun HearMatchScreen(navController: NavController, viewModel: FlashcardViewModel)
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         net.ericclark.studiare.screens.UI_Components.SessionSheetHost(
             state = state,

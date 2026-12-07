@@ -40,6 +40,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -124,9 +126,10 @@ fun ListenModeShell(
         return
     }
 
+    val snackbarHostState = remember { SnackbarHostState() }
     if (showEditDialog) {
         state.shuffledCards.getOrNull(state.currentCardIndex)?.let { card ->
-            EditCardDialog(cardToEdit = card, viewModel = viewModel, onDismiss = { showEditDialog = false })
+            EditCardDialog(cardToEdit = card, viewModel = viewModel, onDismiss = { showEditDialog = false }, snackbarHostState = snackbarHostState)
         }
     }
 
@@ -159,7 +162,8 @@ fun ListenModeShell(
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         net.ericclark.studiare.screens.UI_Components.SessionSheetHost(
             state = state,

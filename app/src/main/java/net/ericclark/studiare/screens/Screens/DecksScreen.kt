@@ -964,7 +964,9 @@ fun DeckListScreen(
                                                     orderedSetIds = deckGroups.associate { (main, sets) -> main.deck.id to sets.map { it.deck.id } },
                                                     useLargeScreenLayout = treeLargeScreenLayout,
                                                     useLoadingIndicator = treeLoadingIndicator,
-                                                    selection = selection
+                                                    selection = selection,
+                                                    snackbarHostState = snackbarHostState,
+                                                    onBackupData = { showExportDialog = true }
                                                 )
                                             }
                                         }
@@ -1615,70 +1617,59 @@ fun DeckListScreen(
     }
 
     showDeleteDialog?.let { deckToDelete ->
-        AnimatedDialog(onDismissRequest = { showDeleteDialog = null }, dismissOnScrimClick = false) {
-            Surface(
-                shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp
-            ) {
-                Column(
-                    modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(Icons.Default.DeleteForever, contentDescription = null)
-                    Spacer(Modifier.height(dimensions.spacingSmall))
-                    Text(getText(R.string.delete_deck_question), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(dimensions.spacingSmall))
-                    Text(stringResource(R.string.delete_deck_confirm, deckToDelete.deck.name), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(dimensions.spacingLarge))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { showDeleteDialog = null }, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
-                        Spacer(Modifier.width(dimensions.spacingSmall))
-                        Button(
-                            onClick = {
-                                viewModel.deleteDeck(deckToDelete.deck.id); showDeleteDialog = null
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                        ) { Text(getText(R.string.delete)) }
+        ConfirmationDialog(
+            title = getText(R.string.delete_deck_question),
+            text = stringResource(R.string.delete_deck_confirm, deckToDelete.deck.name),
+            icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+            confirmButtonText = getText(R.string.delete),
+            confirmButtonColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            onConfirm = {
+                viewModel.deleteDeck(deckToDelete.deck.id) { snapshotDecks, snapshotCards ->
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = getText(context, R.string.deck_deleted),
+                            actionLabel = getText(context, R.string.undo),
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.restoreDeletedDeck(snapshotDecks, snapshotCards)
+                        }
                     }
                 }
-            }
-        }
+                showDeleteDialog = null
+            },
+            onDismiss = { showDeleteDialog = null },
+            onBackupData = { showExportDialog = true }
+        )
     }
 
     showBulkDeleteDialog?.let { toDelete ->
-        AnimatedDialog(onDismissRequest = { showBulkDeleteDialog = null }, dismissOnScrimClick = false) {
-            Surface(
-                shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp
-            ) {
-                Column(
-                    modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(Icons.Default.DeleteForever, contentDescription = null)
-                    Spacer(Modifier.height(dimensions.spacingSmall))
-                    Text(getText(R.string.delete_deck_question), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(dimensions.spacingSmall))
-                    Text(stringResource(R.string.delete_decks_confirm_format, toDelete.size), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(dimensions.spacingLarge))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { showBulkDeleteDialog = null }, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
-                        Spacer(Modifier.width(dimensions.spacingSmall))
-                        Button(
-                            onClick = {
-                                toDelete.forEach { viewModel.deleteDeck(it.deck.id) }
-                                showBulkDeleteDialog = null
-                                selection.exit()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                        ) { Text(getText(R.string.delete)) }
+        ConfirmationDialog(
+            title = getText(R.string.delete_deck_question),
+            text = stringResource(R.string.delete_decks_confirm_format, toDelete.size),
+            icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+            confirmButtonText = getText(R.string.delete),
+            confirmButtonColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            onBackupData = { showExportDialog = true },
+            onConfirm = {
+                viewModel.deleteDecks(toDelete.map { it.deck.id }) { snapshotDecks, snapshotCards ->
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = context.getString(R.string.decks_deleted_format, toDelete.size),
+                            actionLabel = getText(context, R.string.undo),
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.restoreDeletedDeck(snapshotDecks, snapshotCards)
+                        }
                     }
                 }
-            }
-        }
+                showBulkDeleteDialog = null
+                selection.exit()
+            },
+            onDismiss = { showBulkDeleteDialog = null }
+        )
     }
 }

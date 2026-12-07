@@ -44,6 +44,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -133,9 +135,10 @@ fun AudioStudyScreen(
 
     val currentCard = state.shuffledCards.getOrNull(currentIndex)
 
+    val snackbarHostState = remember { SnackbarHostState() }
     if (showEditDialog) {
         currentCard?.let { card ->
-            EditCardDialog(cardToEdit = card, viewModel = viewModel, onDismiss = { showEditDialog = false })
+            EditCardDialog(cardToEdit = card, viewModel = viewModel, onDismiss = { showEditDialog = false }, snackbarHostState = snackbarHostState)
         }
     }
     // Paused-card keys (remappable from Settings → Keyboard)
@@ -174,7 +177,8 @@ fun AudioStudyScreen(
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         net.ericclark.studiare.screens.UI_Components.SessionSheetHost(
             state = state,

@@ -2,6 +2,7 @@ package net.ericclark.studiare.screens.Dialogs
 
 import net.ericclark.studiare.TooltipFilledTonalIconButton
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.ConfirmationDialog
 import net.ericclark.studiare.TooltipIconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -398,6 +399,7 @@ fun AdvancedDeckEditorDialog(
      * choice, not a surprise. Empty when nothing currently uses it. */
     decksUsingTemplate: (templateId: String) -> List<String> = { emptyList() },
     onOpenExportDialog: () -> Unit = {},
+    onBackupData: (() -> Unit)? = null,
     /** Clears the deck's link to whatever shared template it's currently using (and its own
      * default seed fields). This dialog stays open afterward, reset to the same blank/unsaved
      * state a fresh "Default" open starts from. Never touches any card's existing fields. Only
@@ -874,73 +876,37 @@ fun AdvancedDeckEditorDialog(
     }
 
     templateSetToDelete?.let { toDelete ->
-        AnimatedDialog(onDismissRequest = { templateSetToDelete = null }, dismissOnScrimClick = false) {
-            Surface(
-                shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 6.dp
-            ) {
-                Column(
-                    modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(Icons.Filled.Emergency, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(32.dp))
-                    Spacer(Modifier.height(dimensions.spacingSmall))
-                    Text(getText(R.string.delete_template_question), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(dimensions.spacingMedium))
-                    Text(stringResource(R.string.delete_template_confirm, toDelete.name), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(dimensions.spacingSmall))
-                    val usedByDecks = remember(toDelete.id) { decksUsingTemplate(toDelete.id) }
-                    Text(
-                        if (usedByDecks.isEmpty()) {
-                            getText(R.string.delete_template_not_in_use)
-                        } else {
-                            pluralStringResource(
-                                R.plurals.delete_template_in_use,
-                                usedByDecks.size,
-                                usedByDecks.size,
-                                usedByDecks.joinToString(", ") { "\"$it\"" }
-                            )
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (usedByDecks.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(dimensions.spacingLarge))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(
-                            onClick = { templateSetToDelete = null },
-                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                        ) { Text(getText(R.string.cancel)) }
-                        Spacer(Modifier.width(dimensions.spacingSmall))
-                        Button(
-                            onClick = {
-                                onDeleteTemplateSet(toDelete)
-                                // Nothing left to edit in place — fall back to a blank, unsaved
-                                // template rather than keep pointing at a now-deleted id. Also
-                                // propagates to the host screen's own deferred template link/seed
-                                // fields (onRemoveTemplate) — without this, closing and reopening
-                                // the Template Editor without ever pressing Save/Apply brought the
-                                // just-deleted template right back, since the host screen's own
-                                // `activeTemplateSetId`/front-back templates were never told.
-                                if (editingTemplateId == toDelete.id) {
-                                    editingTemplateId = null
-                                    localFront = emptyList()
-                                    localBack = emptyList()
-                                    templateName = ""
-                                    baseline = TemplateFieldSnapshot(emptyList(), emptyList(), "")
-                                    onRemoveTemplate()
-                                }
-                                templateSetToDelete = null
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                        ) { Text(getText(R.string.delete)) }
-                    }
+        val usedByDecks = remember(toDelete.id) { decksUsingTemplate(toDelete.id) }
+        ConfirmationDialog(
+            title = getText(R.string.delete_template_question),
+            text = stringResource(R.string.delete_template_confirm, toDelete.name) + "\n\n" + (
+                if (usedByDecks.isEmpty()) getText(R.string.delete_template_not_in_use)
+                else pluralStringResource(R.plurals.delete_template_in_use, usedByDecks.size, usedByDecks.size, usedByDecks.joinToString(", ") { "\"$it\"" })
+            ),
+            confirmButtonText = getText(R.string.delete),
+            confirmButtonColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            onConfirm = {
+                onDeleteTemplateSet(toDelete)
+                // Nothing left to edit in place — fall back to a blank, unsaved
+                // template rather than keep pointing at a now-deleted id. Also
+                // propagates to the host screen's own deferred template link/seed
+                // fields (onRemoveTemplate) — without this, closing and reopening
+                // the Template Editor without ever pressing Save/Apply brought the
+                // just-deleted template right back, since the host screen's own
+                // `activeTemplateSetId`/front-back templates were never told.
+                if (editingTemplateId == toDelete.id) {
+                    editingTemplateId = null
+                    localFront = emptyList()
+                    localBack = emptyList()
+                    templateName = ""
+                    baseline = TemplateFieldSnapshot(emptyList(), emptyList(), "")
+                    onRemoveTemplate()
                 }
-            }
-        }
+                templateSetToDelete = null
+            },
+            onDismiss = { templateSetToDelete = null },
+            onBackupData = onBackupData
+        )
     }
 }
 

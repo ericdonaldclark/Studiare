@@ -42,6 +42,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -100,13 +102,15 @@ fun AnagramScreen(
         mutableStateOf(if (isDesktopWidth) net.ericclark.studiare.screens.UI_Components.SessionSheetTab.PROGRESS else null)
     }
 
+    val snackbarHostState = remember { SnackbarHostState() }
     if (showEditDialog) {
         val currentCard = state.shuffledCards.getOrNull(state.currentCardIndex)
         if (currentCard != null) {
             EditCardDialog(
                 cardToEdit = currentCard,
                 viewModel = viewModel,
-                onDismiss = { showEditDialog = false }
+                onDismiss = { showEditDialog = false },
+                snackbarHostState = snackbarHostState
             )
         }
     }
@@ -155,7 +159,8 @@ fun AnagramScreen(
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         net.ericclark.studiare.screens.UI_Components.SessionSheetHost(
             state = state,

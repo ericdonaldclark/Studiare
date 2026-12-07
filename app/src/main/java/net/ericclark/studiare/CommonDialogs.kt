@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -380,7 +381,13 @@ fun ConfirmationDialog(
             tint = MaterialTheme.colorScheme.error,
             modifier = Modifier.size(32.dp)
         )
-    }
+    },
+    // Opt-in — only destructive confirmations (delete/clear/wipe, where losing the dialog's data
+    // might sting) pass this; it's not shown app-wide on every confirmation. Dismisses this
+    // dialog first (the caller's own onDismiss), then hands off to the export flow, same as
+    // tapping Cancel would — the confirmed action never happens.
+    onBackupData: (() -> Unit)? = null,
+    confirmButtonColors: ButtonColors? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     // A confirmation/warning dialog needs an explicit button tap, not an easy-to-trigger-by-accident
@@ -403,13 +410,32 @@ fun ConfirmationDialog(
                 Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 Spacer(modifier = Modifier.height(dimensions.spacingSmall))
                 Text(text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                if (onBackupData != null) {
+                    Spacer(modifier = Modifier.height(dimensions.spacingLarge))
+                    FilledTonalButton(
+                        onClick = { onDismiss(); onBackupData() },
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    ) {
+                        Text(getText(R.string.backup_data))
+                        Spacer(modifier = Modifier.width(dimensions.spacingSmall))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
                         Text(dismissButtonText ?: getText(R.string.cancel))
                     }
                     Spacer(modifier = Modifier.width(dimensions.spacingSmall))
-                    Button(onClick = onConfirm, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                    Button(
+                        onClick = onConfirm,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        colors = confirmButtonColors ?: ButtonDefaults.buttonColors()
+                    ) {
                         Text(confirmButtonText ?: getText(R.string.confirm))
                     }
                 }
