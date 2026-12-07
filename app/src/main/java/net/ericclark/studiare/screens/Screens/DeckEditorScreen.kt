@@ -221,6 +221,8 @@ fun DeckEditorScreen(
     val selectionLazyListState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+    var showBackupExport by remember { mutableStateOf(false) }
+    net.ericclark.studiare.screens.Dialogs.ExportDecksLauncher(show = showBackupExport, onDismiss = { showBackupExport = false }, viewModel = viewModel)
 
     // Multi-select (see the roadmap plan file's "App-wide multi-select" section). This screen's
     // cards are too large to usably select against one at a time, so it enters via a toolbar
@@ -820,11 +822,41 @@ fun DeckEditorScreen(
                 { deckEditorSheetTab = null; showLinkageDialog = true }
             } else null,
             onClearReviewData = {
-                // 1. Call ViewModel to reset persistent data (if deck exists)
-                if (deckWithCards != null) {
-                    viewModel.clearDeckReviewData(deckWithCards.deck.id)
+                // 1. Snapshot the local editor state so undo can restore it alongside the DB rows.
+                data class LocalReviewSnapshot(
+                    val reviewedCount: Int,
+                    val isKnown: Boolean,
+                    val gradedAttempts: List<Long>,
+                    val incorrectAttempts: List<Long>,
+                    val reviewLogs: List<ReviewLog>
+                )
+                val localSnapshot = cards.map { card ->
+                    card to LocalReviewSnapshot(card.reviewedCount.value, card.isKnown.value, card.gradedAttempts.value, card.incorrectAttempts.value, card.reviewLogs.value)
                 }
-                // 2. Reset Local Editor State immediately
+                // 2. Call ViewModel to reset persistent data (if deck exists)
+                if (deckWithCards != null) {
+                    viewModel.clearDeckReviewData(deckWithCards.deck.id) { snapshot ->
+                        coroutineScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val result = snackbarHostState.showSnackbar(
+                                message = getText(context, R.string.review_data_cleared),
+                                actionLabel = getText(context, R.string.undo),
+                                duration = SnackbarDuration.Short
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                viewModel.restoreClearedReviewData(snapshot)
+                                localSnapshot.forEach { (card, prior) ->
+                                    card.reviewedCount.value = prior.reviewedCount
+                                    card.isKnown.value = prior.isKnown
+                                    card.gradedAttempts.value = prior.gradedAttempts
+                                    card.incorrectAttempts.value = prior.incorrectAttempts
+                                    card.reviewLogs.value = prior.reviewLogs
+                                }
+                            }
+                        }
+                    }
+                }
+                // 3. Reset Local Editor State immediately
                 cards.forEach { card ->
                     card.reviewedCount.value = 0
                     card.isKnown.value = false
@@ -834,6 +866,7 @@ fun DeckEditorScreen(
                 }
                 deckEditorSheetTab = null
             },
+            onBackupData = { showBackupExport = true },
             alwaysOpenBulkEditor = alwaysOpenBulkEditor,
             onSetAlwaysOpenBulkEditor = { viewModel.setAlwaysOpenBulkEditor(it) },
             onRevertMerge = if (cameFromMerge) {
@@ -939,9 +972,24 @@ fun DeckEditorScreen(
             initialEditingTemplateId = activeTemplateSetId,
             savedTemplateSets = savedTemplateSets,
             onPersistTemplate = { id, name, front, back -> viewModel.upsertDeckTemplateSet(id, name, front, back) },
-            onDeleteTemplateSet = { templateSet -> viewModel.deleteTemplateSet(templateSet) },
+            onDeleteTemplateSet = { templateSet ->
+                viewModel.deleteTemplateSet(templateSet) { deletedTemplate, affectedDecks ->
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = getText(context, R.string.template_deleted),
+                            actionLabel = getText(context, R.string.undo),
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.restoreDeletedTemplateSet(deletedTemplate, affectedDecks)
+                        }
+                    }
+                }
+            },
             decksUsingTemplate = { templateId -> allDecksState.filter { it.deck.activeTemplateSetId == templateId }.map { it.deck.name } },
             onOpenExportDialog = { showExportDialog = true },
+            onBackupData = { showBackupExport = true },
             // Deferred to this screen's own main Save button below, same as every other field
             // here — the Template Editor dialog stays open afterward, resetting its own fields to
             // blank, so this only needs to clear the screen's own state in step with that.

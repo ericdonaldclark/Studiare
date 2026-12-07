@@ -605,12 +605,16 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
         )
     }
 
+    var showBackupExport by remember { mutableStateOf(false) }
+    net.ericclark.studiare.screens.Dialogs.ExportDecksLauncher(show = showBackupExport, onDismiss = { showBackupExport = false }, viewModel = viewModel)
+
     showDeleteSessionDialog?.let { session ->
         ConfirmationDialog(
             title = getText(R.string.delete_session_title),
             text = getText(R.string.delete_session_desc),
             onConfirm = { viewModel.deleteSession(session); showDeleteSessionDialog = null },
-            onDismiss = { showDeleteSessionDialog = null }
+            onDismiss = { showDeleteSessionDialog = null },
+            onBackupData = { showBackupExport = true }
         )
     }
 
@@ -620,8 +624,24 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
             text = androidx.compose.ui.res.stringResource(R.string.delete_deck_confirm, deckToDelete.deck.name),
             icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
             confirmButtonText = getText(R.string.delete),
-            onConfirm = { viewModel.deleteDeck(deckToDelete.deck.id); showDeleteDeckDialog = null },
-            onDismiss = { showDeleteDeckDialog = null }
+            onConfirm = {
+                viewModel.deleteDeck(deckToDelete.deck.id) { snapshotDecks, snapshotCards ->
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = getText(context, R.string.deck_deleted),
+                            actionLabel = getText(context, R.string.undo),
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.restoreDeletedDeck(snapshotDecks, snapshotCards)
+                        }
+                    }
+                }
+                showDeleteDeckDialog = null
+            },
+            onDismiss = { showDeleteDeckDialog = null },
+            onBackupData = { showBackupExport = true }
         )
     }
 
@@ -654,7 +674,7 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                 },
                 onDelete = {
                     deck?.let { d ->
-                        viewModel.deleteSingleCard(d, card.id)
+                        val removed = viewModel.deleteCardsFromDeck(d, setOf(card.id))
                         coroutineScope.launch {
                             snackbarHostState.currentSnackbarData?.dismiss()
                             val result = snackbarHostState.showSnackbar(
@@ -663,7 +683,7 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                                 duration = SnackbarDuration.Short
                             )
                             if (result == SnackbarResult.ActionPerformed) {
-                                viewModel.saveSingleCard(d, card.toCardDataForSave())
+                                viewModel.restoreCardsToDeck(d, removed)
                             }
                         }
                     }

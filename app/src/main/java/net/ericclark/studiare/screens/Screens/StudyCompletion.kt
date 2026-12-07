@@ -995,8 +995,11 @@ private fun CompletionBackButton(
 fun EditCardDialog(
     cardToEdit: Card,
     viewModel: FlashcardViewModel,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    snackbarHostState: SnackbarHostState? = null
 ) {
+    val coroutineScope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val editState = remember(cardToEdit.id) { cardToEdit.toEditorState() }
     val allTags by viewModel.tags.collectAsState()
     val tagNormalization by viewModel.tagNormalization.collectAsState()
@@ -1043,7 +1046,21 @@ fun EditCardDialog(
                 onDismiss()
             },
             onDelete = {
-                viewModel.deleteCard(cardToEdit.id)
+                viewModel.deleteCard(cardToEdit.id) { card, affectedDecks ->
+                    if (snackbarHostState != null) {
+                        coroutineScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val result = snackbarHostState.showSnackbar(
+                                message = getText(context, R.string.card_deleted),
+                                actionLabel = getText(context, R.string.undo),
+                                duration = SnackbarDuration.Short
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                viewModel.restoreDeletedCard(card, affectedDecks)
+                            }
+                        }
+                    }
+                }
                 onDismiss()
             }
         ),

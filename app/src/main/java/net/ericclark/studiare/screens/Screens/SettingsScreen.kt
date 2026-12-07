@@ -207,6 +207,10 @@ fun SettingsScreen(
     var templateToDelete by templateToDeleteState
 
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    var showBackupExport by remember { mutableStateOf(false) }
+    net.ericclark.studiare.screens.Dialogs.ExportDecksLauncher(show = showBackupExport, onDismiss = { showBackupExport = false }, viewModel = viewModel)
 
     val isBackendConnected by viewModel.isBackendConnected.collectAsState()
     val backendProjectId by viewModel.backendProjectId.collectAsState()
@@ -371,8 +375,19 @@ fun SettingsScreen(
             initialMatch = { card -> tag.name in card.tags },
             onDismiss = { tagToCleanup = null },
             onApply = { toAdd, toRemove ->
-                if (toAdd.isNotEmpty()) viewModel.addTagToCards(tag.name, toAdd)
-                if (toRemove.isNotEmpty()) viewModel.removeTagFromCards(tag.name, toRemove.toList())
+                viewModel.applyTagChangesToCards(tag.name, toAdd, toRemove) { snapshot ->
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = getText(context, R.string.card_changes_applied),
+                            actionLabel = getText(context, R.string.undo),
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.restoreCardsSnapshot(snapshot)
+                        }
+                    }
+                }
                 tagToCleanup = null
             }
         )
@@ -393,11 +408,24 @@ fun SettingsScreen(
             savedTemplateSets = templateSets,
             onPersistTemplate = { id, name, front, back -> viewModel.upsertDeckTemplateSet(id, name, front, back) },
             onDeleteTemplateSet = { templateSet ->
-                viewModel.deleteTemplateSet(templateSet)
+                viewModel.deleteTemplateSet(templateSet) { deletedTemplate, affectedDecks ->
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = getText(context, R.string.template_deleted),
+                            actionLabel = getText(context, R.string.undo),
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.restoreDeletedTemplateSet(deletedTemplate, affectedDecks)
+                        }
+                    }
+                }
                 if (editing?.id == templateSet.id) { showTemplateEditor = false; templateToEdit = null }
             },
             decksUsingTemplate = { templateId -> allDecksForTemplates.filter { it.deck.activeTemplateSetId == templateId }.map { it.deck.name } },
-            footerShowsApplyButtons = false
+            footerShowsApplyButtons = false,
+            onBackupData = { showBackupExport = true }
         )
     }
 
@@ -409,8 +437,19 @@ fun SettingsScreen(
             initialMatch = { card -> cardHasAllTemplateFields(card, templateSet) },
             onDismiss = { templateToApply = null },
             onApply = { toAdd, toRemove ->
-                if (toAdd.isNotEmpty()) viewModel.addTemplateFieldsToCards(templateSet, toAdd)
-                if (toRemove.isNotEmpty()) viewModel.removeTemplateFieldsFromCards(templateSet, toRemove)
+                viewModel.applyTemplateFieldChangesToCards(templateSet, toAdd, toRemove) { snapshot ->
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = getText(context, R.string.card_changes_applied),
+                            actionLabel = getText(context, R.string.undo),
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.restoreCardsSnapshot(snapshot)
+                        }
+                    }
+                }
                 templateToApply = null
             }
         )
@@ -427,8 +466,24 @@ fun SettingsScreen(
                 else pluralStringResource(R.plurals.delete_template_in_use, usedByDecks.size, usedByDecks.size, usedByDecks.joinToString(", "))
             ),
             confirmButtonText = getText(R.string.delete),
-            onConfirm = { viewModel.deleteTemplateSet(templateSet); templateToDelete = null },
-            onDismiss = { templateToDelete = null }
+            onConfirm = {
+                viewModel.deleteTemplateSet(templateSet) { deletedTemplate, affectedDecks ->
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = getText(context, R.string.template_deleted),
+                            actionLabel = getText(context, R.string.undo),
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.restoreDeletedTemplateSet(deletedTemplate, affectedDecks)
+                        }
+                    }
+                }
+                templateToDelete = null
+            },
+            onDismiss = { templateToDelete = null },
+            onBackupData = { showBackupExport = true }
         )
     }
 
@@ -447,8 +502,24 @@ fun SettingsScreen(
             title = getText(R.string.delete_language_question),
             text = stringResource(R.string.delete_language_confirm, Locale(languageToDelete!!).displayLanguage),
             confirmButtonText = getText(R.string.delete),
-            onConfirm = { viewModel.deleteHdLanguage(context, languageToDelete!!); languageToDelete = null },
-            onDismiss = { languageToDelete = null }
+            onConfirm = {
+                val deletedLanguage = languageToDelete!!
+                viewModel.deleteHdLanguage(context, deletedLanguage)
+                coroutineScope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = getText(context, R.string.language_model_deleted),
+                        actionLabel = getText(context, R.string.redownload),
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.startHdLanguageDownload(context, listOf(deletedLanguage))
+                    }
+                }
+                languageToDelete = null
+            },
+            onDismiss = { languageToDelete = null },
+            onBackupData = { showBackupExport = true }
         )
     }
 
@@ -468,8 +539,24 @@ fun SettingsScreen(
             title = getText(R.string.delete_all_models_question),
             text = getText(R.string.delete_all_models_confirm),
             confirmButtonText = getText(R.string.delete_all),
-            onConfirm = { viewModel.deleteAllHdLanguages(context); showDeleteAllConfirm = false },
-            onDismiss = { showDeleteAllConfirm = false }
+            onConfirm = {
+                val deletedLanguages = downloadedLanguages.toList()
+                viewModel.deleteAllHdLanguages(context)
+                coroutineScope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = getText(context, R.string.all_language_models_deleted),
+                        actionLabel = getText(context, R.string.redownload),
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed && deletedLanguages.isNotEmpty()) {
+                        viewModel.startHdLanguageDownload(context, deletedLanguages)
+                    }
+                }
+                showDeleteAllConfirm = false
+            },
+            onDismiss = { showDeleteAllConfirm = false },
+            onBackupData = { showBackupExport = true }
         )
     }
 
@@ -507,12 +594,40 @@ fun SettingsScreen(
 
     if (whisperSizeToDelete != null) {
         val size = whisperSizeToDelete!!
+        val downloadFailedMessage = getText(R.string.download_failed)
         ConfirmationDialog(
             title = stringResource(R.string.delete_whisper_model_question, size.asString()),
             text = getText(R.string.delete_whisper_model_confirm),
             confirmButtonText = getText(R.string.delete),
-            onConfirm = { viewModel.deleteWhisperModel(size); whisperSizeToDelete = null },
-            onDismiss = { whisperSizeToDelete = null }
+            onConfirm = {
+                viewModel.deleteWhisperModel(size)
+                whisperSizeToDelete = null
+                coroutineScope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = getText(context, R.string.whisper_model_deleted),
+                        actionLabel = getText(context, R.string.redownload),
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        downloadingWhisperSize = size
+                        whisperDownloadProgress = 0f
+                        whisperDownloadJob = viewModel.startWhisperModelDownload(
+                            size = size,
+                            onProgress = { progress -> whisperDownloadProgress = progress },
+                            onComplete = { success ->
+                                downloadingWhisperSize = null
+                                whisperDownloadJob = null
+                                if (!success) {
+                                    Toast.makeText(context, downloadFailedMessage, Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                    }
+                }
+            },
+            onDismiss = { whisperSizeToDelete = null },
+            onBackupData = { showBackupExport = true }
         )
     }
 
@@ -525,7 +640,8 @@ fun SettingsScreen(
                 viewModel.resolveConflict(ConflictResolutionStrategy.USE_CLOUD_WIPE_LOCAL)
                 showWipeLocalConfirm = false
             },
-            onDismiss = { showWipeLocalConfirm = false }
+            onDismiss = { showWipeLocalConfirm = false },
+            onBackupData = { showBackupExport = true }
         )
     }
 
@@ -538,7 +654,8 @@ fun SettingsScreen(
                 viewModel.resolveConflict(ConflictResolutionStrategy.USE_LOCAL_WIPE_CLOUD)
                 showWipeCloudConfirm = false
             },
-            onDismiss = { showWipeCloudConfirm = false }
+            onDismiss = { showWipeCloudConfirm = false },
+            onBackupData = { showBackupExport = true }
         )
     }
 
@@ -577,8 +694,6 @@ fun SettingsScreen(
             Pair(dbBytes, fileBytes)
         }
     }
-
-    val snackbarHostState = remember { SnackbarHostState() }
 
     // Hoisted (rather than local to AppToolsAndInfoCategoryContent) so the top app bar below can
     // show the open sub-category's own title/back behavior, the same way it does for a
@@ -698,7 +813,8 @@ fun SettingsScreen(
                     versionNum = versionNum,
                     buildDateString = buildDateString,
                     lastExportTimestamp = lastExportTimestamp,
-                    lastImportTimestamp = lastImportTimestamp
+                    lastImportTimestamp = lastImportTimestamp,
+                    onBackupData = { showBackupExport = true }
                 )
             }
         )
@@ -1297,7 +1413,8 @@ private fun AppToolsAndInfoCategoryContent(
     versionNum: String,
     buildDateString: String,
     lastExportTimestamp: Long,
-    lastImportTimestamp: Long
+    lastImportTimestamp: Long,
+    onBackupData: () -> Unit
 ) {
     val dimensions = LocalStudiareDimensions.current
     val openSubCategory = subCategories.firstOrNull { it.id == openSubCategoryId }
@@ -1323,7 +1440,7 @@ private fun AppToolsAndInfoCategoryContent(
         }
     } else {
         when (openSubCategory.id) {
-            "debug" -> TroubleshootingCategoryContent(viewModel, navController, showFieldMapperState)
+            "debug" -> TroubleshootingCategoryContent(viewModel, navController, showFieldMapperState, onBackupData = onBackupData)
             "info" -> InfoCategoryContent(tagCount, totalDecks, totalSets, totalCards, collectionCount, activeSessionCount, cardStats, storageUsage)
             "about" -> AboutCategoryContent(
                 viewModel, versionNum, buildDateString, lastExportTimestamp, lastImportTimestamp,
@@ -1361,7 +1478,7 @@ private fun AppToolsSubCategoryRow(title: String, subtitle: String?, onClick: ()
 }
 
 @Composable
-private fun TroubleshootingCategoryContent(viewModel: FlashcardViewModel, navController: NavController, showFieldMapperState: MutableState<Boolean>) {
+private fun TroubleshootingCategoryContent(viewModel: FlashcardViewModel, navController: NavController, showFieldMapperState: MutableState<Boolean>, onBackupData: () -> Unit) {
     val dimensions = LocalStudiareDimensions.current
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val isWideSettingsLayout = windowWidthSizeClass >= WindowWidthSizeClass.Expanded
@@ -1385,7 +1502,7 @@ private fun TroubleshootingCategoryContent(viewModel: FlashcardViewModel, navCon
             Text(getText(R.string.manage_saved_preferences))
         }
         if (showSavedPreferences) {
-            SavedPreferencesDialog(viewModel = viewModel, onDismiss = { showSavedPreferences = false })
+            SavedPreferencesDialog(viewModel = viewModel, onDismiss = { showSavedPreferences = false }, onBackupData = onBackupData)
         }
 
         Spacer(Modifier.height(dimensions.spacingSmall))

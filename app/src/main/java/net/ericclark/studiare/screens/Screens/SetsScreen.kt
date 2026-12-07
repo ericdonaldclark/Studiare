@@ -1,6 +1,7 @@
 package net.ericclark.studiare.screens.Screens
 
 import android.widget.Toast
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +50,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,6 +121,8 @@ fun SetManagerScreen(
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val context = LocalContext.current
     val windowHeightSizeClass = LocalWindowHeightSizeClass.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     var showCreateDialog by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf<DeckSummary?>(null) }
     var setToEdit by remember { mutableStateOf<DeckSummary?>(null) }
@@ -165,11 +169,16 @@ fun SetManagerScreen(
     // Provide these dimensions to all child composables
     CompositionLocalProvider(LocalStudiareDimensions provides dimensions) {
 
+        var showBackupExport by remember { mutableStateOf(false) }
+        net.ericclark.studiare.screens.Dialogs.ExportDecksLauncher(show = showBackupExport, onDismiss = { showBackupExport = false }, viewModel = viewModel)
+
         SetCreationDialogHost(
             parentDeck = parentDeck,
             action = creationAction,
             viewModel = viewModel,
-            onDismiss = { creationAction = null }
+            onDismiss = { creationAction = null },
+            snackbarHostState = snackbarHostState,
+            onBackupData = { showBackupExport = true }
         )
 
         setToEdit?.let { aSetSummary ->
@@ -190,10 +199,23 @@ fun SetManagerScreen(
                 title = getText(R.string.delete_set_question),
                 text = stringResource(R.string.delete_set_confirm, deckToDelete.deck.name),
                 onConfirm = {
-                    viewModel.deleteDeck(deckToDelete.deck.id)
+                    viewModel.deleteDeck(deckToDelete.deck.id) { snapshotDecks, snapshotCards ->
+                        coroutineScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val result = snackbarHostState.showSnackbar(
+                                message = getText(context, R.string.deck_deleted),
+                                actionLabel = getText(context, R.string.undo),
+                                duration = SnackbarDuration.Short
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                viewModel.restoreDeletedDeck(snapshotDecks, snapshotCards)
+                            }
+                        }
+                    }
                     showDeleteDialog = null
                 },
-                onDismiss = { showDeleteDialog = null }
+                onDismiss = { showDeleteDialog = null },
+                onBackupData = { showBackupExport = true }
             )
         }
 
@@ -202,11 +224,24 @@ fun SetManagerScreen(
                 title = getText(R.string.delete_set_question),
                 text = stringResource(R.string.delete_decks_confirm_format, toDelete.size),
                 onConfirm = {
-                    toDelete.forEach { viewModel.deleteDeck(it.deck.id) }
+                    viewModel.deleteDecks(toDelete.map { it.deck.id }) { snapshotDecks, snapshotCards ->
+                        coroutineScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val result = snackbarHostState.showSnackbar(
+                                message = context.getString(R.string.decks_deleted_format, toDelete.size),
+                                actionLabel = getText(context, R.string.undo),
+                                duration = SnackbarDuration.Short
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                viewModel.restoreDeletedDeck(snapshotDecks, snapshotCards)
+                            }
+                        }
+                    }
                     showBulkDeleteDialog = null
                     selection.exit()
                 },
-                onDismiss = { showBulkDeleteDialog = null }
+                onDismiss = { showBulkDeleteDialog = null },
+                onBackupData = { showBackupExport = true }
             )
         }
 
@@ -972,6 +1007,7 @@ fun SetManagerScreen(
                         sortContent = deckSortContent,
                         title = getText(R.string.sets)
                     ) { innerPadding -> paneContent(innerPadding) }
+                    SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
                 }
             }
         } else {
@@ -1007,7 +1043,8 @@ fun SetManagerScreen(
                             )
                         )
                     }
-                }
+                },
+                snackbarHost = { SnackbarHost(snackbarHostState) }
             ) { padding ->
                 net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetHost(
                     viewModel = viewModel,

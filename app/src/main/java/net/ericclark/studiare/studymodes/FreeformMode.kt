@@ -89,9 +89,10 @@ fun FreeformScreen(
         mutableStateOf(if (isDesktopWidth) net.ericclark.studiare.screens.UI_Components.SessionSheetTab.PROGRESS else null)
     }
 
+    val snackbarHostState = remember { SnackbarHostState() }
     if (showEditDialog) {
         cards.getOrNull(pagerState.currentPage)?.let { card ->
-            EditCardDialog(cardToEdit = card, viewModel = viewModel, onDismiss = { showEditDialog = false })
+            EditCardDialog(cardToEdit = card, viewModel = viewModel, onDismiss = { showEditDialog = false }, snackbarHostState = snackbarHostState)
         }
     }
 
@@ -134,7 +135,8 @@ fun FreeformScreen(
                     }
                 }
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         net.ericclark.studiare.screens.UI_Components.SessionSheetHost(
             state = state,

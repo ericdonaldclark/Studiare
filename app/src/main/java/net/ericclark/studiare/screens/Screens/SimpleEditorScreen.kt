@@ -190,6 +190,8 @@ fun SimpleEditorScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
+    var showBackupExport by remember { mutableStateOf(false) }
+    net.ericclark.studiare.screens.Dialogs.ExportDecksLauncher(show = showBackupExport, onDismiss = { showBackupExport = false }, viewModel = viewModel)
 
     var editingCard by remember { mutableStateOf<CardEntity?>(null) }
     var showTagDialogForSelection by remember { mutableStateOf<Set<String>?>(null) }
@@ -342,7 +344,7 @@ fun SimpleEditorScreen(
     fun deleteCardsWithUndo(toDelete: List<CardEntity>) {
         val deck = deckWithCards ?: return
         if (toDelete.isEmpty()) return
-        toDelete.forEach { viewModel.deleteSingleCard(deck, it.id) }
+        val removed = viewModel.deleteCardsFromDeck(deck, toDelete.map { it.id }.toSet())
         editingCard = null
         coroutineScope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
@@ -353,7 +355,7 @@ fun SimpleEditorScreen(
                 duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) {
-                toDelete.forEach { viewModel.saveSingleCard(deck, it.toCardDataForSave()) }
+                viewModel.restoreCardsToDeck(deck, removed)
             }
         }
     }
@@ -468,9 +470,22 @@ fun SimpleEditorScreen(
                     { deckEditorSheetTab = null; showLinkageDialog = true }
                 } else null,
                 onClearReviewData = {
-                    viewModel.clearDeckReviewData(deck.deck.id)
+                    viewModel.clearDeckReviewData(deck.deck.id) { snapshot ->
+                        coroutineScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val result = snackbarHostState.showSnackbar(
+                                message = getText(context, R.string.review_data_cleared),
+                                actionLabel = getText(context, R.string.undo),
+                                duration = SnackbarDuration.Short
+                            )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                viewModel.restoreClearedReviewData(snapshot)
+                            }
+                        }
+                    }
                     deckEditorSheetTab = null
                 },
+                onBackupData = { showBackupExport = true },
                 alwaysOpenBulkEditor = alwaysOpenBulkEditor,
                 onSetAlwaysOpenBulkEditor = { viewModel.setAlwaysOpenBulkEditor(it) },
                 showTitle = false,
@@ -991,10 +1006,39 @@ fun SimpleEditorScreen(
             initialEditingTemplateId = deckWithCards.deck.activeTemplateSetId,
             savedTemplateSets = savedTemplateSets,
             onPersistTemplate = { id, name, front, back -> viewModel.upsertDeckTemplateSet(id, name, front, back) },
-            onDeleteTemplateSet = { templateSet -> viewModel.deleteTemplateSet(templateSet) },
+            onDeleteTemplateSet = { templateSet ->
+                viewModel.deleteTemplateSet(templateSet) { deletedTemplate, affectedDecks ->
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = getText(context, R.string.template_deleted),
+                            actionLabel = getText(context, R.string.undo),
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.restoreDeletedTemplateSet(deletedTemplate, affectedDecks)
+                        }
+                    }
+                }
+            },
             decksUsingTemplate = { templateId -> allDecksState.filter { it.deck.activeTemplateSetId == templateId }.map { it.deck.name } },
             onOpenExportDialog = { showExportDialog = true },
-            onRemoveTemplate = { viewModel.removeDeckTemplate(deckWithCards) },
+            onBackupData = { showBackupExport = true },
+            onRemoveTemplate = {
+                viewModel.removeDeckTemplate(deckWithCards) { snapshot ->
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = getText(context, R.string.template_removed),
+                            actionLabel = getText(context, R.string.undo),
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.restoreDeckTemplate(snapshot)
+                        }
+                    }
+                }
+            },
             hasExistingCards = deckWithCards.cards.isNotEmpty()
         )
     }

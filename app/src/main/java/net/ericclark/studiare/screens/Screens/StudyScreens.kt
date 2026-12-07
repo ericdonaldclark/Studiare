@@ -3,6 +3,7 @@ import net.ericclark.studiare.*
 import net.ericclark.studiare.R
 
 import android.widget.Toast
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.foundation.clickable
@@ -222,12 +223,30 @@ fun StudyModeSelectionScreen(
         )
     }
 
+    var showBackupExport by remember { mutableStateOf(false) }
+    net.ericclark.studiare.screens.Dialogs.ExportDecksLauncher(show = showBackupExport, onDismiss = { showBackupExport = false }, viewModel = viewModel)
+
     showDeleteDialog?.let { session ->
         ConfirmationDialog(
             title = getText(R.string.delete_session_title),
             text = getText(R.string.delete_session_desc),
-            onConfirm = { viewModel.deleteSession(session); showDeleteDialog = null },
-            onDismiss = { showDeleteDialog = null }
+            onConfirm = {
+                viewModel.deleteSession(session)
+                coroutineScope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = getText(context, R.string.session_deleted),
+                        actionLabel = getText(context, R.string.undo),
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.restoreDeletedSession(session)
+                    }
+                }
+                showDeleteDialog = null
+            },
+            onDismiss = { showDeleteDialog = null },
+            onBackupData = { showBackupExport = true }
         )
     }
 
@@ -259,10 +278,22 @@ fun StudyModeSelectionScreen(
             text = stringResource(R.string.delete_sessions_confirm_format, sessions.size),
             onConfirm = {
                 sessions.forEach { viewModel.deleteSession(it) }
+                coroutineScope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = context.getString(R.string.sessions_deleted_format, sessions.size),
+                        actionLabel = getText(context, R.string.undo),
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        sessions.forEach { viewModel.restoreDeletedSession(it) }
+                    }
+                }
                 showBulkDeleteDialog = null
                 selection.exit()
             },
-            onDismiss = { showBulkDeleteDialog = null }
+            onDismiss = { showBulkDeleteDialog = null },
+            onBackupData = { showBackupExport = true }
         )
     }
 

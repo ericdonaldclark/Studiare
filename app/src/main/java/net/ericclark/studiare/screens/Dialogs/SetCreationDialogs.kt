@@ -19,6 +19,7 @@ import net.ericclark.studiare.R
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.*
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
+import kotlinx.coroutines.launch
 
 /** The ways sets can be created for (or removed from) a deck; mirrors the sets screen's floating menu. */
 enum class SetCreationAction { CLONE, PICK_AND_CHOOSE, FILTER_AND_SORT, DELETE_ALL }
@@ -76,13 +77,17 @@ fun SetCreationDialogHost(
     parentDeck: DeckWithCards,
     action: SetCreationAction?,
     viewModel: FlashcardViewModel,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    snackbarHostState: SnackbarHostState? = null,
+    onBackupData: (() -> Unit)? = null
 ) {
     if (action == null) return
     val dimensions = LocalStudiareDimensions.current
     val allTags by viewModel.tags.collectAsState()
     val parentDeckTags = remember(parentDeck) { parentDeck.cards.flatMap { it.tags }.distinct().sorted() }
     var showRangeSelector by remember { mutableStateOf<Pair<AutoSetConfig, List<Card>>?>(null) }
+    val coroutineScope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
         if (action == SetCreationAction.PICK_AND_CHOOSE) {
             ManualSetCreatorDialog(
@@ -256,11 +261,26 @@ fun SetCreationDialogHost(
                 title = getText(R.string.delete_all_sets_question),
                 text = stringResource(R.string.delete_all_sets_confirm, parentDeck.deck.name),
                 onConfirm = {
-                    viewModel.deleteAllSetsForDeck(parentDeck.deck.id)
+                    viewModel.deleteAllSetsForDeck(parentDeck.deck.id) { snapshot ->
+                        if (snackbarHostState != null) {
+                            coroutineScope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                val result = snackbarHostState.showSnackbar(
+                                    message = getText(context, R.string.all_sets_deleted),
+                                    actionLabel = getText(context, R.string.undo),
+                                    duration = SnackbarDuration.Short
+                                )
+                                if (result == SnackbarResult.ActionPerformed) {
+                                    viewModel.restoreDeletedSets(snapshot)
+                                }
+                            }
+                        }
+                    }
                     onDismiss()
                 },
                 onDismiss = { onDismiss() },
-                confirmButtonText = getText(R.string.delete_all)
+                confirmButtonText = getText(R.string.delete_all),
+                onBackupData = onBackupData
             )
         }
 

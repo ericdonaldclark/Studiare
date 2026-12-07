@@ -1,6 +1,7 @@
 package net.ericclark.studiare.screens.UI_Components
 
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.ConfirmationDialog
 import net.ericclark.studiare.SelectableDialogItem
 import net.ericclark.studiare.StudiareSwitch
 import androidx.compose.foundation.background
@@ -384,6 +385,7 @@ fun DeckSettingsContent(
     onDismiss: () -> Unit,
     onSave: (String, NormalizationType, DeckSortMode, Boolean, CardSide, String, String, TextCorrectionSettings) -> Unit,
     onClearReviewData: () -> Unit,
+    onBackupData: (() -> Unit)? = null,
     /** Carries this content's current (possibly-unsaved) draft values out before it's torn down to
      * open the Template Editor — otherwise, for a deck that hasn't been saved/created yet, nothing
      * here has landed anywhere else, and this composable's own `remember`ed state (including
@@ -488,37 +490,18 @@ fun DeckSettingsContent(
     }
 
     if (showClearConfirm) {
-        AnimatedDialog(onDismissRequest = { showClearConfirm = false }, dismissOnScrimClick = false) {
-            Surface(
-                shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 6.dp
-            ) {
-                Column(
-                    modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(Icons.Filled.Emergency, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(32.dp))
-                    Spacer(Modifier.height(dimensions.spacingSmall))
-                    Text(getText(R.string.review_data_clear_question), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(dimensions.spacingSmall))
-                    Text(getText(R.string.review_data_clear_message), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(dimensions.spacingLarge))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { showClearConfirm = false }, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
-                        Spacer(Modifier.width(dimensions.spacingSmall))
-                        Button(
-                            onClick = {
-                                showClearConfirm = false
-                                onClearReviewData()
-                            },
-                            shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                        ) { Text(getText(R.string.clear_data)) }
-                    }
-                }
-            }
-        }
+        ConfirmationDialog(
+            title = getText(R.string.review_data_clear_question),
+            text = getText(R.string.review_data_clear_message),
+            confirmButtonText = getText(R.string.clear_data),
+            confirmButtonColors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            onConfirm = {
+                showClearConfirm = false
+                onClearReviewData()
+            },
+            onDismiss = { showClearConfirm = false },
+            onBackupData = onBackupData
+        )
     }
 
     Column(modifier = modifier.fillMaxSize()) {
