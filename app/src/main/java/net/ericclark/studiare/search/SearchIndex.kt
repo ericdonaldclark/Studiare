@@ -72,5 +72,10 @@ data class SettingsSearchEntry(
      * sub-pages. */
     val subCategoryId: String? = null,
     val subCategoryTitleResId: Int? = null,
-    val debugOnly: Boolean = false
+    val debugOnly: Boolean = false,
+    /** True only for a row that's itself conditionally hidden on a narrower window (e.g. the
+     * stopwatch display-frequency row, which only does anything once the side sheet is docked) —
+     * mirrors whatever live check gates that row's own visibility, same idea as [debugOnly] but
+     * keyed off window width instead of build type. */
+    val desktopWidthOnly: Boolean = false
 )

@@ -170,16 +170,23 @@ fun rememberSearchCandidates(viewModel: FlashcardViewModel): List<SearchCandidat
 }
 
 /** Resolves [SettingsSearchRegistry] (string resources) and [TutorialSearchRegistry] into
- * candidates — kept separate from [rememberSearchCandidates] since it only needs to be built once
- * (nothing it reads changes at runtime), but both lists are merged by the caller before matching. */
+ * candidates — kept separate from [rememberSearchCandidates] since almost nothing it reads changes
+ * at runtime (the one exception, [SettingsSearchEntry.desktopWidthOnly], does, via
+ * [net.ericclark.studiare.LocalIsDesktopWidth], since a window can resize/fold live), but both
+ * lists are merged by the caller before matching. */
 @Composable
 fun rememberStaticSearchCandidates(): List<SearchCandidate> {
     val isDebug = BuildConfig.DEBUG
     val context = androidx.compose.ui.platform.LocalContext.current
-    return remember(isDebug, context) {
+    // Mirrors the exact same gate the stopwatch display-frequency Settings row uses for its own
+    // visibility, so a row search can't find that it can't actually open right now never shows up
+    // here either.
+    val isDesktopWidth = net.ericclark.studiare.LocalIsDesktopWidth.current
+    return remember(isDebug, isDesktopWidth, context) {
         fun text(resId: Int) = net.ericclark.studiare.components.getText(context, resId)
         val settings = SettingsSearchRegistry
             .filter { !it.debugOnly || isDebug }
+            .filter { !it.desktopWidthOnly || isDesktopWidth }
             .map { entry ->
                 val label = text(entry.labelResId)
                 SearchCandidate(

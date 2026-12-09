@@ -404,7 +404,10 @@ internal fun <T> TypedChipGrid(
      *  selected never changes which line it's assigned to), and rendered as its own horizontally
      *  scrolling row - if the selected chip's growth would overflow its line, that line just
      *  scrolls (or its last chip sits slightly past the edge) instead of anything reflowing. */
-    showCheckmarkWhenSelected: Boolean = false
+    showCheckmarkWhenSelected: Boolean = false,
+    /** Centers each row's chips instead of left-aligning them - e.g. Difficulty Weighting's 1-5
+     *  row, which (unlike Setup's Category/Mode grids) reads better centered under its section. */
+    centered: Boolean = false
 ) {
     val dimensions = LocalStudiareDimensions.current
 
@@ -454,7 +457,8 @@ internal fun <T> TypedChipGrid(
     if (!showCheckmarkWhenSelected || items.isEmpty()) {
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall),
+            horizontalArrangement = if (centered) Arrangement.spacedBy(dimensions.spacingSmall, Alignment.CenterHorizontally)
+                else Arrangement.spacedBy(dimensions.spacingSmall),
             verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
         ) {
             items.forEach { item -> Chip(item, selected == item) }
@@ -490,7 +494,8 @@ internal fun <T> TypedChipGrid(
                 rows.forEach { rowIndices ->
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+                        horizontalArrangement = if (centered) Arrangement.spacedBy(dimensions.spacingSmall, Alignment.CenterHorizontally)
+                            else Arrangement.spacedBy(dimensions.spacingSmall)
                     ) {
                         rowIndices.forEach { index ->
                             val item = items[index]

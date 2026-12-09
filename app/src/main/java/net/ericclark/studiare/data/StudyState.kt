@@ -143,7 +143,18 @@ data class StudyState(
     // The countdown's own pause-capable clock - see ActiveSession's matching fields' doc comment
     // for why this is separate from accumulatedTimeSeconds/sessionResumedAt above.
     val timedSessionAccumulatedSeconds: Long = 0,
-    val timedSessionResumedAt: Long = System.currentTimeMillis()
+    val timedSessionResumedAt: Long = System.currentTimeMillis(),
+    // True for the span between a pauseTimedSessionCountdown() and its matching
+    // resumeTimedSessionCountdown() - not persisted to ActiveSession, since the only caller that
+    // leaves this true for any length of time (the modal progress sheet being open, when "pause
+    // outside session" is on) only exists while the app process is alive anyway. Needed because
+    // timedSessionRemainingSeconds() can't tell "paused" apart from "running" from
+    // timedSessionResumedAt alone - a composable's own tick loop that's still live while this is
+    // true (the countdown display inside that very modal sheet) would otherwise keep recomputing
+    // remaining time against now() vs a frozen anchor, visibly ticking down on time that was never
+    // actually counted, then jumping back up once resumed - the same display bug the plain elapsed
+    // stopwatch had before the modal sheet simply stopped pausing it outright.
+    val timedSessionCountdownPaused: Boolean = false
 )
 
 /** Total time spent in this session so far, including whatever's run since [StudyState.sessionResumedAt]
@@ -168,22 +179,49 @@ fun StudyState.completionTimeSeconds(): Long = if (endedByTimeout) timedSessionD
  * counting down in real time even while the app is backgrounded. */
 fun StudyState.timedSessionRemainingSeconds(): Long? {
     if (!timedSessionEnabled) return null
-    val timerElapsed = timedSessionAccumulatedSeconds + if (isComplete) 0 else (System.currentTimeMillis() - timedSessionResumedAt) / 1000
+    val timerElapsed = timedSessionAccumulatedSeconds + if (isComplete || timedSessionCountdownPaused) 0 else (System.currentTimeMillis() - timedSessionResumedAt) / 1000
     return (timedSessionDurationSeconds - timerElapsed).coerceAtLeast(0)
 }
 
 /**
- * How long a live Timed Session display (the app bar pill, [net.ericclark.studiare.TimedSessionNotificationService])
- * should wait before its next redraw, given [remainingSeconds] left and the two configured
- * cadences. The last 5 seconds always update every second regardless of either setting, so the
- * final countdown never looks frozen.
+ * How long a live Timed Session display (the app bar pill, [net.ericclark.studiare.TimedSessionNotificationService],
+ * the side sheet's [net.ericclark.studiare.DetailedTimedSessionCard]) should wait before its next
+ * redraw, given [remainingSeconds] left and the two configured cadences — boundary-aligned, not a
+ * plain periodic wait: with a 30s frequency and 47 seconds left, this returns 17 (not 30), so the
+ * redraw lands exactly on the :30/:00 mark rather than on whatever second the display happened to
+ * (re)start counting from. That matters because this is called fresh every tick from whatever
+ * [remainingSeconds] actually is "right now" — the caller's loop re-evaluates it after every
+ * delay — so a display that was torn down and recreated (e.g. the side sheet closing and
+ * reopening) re-syncs to the same absolute marks instead of drifting to a schedule anchored to
+ * whenever it last happened to mount. The last 5 seconds always update every second regardless of
+ * either setting, and a tick is never allowed to jump straight past either that final-5-seconds
+ * floor or the 60s regime change (where the cadence itself switches), so neither boundary is ever
+ * skipped over in one jump.
  */
 fun timedSessionTickDelaySeconds(remainingSeconds: Long, displayFrequencyUnder60: Int, displayFrequencyOver60: Int): Long {
     if (remainingSeconds <= 5) return 1L
-    val freq = (if (remainingSeconds <= 60) displayFrequencyUnder60 else displayFrequencyOver60).toLong().coerceAtLeast(1)
-    // Never let one tick jump straight past the always-every-second final 5 seconds (e.g. 12 -> 7 -> 2
-    // would skip 6/5/4/3) - clamp so the tick right before entering that window lands exactly on 5.
-    return freq.coerceAtMost(remainingSeconds - 5)
+    val usingOver60 = remainingSeconds > 60
+    val freq = (if (usingOver60) displayFrequencyOver60 else displayFrequencyUnder60).toLong().coerceAtLeast(1)
+    val floor = if (usingOver60) 60L else 5L
+    // The next lower exact multiple of freq that's strictly below remainingSeconds (using
+    // remainingSeconds - 1 so an already-on-the-grid value, e.g. exactly 60, still steps down to
+    // the next mark instead of returning a zero-length delay).
+    val boundaryBelow = ((remainingSeconds - 1) / freq) * freq
+    val target = boundaryBelow.coerceAtLeast(floor)
+    return remainingSeconds - target
+}
+
+/**
+ * The stopwatch counterpart to [timedSessionTickDelaySeconds] for a plain (non-timed) session's
+ * live elapsed-time display ([net.ericclark.studiare.DetailedTimedSessionCard]) — same
+ * boundary-alignment reasoning, just counting up from 0 instead of down to 0, and with a single
+ * cadence throughout rather than two regimes. With a 30s frequency and 47 seconds elapsed, this
+ * returns 13 (not 30), so the redraw lands on the next :30/:00 mark.
+ */
+fun stopwatchTickDelaySeconds(elapsedSeconds: Long, displayFrequencySeconds: Int): Long {
+    val freq = displayFrequencySeconds.toLong().coerceAtLeast(1)
+    val nextBoundary = (elapsedSeconds / freq + 1) * freq
+    return nextBoundary - elapsedSeconds
 }
 
 /** "H:MM:SS" once an hour or more is left, otherwise "M:SS" - the clock-style format used by the

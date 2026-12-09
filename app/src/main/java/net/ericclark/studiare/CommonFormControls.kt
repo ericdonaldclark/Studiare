@@ -253,19 +253,31 @@ private fun TimedSessionPill(state: StudyState, initialRemainingSeconds: Long) {
 /**
  * The Progress tab's bigger, more detailed timer — a countdown with a real determinate
  * [LinearProgressIndicator] when [StudyState.timedSessionEnabled], or a plain ticking elapsed-time
- * row otherwise. Unlike [TimedSessionPill], this never caches the displayed number in a
- * remembered var seeded once from the initial [state] - [tick] (bumped once a second by the
- * [LaunchedEffect] below) only forces a recomposition; the number shown is always read fresh from
- * [state] at that moment via `remember(tick) { ... }`. That matters here specifically because the
- * side sheet this card lives in is torn down and recreated each time it's closed and reopened
- * (unlike the always-on app bar pill), so a value seeded once at first composition would reopen
- * showing whatever [state] happened to be at that exact instant rather than staying live.
+ * row otherwise. Unlike [TimedSessionPill], this never caches the displayed number in a remembered
+ * var seeded once from the initial [state] - [tick] (bumped once a second by the [LaunchedEffect]
+ * below) only forces a recomposition; the number shown is always recomputed fresh from [state] at
+ * that moment, not memoized behind `tick` as a `remember` key (a value recomputed only when [tick]
+ * itself changes would otherwise go stale any time [state]'s own clock fields changed for some
+ * other reason - e.g. a pause/resume cycle - without a tick happening at the same instant). That
+ * matters here specifically because the side sheet this card lives in is torn down and recreated
+ * each time it's closed and reopened (unlike the always-on app bar pill), so a value seeded once at
+ * first composition would reopen showing whatever [state] happened to be at that exact instant
+ * rather than staying live.
+ *
+ * The plain-stopwatch row's own tick rate is user-configurable (Settings > Customization > Layout,
+ * [FlashcardViewModel.stopwatchDisplayUpdateSeconds]) — only honored when this side sheet is
+ * docked ([LocalIsDesktopWidth]); when it's modal instead, the row always ticks every second
+ * regardless of that setting, since a modal sheet is only open while actively being looked at,
+ * where the distraction the setting exists to reduce doesn't apply. That's also why the row's own
+ * overflow menu (same [StopwatchDisplayFrequencyDialog]) is offered only in that same (docked)
+ * case, rather than letting you open a dialog for a setting that wouldn't currently apply.
  */
 @Composable
-fun DetailedTimedSessionCard(state: StudyState) {
+fun DetailedTimedSessionCard(state: StudyState, viewModel: FlashcardViewModel) {
     val dimensions = LocalStudiareDimensions.current
     val currentState = rememberUpdatedState(state)
     var tick by remember { mutableIntStateOf(0) }
+    val isDesktopWidth = LocalIsDesktopWidth.current
 
     if (state.timedSessionEnabled) {
         LaunchedEffect(state.sessionId) {
@@ -277,7 +289,13 @@ fun DetailedTimedSessionCard(state: StudyState) {
                 tick++
             }
         }
-        val remaining = remember(tick) { state.timedSessionRemainingSeconds() } ?: 0L
+        // Deliberately not remember(tick) { ... } - that would only recompute when tick itself
+        // changes, so any other update to state's own clock fields (e.g. pause/resume toggling
+        // from the side sheet opening/closing) between ticks would be silently ignored, leaving
+        // this pinned to a stale snapshot until the next scheduled tick happened to land. Reading
+        // tick here is only to keep subscribing this composable to its own recomposition trigger;
+        // the actual value must come from live state every time.
+        val remaining = tick.let { state.timedSessionRemainingSeconds() } ?: 0L
         val progress = if (state.timedSessionDurationSeconds > 0) {
             1f - (remaining.toFloat() / state.timedSessionDurationSeconds)
         } else 0f
@@ -323,13 +341,28 @@ fun DetailedTimedSessionCard(state: StudyState) {
         // card above; formatCountdown's "M:SS"/"H:MM:SS" clock style fits a live-ticking display
         // better than StudyCompletion's single-dominant-unit summary format (which is meant for a
         // frozen final total, not something updating every second).
-        LaunchedEffect(state.sessionId, state.isComplete) {
-            while (!currentState.value.isComplete) {
-                delay(1000)
-                tick++
+        val displayUpdateSeconds by viewModel.stopwatchDisplayUpdateSeconds.collectAsState()
+        // When modal, always tick every second regardless of the configured setting - see this
+        // function's doc comment. Not null in that case, so there's no wait on the DataStore
+        // value loading either.
+        val effectiveDisplayUpdateSeconds = if (isDesktopWidth) displayUpdateSeconds else 1
+        // Null only for the brief moment before the real DataStore-persisted value has loaded -
+        // skip ticking entirely until it resolves, rather than momentarily ticking at some
+        // placeholder frequency and producing a stray off-grid redraw right before the effect
+        // restarts under the real value.
+        effectiveDisplayUpdateSeconds?.let { freq ->
+            LaunchedEffect(state.sessionId, state.isComplete, freq) {
+                while (!currentState.value.isComplete) {
+                    delay(stopwatchTickDelaySeconds(currentState.value.elapsedSeconds(), freq) * 1000L)
+                    tick++
+                }
             }
         }
-        val elapsed = remember(tick) { state.elapsedSeconds() }
+        // Same reasoning as the timed-session remaining above - must recompute from live state
+        // every recomposition, not just when tick itself changes.
+        val elapsed = tick.let { state.elapsedSeconds() }
+        var showOverflowMenu by remember { mutableStateOf(false) }
+        var showFrequencyDialog by remember { mutableStateOf(false) }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall),
@@ -351,7 +384,38 @@ fun DetailedTimedSessionCard(state: StudyState) {
             Text(
                 text = getText(R.string.elapsed_time_label),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f)
+            )
+            if (isDesktopWidth) {
+                Box {
+                    IconButton(onClick = { showOverflowMenu = true }) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = getText(R.string.change_update_frequency),
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                    DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(getText(R.string.change_update_frequency)) },
+                            onClick = { showOverflowMenu = false; showFrequencyDialog = true }
+                        )
+                    }
+                }
+            }
+        }
+        if (showFrequencyDialog) {
+            net.ericclark.studiare.screens.UI_Components.StopwatchDisplayFrequencyDialog(
+                // The real value loads virtually instantly in practice, long before anyone could
+                // tap through to open this dialog - 1 here is just a harmless placeholder for the
+                // not-yet-loaded instant, matching DataAndPreferences' own real default.
+                currentSeconds = displayUpdateSeconds ?: 1,
+                onConfirm = {
+                    viewModel.setStopwatchDisplayUpdateSeconds(it)
+                    showFrequencyDialog = false
+                },
+                onDismiss = { showFrequencyDialog = false }
             )
         }
     }
@@ -568,7 +632,21 @@ fun SortModeDialogSection(
     }
 }
 
-/** Quick-pick chips (10/25/50/100) for number pickers; only values within [min, max] are shown. */
+// A chip much narrower than this looks cramped and is awkward to tap accurately - the threshold
+// PresetChips' wrapSplitAt mode uses to decide a single row is too tight and it should wrap.
+private val MinComfortablePresetChipWidth = 64.dp
+
+/**
+ * Quick-pick chips (10/25/50/100) for number pickers; only values within [min, max] are shown.
+ *
+ * Default ([wrapSplitAt] null): centered, fixed-size chips in one row, scrolling sideways if they
+ * don't all fit.
+ *
+ * With [wrapSplitAt] set: no scrolling - every chip stretches to evenly fill the full row width,
+ * and if that would squeeze them below [MinComfortablePresetChipWidth] each, the row splits into
+ * two at exactly that index (not wherever a plain reflow would happen to land) rather than
+ * wrapping unevenly, with each resulting row independently stretched to fill the full width.
+ */
 @Composable
 fun PresetChips(
     current: Int,
@@ -576,25 +654,59 @@ fun PresetChips(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     min: Int = 1,
-    presets: List<Int> = listOf(10, 25, 50, 100)
+    presets: List<Int> = listOf(10, 25, 50, 100),
+    wrapSplitAt: Int? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     val options = presets.filter { it in min..max }
     if (options.isEmpty()) return
-    // Centered when they fit; scrolls sideways when they don't.
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val fullWidth = maxWidth
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()).widthIn(min = fullWidth),
-            horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall, Alignment.CenterHorizontally)
-        ) {
-            options.forEach { value ->
-                FilterChip(
-                    selected = current == value,
-                    onClick = { onSelect(value) },
-                    label = { Text(value.toString()) },
-                    shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                )
+
+    if (wrapSplitAt == null) {
+        // Centered when they fit; scrolls sideways when they don't.
+        BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+            val fullWidth = maxWidth
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()).widthIn(min = fullWidth),
+                horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall, Alignment.CenterHorizontally)
+            ) {
+                options.forEach { value ->
+                    FilterChip(
+                        selected = current == value,
+                        onClick = { onSelect(value) },
+                        label = { Text(value.toString()) },
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    )
+                }
+            }
+        }
+    } else {
+        BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+            val singleRowChipWidth = (maxWidth - dimensions.spacingSmall * (options.size - 1)) / options.size
+            val rows = if (options.size <= wrapSplitAt || singleRowChipWidth >= MinComfortablePresetChipWidth) {
+                listOf(options)
+            } else {
+                listOf(options.take(wrapSplitAt), options.drop(wrapSplitAt))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
+                rows.forEach { rowOptions ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+                    ) {
+                        rowOptions.forEach { value ->
+                            FilterChip(
+                                selected = current == value,
+                                onClick = { onSelect(value) },
+                                // FilterChip's label only sizes to its content, so a chip
+                                // stretched by the weight below would otherwise show the number
+                                // stuck to one side instead of centered in the extra space.
+                                label = { Text(value.toString(), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+                                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

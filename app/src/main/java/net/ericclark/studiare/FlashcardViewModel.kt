@@ -294,6 +294,18 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         onProcessingChanged = { isProcessing = it }
     )
 
+    // Plain Dispatchers.IO gives no ordering guarantee between two coroutines launched close
+    // together - its thread pool can run and finish them in either order. StudySessionManager
+    // (pauseSessionClock in particular) and ordinary in-session autosaves both fire off
+    // independent, un-awaited sessionDao writes to the same row via saveSession below; without
+    // this, a slightly older autosave's write (still carrying pre-pause accumulatedTimeSeconds)
+    // could land on a DB thread *after* the correct, just-folded pause write and silently
+    // overwrite it - the resumed session would then read back a lower elapsed time than was
+    // actually banked. limitedParallelism(1) makes every coroutine launched on this dispatcher
+    // instance run strictly in launch order, one at a time, while staying off the main thread -
+    // a cheap, sufficient fix given how infrequent and small these writes are.
+    private val sessionWriteDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     // 2. Initialize StudySessionManager
     private val studySessionManager = StudySessionManager(
         cardUtils = cardUtils,
@@ -305,8 +317,8 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         onToastMessage = { toastMessage = it },
         saveCard = { card -> updateCard(card) },
         saveDeck = { deck -> viewModelScope.launch(Dispatchers.IO) { deckDao.insertOrUpdate(deck.copy(isPendingSync = true)) } },
-        saveSession = { session -> viewModelScope.launch(Dispatchers.IO) { sessionDao.insertOrUpdate(session.copy(isPendingSync = true)) } },
-        deleteSessionById = { sessionId -> viewModelScope.launch(Dispatchers.IO) { sessionDao.softDelete(sessionId) } }
+        saveSession = { session -> viewModelScope.launch(sessionWriteDispatcher) { sessionDao.insertOrUpdate(session.copy(isPendingSync = true)) } },
+        deleteSessionById = { sessionId -> viewModelScope.launch(sessionWriteDispatcher) { sessionDao.softDelete(sessionId) } }
     )
 
     // 3. Initialize AudioServiceManager
@@ -906,6 +918,14 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     // drive LocalSideSheetOnLeft, so WhileSubscribed never actually unsubscribes in practice.
     val sideSheetOnLeft: StateFlow<Boolean> = preferenceManager.sideSheetOnLeftFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    // Nullable (not defaulted to 1, even though 1 is itself DataAndPreferences' real
+    // not-yet-configured default) so DetailedTimedSessionCard's tick loop can tell "the real
+    // preference hasn't loaded from DataStore yet" apart from "loaded, and it's genuinely 1" -
+    // without that distinction, every session would briefly tick once at this StateFlow's own
+    // synchronous seed value before the real (possibly different) saved frequency arrives a
+    // moment later, same class of bug hasSeenTutorial's own nullable seed exists to avoid.
+    val stopwatchDisplayUpdateSeconds: StateFlow<Int?> = preferenceManager.stopwatchDisplayUpdateSecondsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     // Eagerly (not WhileSubscribed): these are read almost nowhere but Settings, so with
     // WhileSubscribed they'd all start their first real DataStore subscription together the
     // moment Settings first composes — ~10 flows launching their first collection at once was
@@ -1989,13 +2009,15 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     // not just backgrounding the whole app.
     fun pauseSessionClock() { studySessionManager.pauseSessionClock() }
     fun resumeSessionClock() { studySessionManager.resumeSessionClock() }
+    fun pauseTimedSessionCountdown() { studySessionManager.pauseTimedSessionCountdown() }
+    fun resumeTimedSessionCountdown() { studySessionManager.resumeTimedSessionCountdown() }
     fun endStudySession() { studySessionManager.endStudySession() }
     fun deleteCurrentStudySession() { studySessionManager.deleteCurrentStudySession() }
     fun deleteSession(session: ActiveSession) { studySessionManager.deleteSession(session) }
     /** Undoes [deleteSession] — the caller already holds the pre-delete session object (it's
      * passed into deleteSession itself), so this just re-inserts it directly. */
     fun restoreDeletedSession(session: ActiveSession) {
-        viewModelScope.launch(Dispatchers.IO) { sessionDao.insertOrUpdate(session.copy(isPendingSync = true)) }
+        viewModelScope.launch(sessionWriteDispatcher) { sessionDao.insertOrUpdate(session.copy(isPendingSync = true)) }
     }
     fun pinSession(session: ActiveSession, name: String) { studySessionManager.pinSession(session, name) }
     fun unpinSession(session: ActiveSession) { studySessionManager.unpinSession(session) }
@@ -2116,6 +2138,7 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     fun setDisableCardFlipAnimations(enabled: Boolean) { viewModelScope.launch { preferenceManager.setDisableCardFlipAnimations(enabled) } }
     fun setAlwaysOpenBulkEditor(enabled: Boolean) { viewModelScope.launch { preferenceManager.setAlwaysOpenBulkEditor(enabled) } }
     fun setSideSheetOnLeft(enabled: Boolean) { viewModelScope.launch { preferenceManager.setSideSheetOnLeft(enabled) } }
+    fun setStopwatchDisplayUpdateSeconds(seconds: Int) { viewModelScope.launch { preferenceManager.setStopwatchDisplayUpdateSeconds(seconds) } }
     private fun markTutorialSeen() { viewModelScope.launch { preferenceManager.setHasSeenTutorial(true) } }
     fun setLastStudyCategory(category: StudyCategory) { viewModelScope.launch { preferenceManager.setLastStudyCategory(category.name) } }
     fun setSortTagsMode(mode: TagSortMode) { viewModelScope.launch { preferenceManager.setSortTagsMode(mode) } }

@@ -39,6 +39,7 @@ val SettingsSearchRegistry: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(R.string.reduce_motion, "customization", R.string.customization),
     SettingsSearchEntry(R.string.disable_card_flip_animations, "customization", R.string.customization),
     SettingsSearchEntry(R.string.always_open_bulk_editor, "customization", R.string.customization),
+    SettingsSearchEntry(R.string.stopwatch_display_frequency, "customization", R.string.customization, desktopWidthOnly = true),
 
     // --- Mode Defaults ---
     SettingsSearchEntry(R.string.timed_session_notifications_toggle, "mode_defaults", R.string.mode_defaults_title),

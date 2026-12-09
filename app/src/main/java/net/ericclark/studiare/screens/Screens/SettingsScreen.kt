@@ -109,6 +109,8 @@ import net.ericclark.studiare.screens.UI_Components.SettingsCategoryRow
 import net.ericclark.studiare.screens.UI_Components.SettingsInfoRow
 import net.ericclark.studiare.screens.UI_Components.SettingsSegmentedSetting
 import net.ericclark.studiare.screens.UI_Components.VoiceLanguageRow
+import net.ericclark.studiare.screens.UI_Components.StopwatchDisplayFrequencyDialog
+import net.ericclark.studiare.screens.UI_Components.stopwatchDisplayFrequencySummaryText
 
 internal data class SettingCategoryData(
     val id: String,
@@ -2215,6 +2217,11 @@ private fun CustomizationCategoryContent(
     val disableCardFlipAnimations by viewModel.disableCardFlipAnimations.collectAsState()
     val alwaysOpenBulkEditor by viewModel.alwaysOpenBulkEditor.collectAsState()
     val sideSheetOnLeft by viewModel.sideSheetOnLeft.collectAsState()
+    // 1 here is just a harmless placeholder for the brief not-yet-loaded instant before the real
+    // DataStore-persisted value arrives, matching DataAndPreferences' own real default.
+    val stopwatchDisplayUpdateSeconds by viewModel.stopwatchDisplayUpdateSeconds.collectAsState()
+    val stopwatchDisplayUpdateSecondsOrDefault = stopwatchDisplayUpdateSeconds ?: 1
+    val isDesktopWidthForStopwatchSetting = LocalIsDesktopWidth.current
 
     // Wide/two-pane settings layout only — the single-column phone accordion below
     // keeps its original stacked (label above, control below) rows unchanged.
@@ -2330,6 +2337,42 @@ private fun CustomizationCategoryContent(
                 modifier = segmentedModifier,
                 equalWidth = false
             )
+        }
+
+        // Only meaningful once the side sheet is actually docked (standard, not modal) - a modal
+        // sheet is only ever open while being actively looked at, so there's no "distracting
+        // ticking number in the background" problem for this to solve there.
+        if (isDesktopWidthForStopwatchSetting) {
+            var showStopwatchFrequencyDialog by remember { mutableStateOf(false) }
+            Spacer(Modifier.height(dimensions.spacingMedium))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(rememberSettingsRowHighlight(viewModel, "customization", null, R.string.stopwatch_display_frequency, dimensions.cornerRadiusMedium))
+                    .clickable { showStopwatchFrequencyDialog = true }
+                    .padding(vertical = dimensions.paddingSmall)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(getText(R.string.stopwatch_display_frequency), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        stopwatchDisplayFrequencySummaryText(stopwatchDisplayUpdateSecondsOrDefault),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = { showStopwatchFrequencyDialog = true }) { Text(getText(R.string.edit)) }
+            }
+            if (showStopwatchFrequencyDialog) {
+                StopwatchDisplayFrequencyDialog(
+                    currentSeconds = stopwatchDisplayUpdateSecondsOrDefault,
+                    onConfirm = {
+                        viewModel.setStopwatchDisplayUpdateSeconds(it)
+                        showStopwatchFrequencyDialog = false
+                    },
+                    onDismiss = { showStopwatchFrequencyDialog = false }
+                )
+            }
         }
 
         // The tree's large-screen layout only exists on larger windows, so only offer it there.
