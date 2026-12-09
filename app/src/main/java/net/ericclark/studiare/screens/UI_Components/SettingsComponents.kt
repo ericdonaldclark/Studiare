@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -448,6 +449,11 @@ internal fun <T> TypedChipGrid(
             leadingIcon = if (iconFor != null || (showCheckmarkWhenSelected && isSelected)) {
                 { ChipLeadingIcon(item, isSelected) }
             } else null,
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                selectedLeadingIconColor = MaterialTheme.colorScheme.onTertiaryContainer
+            ),
             // Squared, not pill — the app's one shape system now (chips/buttons/badges all use
             // the same rounded-rect scale; only true circles stay full-round).
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
@@ -537,6 +543,11 @@ internal fun <T> TypedChipGrid(
  * @param perButtonModifier applied to every button in addition to its sizing modifier (weight or
  *   computed width) — e.g. `Modifier.focusProperties { canFocus = false }` to keep a toolbar
  *   group from stealing focus from whatever text field it's editing.
+ * @param uncheckedShape overrides every button's own *unchecked* shape with this single uniform
+ *   shape, instead of the default leading/trailing buttons' asymmetric (one rounded corner, one
+ *   square corner) shape that only looks right as part of a longer connected row. Checked buttons
+ *   are unaffected — they already use the same full-round shape regardless of position. `null`
+ *   (the default, every existing call site) keeps the standard position-based shapes.
  */
 @Composable
 internal fun <T> ConnectedButtonGroup(
@@ -550,6 +561,7 @@ internal fun <T> ConnectedButtonGroup(
     equalWidth: Boolean = true,
     perButtonModifier: Modifier = Modifier,
     enabled: Boolean = true,
+    uncheckedShape: Shape? = null,
 ) {
     @Composable
     fun ButtonContent(index: Int, item: T, checked: Boolean, buttonModifier: Modifier) {
@@ -559,9 +571,9 @@ internal fun <T> ConnectedButtonGroup(
             enabled = enabled,
             modifier = buttonModifier.then(perButtonModifier).semantics { role = Role.RadioButton },
             shapes = when (index) {
-                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                items.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes(shape = uncheckedShape ?: ButtonGroupDefaults.connectedLeadingButtonShape)
+                items.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes(shape = uncheckedShape ?: ButtonGroupDefaults.connectedTrailingButtonShape)
+                else -> ButtonGroupDefaults.connectedMiddleButtonShapes(shape = uncheckedShape ?: ShapeDefaults.Small)
             },
             contentPadding = contentPadding ?: ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight)
         ) {

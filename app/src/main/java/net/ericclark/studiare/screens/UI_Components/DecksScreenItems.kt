@@ -96,10 +96,6 @@ fun DeckListItem(
     val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
     val mediumStyle = MaterialTheme.typography.headlineMedium.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph)
     val smallStyle = MaterialTheme.typography.headlineSmall.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph)
-    var nameHeightPx by remember { mutableFloatStateOf(0f) }
-    fun onNameTextLayout(result: androidx.compose.ui.text.TextLayoutResult) {
-        nameHeightPx = result.size.height.toFloat()
-    }
     // The reference — "the card size this tile already has today" — is Headline Small's own
     // 3-line height (2 * its line height; see the Playground's doc comment for the full
     // derivation of why 2x, not 3x, is the right reference), computed analytically from font
@@ -107,6 +103,20 @@ fun DeckListItem(
     // rendering does, rather than a hardcoded pixel value.
     val smallBaselineHeightPx = with(density) {
         2f * MaterialTheme.typography.headlineSmall.lineHeight.toPx()
+    }
+    // Seeded at *this* — minLines/maxLines below pin the name to exactly 3 lines of whichever
+    // style nameStyle resolves to, and nameStyle resolves to mediumStyle unless the title is too
+    // long to fit it (confirmed via logging: every real-world title tried so far fits mediumStyle,
+    // so this is the overwhelmingly common case, not the exception) — so 3 lines of mediumStyle is
+    // what nameHeightPx almost always actually settles to, not smallBaselineHeightPx above (2 lines
+    // of smallStyle, a completely different style *and* line count). Seeding from smallBaselineHeightPx
+    // was still off by a full ~123px in the common case — onTextLayout only fires once real
+    // measurement completes, one frame after this first one, so whatever this starts at is what gap
+    // below briefly renders with, and every deck tile's gap visibly snapped once that arrived.
+    val defaultNameHeightPx = with(density) { 3f * mediumStyle.lineHeight.toPx() }
+    var nameHeightPx by remember(density) { mutableFloatStateOf(defaultNameHeightPx) }
+    fun onNameTextLayout(result: androidx.compose.ui.text.TextLayoutResult) {
+        nameHeightPx = result.size.height.toFloat()
     }
     val extraVsSmallBaselineDp = with(density) { (nameHeightPx - smallBaselineHeightPx).toDp() }
     val basePaddingV = dimensions.paddingMedium.coerceAtLeast(dimensions.cornerRadiusMedium)

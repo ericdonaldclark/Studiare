@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.EaseInOut
@@ -127,6 +128,31 @@ fun DeckListScreen(
 
     val currentViewModeInt by viewModel.deckViewMode.collectAsState()
     val currentViewMode = if (currentViewModeInt == 1) DeckViewMode.TREE else DeckViewMode.GRID
+    // The grid/tree toggle button's own connected-group shape/icon morph and the content area's
+    // AnimatedContent crossfade (driven by the same currentViewMode) used to both start the instant
+    // the button was tapped, competing for frame budget right as the button's own transition was
+    // trying to run - both lost frames. Letting the button's local, immediate state drive its own
+    // display, and only pushing that into the real (ViewModel-backed) currentViewMode once the
+    // button's transition has had time to finish, means the content swap's own heavier recomposition
+    // doesn't start until the button is done animating.
+    var pendingDeckViewMode by remember { mutableStateOf<DeckViewMode?>(null) }
+    val displayedDeckViewMode = pendingDeckViewMode ?: currentViewMode
+    // Clears the override once the real (DataStore-backed) state has actually caught up to it -
+    // not right after dispatching the change, which raced the DataStore write/flow re-emission and
+    // very briefly fell back to displaying the stale currentViewMode in between.
+    LaunchedEffect(currentViewMode) {
+        if (pendingDeckViewMode == currentViewMode) pendingDeckViewMode = null
+    }
+    // currentViewMode's own collectAsState seeds from the DataStore flow's default before the
+    // real persisted value has loaded, so on a cold start where that persisted value is Tree,
+    // currentViewMode genuinely flips Grid->Tree moments after first composition - with nothing
+    // to otherwise tell that apart from an actual tap, the content area's shared-axis transition
+    // below played for it too. Set true only inside the toggle's own onSelected (the sole writer
+    // of this state), so the transition only plays for a real tap; cleared again once that one
+    // transition has been read, so a later non-tap change (if one ever existed) wouldn't wrongly
+    // inherit a stale true from an earlier tap.
+    var userInitiatedDeckViewModeChange by remember { mutableStateOf(false) }
+    LaunchedEffect(currentViewMode) { userInitiatedDeckViewModeChange = false }
 
     // State for Anki Mapping
     var showAnkiMapper by remember { mutableStateOf(false) }
@@ -703,15 +729,44 @@ fun DeckListScreen(
                             if (!viewModel.isLoading && expectDecks) {
                                 ConnectedButtonGroup(
                                     items = listOf(DeckViewMode.GRID, DeckViewMode.TREE),
-                                    selected = currentViewMode,
-                                    onSelected = { viewModel.setDeckViewMode(if (it == DeckViewMode.GRID) 0 else 1) },
-                                    iconFor = { mode, _ ->
-                                        Icon(
-                                            if (mode == DeckViewMode.GRID) Icons.Default.GridView else Icons.Default.AccountTree,
-                                            contentDescription = if (mode == DeckViewMode.GRID) getText(R.string.grid_view) else getText(R.string.tree_view)
+                                    selected = displayedDeckViewMode,
+                                    onSelected = { newMode ->
+                                        pendingDeckViewMode = newMode
+                                        userInitiatedDeckViewModeChange = true
+                                        coroutineScope.launch {
+                                            // Approximates how long the connected group's own
+                                            // checked-state shape/icon morph takes to settle - see
+                                            // pendingDeckViewMode's own comment above.
+                                            kotlinx.coroutines.delay(300)
+                                            viewModel.setDeckViewMode(if (newMode == DeckViewMode.GRID) 0 else 1)
+                                            // pendingDeckViewMode itself is cleared below, once
+                                            // currentViewMode (DataStore-backed, so this dispatch
+                                            // above doesn't land synchronously) actually catches up
+                                            // to it - not here, which raced the DataStore write and
+                                            // very briefly flipped the toggle back to the old value.
+                                        }
+                                    },
+                                    iconFor = { mode, checked ->
+                                        val isGrid = mode == DeckViewMode.GRID
+                                        // Icons.Filled.GridView renders identically to its outlined
+                                        // counterpart (no distinct filled glyph) - the Material Symbols
+                                        // variable font's own FILL axis actually morphs the glyph, so use
+                                        // that instead to get a real outline/filled difference on toggle.
+                                        net.ericclark.studiare.components.MaterialSymbol(
+                                            codepoint = if (isGrid) net.ericclark.studiare.components.MaterialSymbols.GRID_VIEW
+                                                else net.ericclark.studiare.components.MaterialSymbols.ACCOUNT_TREE,
+                                            contentDescription = if (isGrid) getText(R.string.grid_view) else getText(R.string.tree_view),
+                                            fill = if (checked) 1f else 0f,
+                                            size = ToggleButtonDefaults.IconSize
                                         )
                                     },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                    // The unselected button otherwise gets the connected group's default
+                                    // asymmetric leading/trailing shape (one rounded corner, one square
+                                    // corner) meant for a longer row of buttons - looks like a mismatched
+                                    // pill/rectangle pairing with only two buttons, so use one uniform
+                                    // rounded rectangle for whichever button isn't selected instead.
+                                    uncheckedShape = RoundedCornerShape(dimensions.cornerRadiusButton),
                                     // CenterAlignedTopAppBar gives the navigationIcon slot a surprisingly
                                     // wide constraint (to keep the title symmetrically centered against
                                     // the actions on the other side) — ConnectedButtonGroup's ToggleButtons
@@ -860,6 +915,32 @@ fun DeckListScreen(
             // Collected here (in addition to Layer 1's own copy below) so Layer 3's skeleton can
             // also tell whether a second pane is open, without needing Layer 1's scope.
             val skeletonPaneStack by viewModel.paneStack.collectAsState()
+
+            // Deck tiles decide which of two text styles their name renders at (see
+            // DeckListItem's own nameStyle logic) by measuring against their real, laid-out
+            // width — that measurement only lands a frame or two after a tile's very first
+            // composition, same as any BoxWithConstraints-driven decision. Every tile that was
+            // hidden behind the skeleton already had that frame or two to settle while invisible
+            // (deckGroups being non-empty is exactly what first gives them real content to
+            // measure), but a *returning* visit to this screen skips the skeleton entirely
+            // (stableScreenState seeds straight to 2 from already-cached data, see its own
+            // comment below) — so those tiles' settling was instead happening in full view,
+            // visibly resizing/reflowing a beat after the screen appeared. Holding Layer 1's
+            // reveal back by a couple of frames after it would otherwise show covers that
+            // settling window the same way the skeleton already covers the cold-start case,
+            // regardless of which visit type this is.
+            val layer1WouldBeVisible = stableScreenState != 1 && layer1CompositionReady
+            var deckTilesSettled by remember { mutableStateOf(false) }
+            LaunchedEffect(layer1WouldBeVisible) {
+                if (layer1WouldBeVisible) {
+                    withFrameNanos { }
+                    withFrameNanos { }
+                    deckTilesSettled = true
+                } else {
+                    deckTilesSettled = false
+                }
+            }
+
             Box(modifier = Modifier.fillMaxSize()) {
 
                 // ── Layer 1: real deck layout ─────────────────────────────────────────
@@ -878,7 +959,7 @@ fun DeckListScreen(
                 // covers that gap: once layer1CompositionReady flips true, the grid/tree fades in
                 // instead of popping in instantly.
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = stableScreenState != 1 && layer1CompositionReady,
+                    visible = layer1WouldBeVisible && deckTilesSettled,
                     enter = fadeIn(),
                     exit = ExitTransition.None,
                     modifier = Modifier.fillMaxSize()
@@ -922,14 +1003,45 @@ fun DeckListScreen(
                                         // two entirely different composables (confirmed via reading
                                         // the code directly; the "grid<->flow crossfade" mentioned
                                         // in DeckGridContent's own comment below is an unrelated
-                                        // animation inside that composable, not this toggle). Same
-                                        // 300ms/200ms pure-fade timing already used everywhere else
-                                        // in the app for a content replace, not a navigation.
+                                        // animation inside that composable, not this toggle).
+                                        // Material's "shared axis X" pattern instead of a plain
+                                        // cross-fade: incoming content slides in (and fades in) from
+                                        // whichever side the newly-selected toggle button sits on
+                                        // relative to the previous one (items ordered Grid, Tree, so
+                                        // Grid->Tree moves leftward, Tree->Grid rightward), while the
+                                        // outgoing content slides a shorter distance the opposite way
+                                        // and fades out faster - standard shared-axis timing/distance
+                                        // asymmetry (exit fade finishes well before the slide ends).
                                         AnimatedContent(
                                             targetState = currentViewMode,
                                             transitionSpec = {
-                                                fadeIn(animationSpec = androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) togetherWith
-                                                    fadeOut(animationSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing))
+                                                // currentViewMode's own collectAsState seeds from
+                                                // the DataStore flow's default before the real
+                                                // persisted value has loaded, so a cold start whose
+                                                // persisted mode differs from that default flips
+                                                // this exact same targetState moments after first
+                                                // composition - with nothing else to tell that
+                                                // apart from an actual tap, play no transition at
+                                                // all unless the toggle button itself was what
+                                                // caused this change (see its own comment).
+                                                if (!userInitiatedDeckViewModeChange) {
+                                                    EnterTransition.None togetherWith ExitTransition.None
+                                                } else {
+                                                    val forward = targetState.ordinal > initialState.ordinal
+                                                    val enterSpec = tween<androidx.compose.ui.unit.IntOffset>(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                                                    val exitSpec = tween<androidx.compose.ui.unit.IntOffset>(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                                                    if (forward) {
+                                                        (slideInHorizontally(animationSpec = enterSpec) { width -> width / 3 } +
+                                                            fadeIn(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing))) togetherWith
+                                                            (slideOutHorizontally(animationSpec = exitSpec) { width -> -width / 3 } +
+                                                                fadeOut(animationSpec = tween(90, easing = androidx.compose.animation.core.FastOutLinearInEasing)))
+                                                    } else {
+                                                        (slideInHorizontally(animationSpec = enterSpec) { width -> -width / 3 } +
+                                                            fadeIn(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing))) togetherWith
+                                                            (slideOutHorizontally(animationSpec = exitSpec) { width -> width / 3 } +
+                                                                fadeOut(animationSpec = tween(90, easing = androidx.compose.animation.core.FastOutLinearInEasing)))
+                                                    }
+                                                }
                                             },
                                             modifier = Modifier.fillMaxSize(),
                                             label = "deckViewModeTransition"
