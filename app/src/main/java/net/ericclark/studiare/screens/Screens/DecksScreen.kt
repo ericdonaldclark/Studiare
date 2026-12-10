@@ -951,8 +951,18 @@ fun DeckListScreen(
                     withFrameNanos { }
                     withFrameNanos { }
                     deckTilesSettled = true
+                    // Only meaningful the first time (a cold launch) — MainActivity's splash
+                    // screen has already dismissed on every later visit, so this is a no-op then.
+                    viewModel.decksScreenContentReady = true
                 } else {
                     deckTilesSettled = false
+                    // stableScreenState == 1 means confirmed-empty (Layer 2, not Layer 1, is what
+                    // will show) — deckTilesSettled above never fires in that case since there are
+                    // no tiles, so this would otherwise hold the splash on screen forever for a
+                    // user with zero decks.
+                    if (stableScreenState == 1) {
+                        viewModel.decksScreenContentReady = true
+                    }
                 }
             }
 

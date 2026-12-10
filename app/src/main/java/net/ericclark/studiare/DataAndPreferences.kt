@@ -14,11 +14,27 @@ import net.ericclark.studiare.components.BackupFailureReason
 import net.ericclark.studiare.data.ActiveSession
 import net.ericclark.studiare.data.CrosswordWord
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import net.ericclark.studiare.data.*
 import net.ericclark.studiare.screens.Dialogs.CreateStudySessionDialog
 import com.google.gson.Gson
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+
+// Called once from StudiareApplication.onCreate(), on a background thread, as early as possible —
+// the "settings" DataStore's first real access (opening + parsing its backing file) otherwise
+// happens lazily the first time any of PreferenceManager's *Flow properties are collected, which
+// is during FlashcardViewModel's synchronous construction on the main thread. Forcing that first
+// read here instead lets it happen in parallel with Compose's own startup work rather than
+// entirely afterward, same reasoning as AppDatabase's own pre-warm.
+suspend fun prewarmDataStore(context: Context) {
+    try {
+        context.dataStore.data.first()
+    } catch (e: Exception) {
+        // Best-effort — a real failure will surface again (and be handled) the first time
+        // PreferenceManager itself reads this DataStore.
+    }
+}
 
 object ThemeMode {
     const val LIGHT = 0

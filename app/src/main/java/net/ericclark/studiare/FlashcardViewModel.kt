@@ -282,6 +282,15 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
 
     var hasStartedLoading = false
 
+    // Set once by DecksScreen (the start destination) the first time its own deckTilesSettled
+    // gate (see DecksScreen.kt) flips true — i.e. once the real deck grid has actually settled
+    // and faded in, not merely once this ViewModel object exists. MainActivity's splash screen
+    // keep-on-screen condition also waits on this, so the splash (a cheap, static system window)
+    // covers the expensive first composition of the real grid instead of the grid's own chrome
+    // (nav bar/header) appearing with a visibly blank body underneath for up to ~1s while the
+    // tiles are still composing — confirmed via cold-start screen recording.
+    var decksScreenContentReady by mutableStateOf(false)
+
     // --- Managers ---
 
     // 1. Initialize AuthAndSyncManager
@@ -1153,6 +1162,15 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
             if (isLoading) {
                 isLoading = false
             }
+        }
+
+        // Safety fallback: decksScreenContentReady (see its own declaration) is normally set by
+        // DecksScreen itself once its real content actually settles — if that never happens for
+        // any reason (an unexpected nav destination on launch, a future bug in that gating logic),
+        // this prevents the splash screen in MainActivity from being held on screen forever.
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(5000)
+            decksScreenContentReady = true
         }
 
         // 4. Observe Data Changes from Room
