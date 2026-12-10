@@ -597,7 +597,22 @@ fun DeckListScreen(
     // popEnterTransition that's still genuinely mid-flight. Bypassing transitionSettled itself in
     // release would silently reintroduce that double-animation bug. layer1CompositionReady is the
     // separate, composition-gate-only value release builds can skip.
-    val layer1CompositionReady = transitionSettled || !BuildConfig.DEBUG
+    //
+    // Waiting for the full real transition to settle (debugTransitionSettled below, up to ~500ms
+    // for a top-level nav-tab switch) gave debug's JIT-interpreted composition the whole transition
+    // to finish in before ever showing anything — safe, but confirmed (user testing, full bypass)
+    // to hold Layer 1 back far longer than debug composition actually needs. Capping the wait at a
+    // flat 200ms instead — whichever comes first, the real settle or this timeout — still gives
+    // debug's heavier composition a head start before Layer 1 has to show up, without tying the
+    // wait to the full, sometimes much longer, nav transition duration.
+    var debugCompositionTimeoutElapsed by remember { mutableStateOf(!BuildConfig.DEBUG) }
+    LaunchedEffect(Unit) {
+        if (BuildConfig.DEBUG) {
+            kotlinx.coroutines.delay(200)
+            debugCompositionTimeoutElapsed = true
+        }
+    }
+    val layer1CompositionReady = transitionSettled || debugCompositionTimeoutElapsed
 
     // ── Stable-state guard ────────────────────────────────────────────────────
     // Problem: when the app first opens, viewModel.isLoading flips to false
