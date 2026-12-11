@@ -35,6 +35,8 @@ object MaterialSymbols {
     const val CHECK_CIRCLE = ''
     const val PENDING = ''
     const val SIDE_NAVIGATION = '\ue9e2'
+    const val GRID_VIEW = '\ue9b0'
+    const val ACCOUNT_TREE = '\ue97a'
 }
 
 /**

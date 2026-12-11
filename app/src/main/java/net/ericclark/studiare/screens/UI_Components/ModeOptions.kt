@@ -28,8 +28,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +50,7 @@ import net.ericclark.studiare.R
 import net.ericclark.studiare.ShortcutScreen
 import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.TooltipFilledTonalIconButton
+import net.ericclark.studiare.PresetChips
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.data.*
@@ -442,11 +445,12 @@ object DifficultyWeighting : ModeOption(R.string.difficulty_weighting, dialogSec
             // Everything below configures the weighting regardless of whether it's currently on, same
             // as Timed Session's duration picker. The static explainer itself is [explainerRes], shown
             // by the caller (DialogSection's header, or Settings → Mode Defaults directly).
-            TypedChipRow(
+            TypedChipGrid(
                 items = DifficultySetting.entries,
                 selected = DifficultySetting.fromInt(selectedDifficulty),
                 labelFor = { it.value.toString() },
                 onSelected = { selectedDifficulty = it.value },
+                showCheckmarkWhenSelected = true,
                 centered = true
             )
             val count = effectiveCountFor(values, selectedDifficulty, context)
@@ -745,6 +749,15 @@ private fun <T : SteppedTimeUnit> UnitValueEditor(
     }
 }
 
+/** The whole-number factors of 60 most likely to actually get picked - shown as [PresetChips]
+ *  alongside the free-form slider/pill in both [TimedSessionDisplayFrequencyDialog]'s "Under 1
+ *  Minute" section and [StopwatchDisplayFrequencyDialog], an easier way to land on one of those
+ *  values than dragging the slider or typing it, not a restriction on what the slider/pill
+ *  themselves allow. Trimmed from the full factor set (1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60)
+ *  down to the ones likely to actually get chosen - 3/4/6/12/20 left out as unlikely picks that
+ *  would just crowd the row. */
+private val secondsFactorsOf60 = listOf(1, 2, 5, 10, 15, 30, 60)
+
 private val displayFrequencySecondsUnit = TimeUnitSpec(R.string.unit_seconds, 1, 1.0, 60.0, 1.0, 0)
 private val displayFrequencyMinutesUnit = TimeUnitSpec(R.string.unit_minutes, 60, 1.0, 15.0, 0.25, 2)
 private val displayFrequencyLongSecondsUnit = TimeUnitSpec(R.string.unit_seconds, 1, 60.0, 900.0, 1.0, 0)
@@ -797,6 +810,7 @@ private fun TimedSessionDisplayFrequencyDialog(
                             onUnitChange = {},
                             onValueChange = { localUnder60 = it }
                         )
+                        PresetChips(current = localUnder60, max = 60, min = 1, presets = secondsFactorsOf60, wrapSplitAt = 4, onSelect = { localUnder60 = it })
                     }
                     HorizontalDivider()
                     Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
@@ -823,6 +837,91 @@ private fun TimedSessionDisplayFrequencyDialog(
                                 localOver60.coerceIn(ModeOptionDefaults.TIMED_SESSION_DISPLAY_UPDATE_SECONDS_OVER60_MIN, ModeOptionDefaults.TIMED_SESSION_DISPLAY_UPDATE_SECONDS_OVER60_MAX)
                             )
                         },
+                        interactionSource = saveInteractionSource,
+                        modifier = Modifier.defaultMinSize(minHeight = 56.dp).pressSquish(saveInteractionSource, 0.95f),
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    ) { Text(getText(R.string.save)) }
+                }
+            }
+        }
+    }
+}
+
+/** Summary text for [StopwatchDisplayFrequencyDialog]'s own Settings row - shares
+ *  [TimedSessionDisplayFrequencyDialog]'s plural strings since their phrasing ("Updates every N
+ *  seconds/minutes") is generic enough to not need a stopwatch-specific duplicate. */
+@Composable
+fun stopwatchDisplayFrequencySummaryText(seconds: Int): String {
+    return if (seconds >= 60 && seconds % 60 == 0) {
+        val minutes = seconds / 60
+        pluralStringResource(R.plurals.timed_session_display_frequency_summary_minutes, minutes, minutes)
+    } else {
+        pluralStringResource(R.plurals.timed_session_display_frequency_summary_seconds, seconds, seconds)
+    }
+}
+
+/**
+ * Opened from the live elapsed-time stopwatch's own overflow menu ([DetailedTimedSessionCard],
+ * standard/docked side sheet only) and from its Settings row (Customization > Layout, also
+ * docked-side-sheet-only, since the setting has no effect otherwise). Unlike
+ * [TimedSessionDisplayFrequencyDialog], the stopwatch counts up indefinitely with no "close to
+ * running out" phase to give a separate cadence to, so this is one value, not two - reuses the
+ * same [UnitValueEditor] plus the countdown dialog's own Seconds (1-60) and Minutes (1-15, i.e.
+ * up to 900 seconds) unit specs.
+ */
+@Composable
+fun StopwatchDisplayFrequencyDialog(
+    currentSeconds: Int,
+    onConfirm: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val dimensions = LocalStudiareDimensions.current
+    var localSeconds by rememberSaveable { mutableStateOf(currentSeconds) }
+    var usesMinutes by rememberSaveable { mutableStateOf(currentSeconds >= 60 && currentSeconds % 60 == 0) }
+    val unit = if (usesMinutes) displayFrequencyMinutesUnit else displayFrequencySecondsUnit
+
+    AnimatedDialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Card(
+            shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp)
+        ) {
+            Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
+                Text(getText(R.string.stopwatch_display_frequency), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    getText(R.string.stopwatch_display_frequency_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = dimensions.spacingSmall, bottom = dimensions.spacingMedium)
+                )
+                UnitValueEditor(
+                    units = listOf(displayFrequencySecondsUnit, displayFrequencyMinutesUnit),
+                    selectedUnit = unit,
+                    seconds = localSeconds,
+                    onUnitChange = { newUnit ->
+                        usesMinutes = newUnit == displayFrequencyMinutesUnit
+                    },
+                    onValueChange = { localSeconds = it }
+                )
+                // All of these are ≤60 - picking one always means a whole-second frequency, so
+                // force the unit back to Seconds even if Minutes was selected (a pick like 45
+                // would otherwise show wrong/truncated under a minutes-scale unit).
+                PresetChips(
+                    current = if (usesMinutes) -1 else localSeconds,
+                    max = 60,
+                    min = 1,
+                    presets = secondsFactorsOf60,
+                    wrapSplitAt = 4,
+                    onSelect = { localSeconds = it; usesMinutes = false }
+                )
+                Spacer(Modifier.height(dimensions.spacingMedium))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                    Spacer(Modifier.width(dimensions.spacingSmall))
+
+                    val saveInteractionSource = remember { MutableInteractionSource() }
+                    Button(
+                        onClick = { onConfirm(localSeconds.coerceIn(1, 900)) },
                         interactionSource = saveInteractionSource,
                         modifier = Modifier.defaultMinSize(minHeight = 56.dp).pressSquish(saveInteractionSource, 0.95f),
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
@@ -1779,6 +1878,12 @@ fun ModeOptionDialogSections(
     // Guided (FSRS) picks its own cards, so difficulty weighting isn't listed under GUIDED_* at all.
     val options = modeOptionsFor(category, mode).filter { it.dialogSection && it.isVisible(values) }
     options.forEachIndexed { index, option ->
+        // Switched off (e.g. Difficulty Weighting/Timed Session unchecked): the section's own
+        // Control() still configures a value that won't currently be used, so dim it and block
+        // input instead of leaving it fully interactive - unlike Settings → Mode Defaults, which
+        // intentionally lets every option be pre-configured regardless of its own on/off state
+        // (see DifficultyWeighting/TimedSession's own Control() comments).
+        val disabled = option.headerSwitchValue(values) == false
         DialogSection(
             title = getText(option.labelRes),
             // Shown tight under the title (see DialogSection's own non-collapsible subtitle
@@ -1790,7 +1895,20 @@ fun ModeOptionDialogSections(
             switchChecked = option.headerSwitchValue(values),
             onSwitchChange = { onChange(option.withHeaderSwitchValue(values, context, it)) }
         ) {
-            option.Control(values, context, onChange)
+            Box(modifier = if (disabled) Modifier.alpha(0.38f) else Modifier) {
+                option.Control(values, context, onChange)
+                if (disabled) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                                }
+                            }
+                    )
+                }
+            }
         }
     }
 }

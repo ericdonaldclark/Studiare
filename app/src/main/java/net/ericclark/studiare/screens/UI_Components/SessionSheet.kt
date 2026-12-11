@@ -129,17 +129,24 @@ fun SessionSheetHost(
             if (!sheetOnLeft) panel()
         }
     } else {
-        // The modal sheet covers the study screen with a scrim, so the user can't actually work
-        // the session while it's open - pause the same clocks the app already pauses when the
-        // whole app backgrounds or the user navigates away (StudySessionScreenLifecycle in
-        // MainActivity.kt), rather than letting elapsed/timed-session time run while they're stuck
-        // behind the scrim. The docked panel (above) doesn't do this since its content stays live
-        // and interactive alongside it. Keyed on the open/closed transition itself, not sheetTab's
-        // value, so this is a no-op on first composition (nothing was paused yet to resume).
+        // Used to pause the plain elapsed-time clock too while this modal sheet was open - removed
+        // for that clock specifically because the Progress tab's own live stopwatch lives inside
+        // this very sheet: its tick loop has no way to know the clock was "paused" out from under
+        // it, so it kept recomputing accumulated + (now - anchor) against a frozen anchor while the
+        // sheet was open, visibly climbing on fake time, then snapping back down to the real (much
+        // lower) value once the sheet closed and the anchor got rebased by resumeSessionClock. The
+        // plain clock now just keeps running regardless of this sheet's open/closed state.
+        //
+        // The Timed Session countdown is different: pausing it while this modal covers the screen
+        // is still wanted, but only when "pause outside session" is on - timedSessionRemainingSeconds
+        // itself respects StudyState.timedSessionCountdownPaused while this is active, so unlike the
+        // plain clock above, its own live display inside this same sheet correctly holds steady
+        // instead of fake-ticking down during the pause.
+        val shouldPauseTimedCountdown = state.timedSessionEnabled && state.timedSessionPauseOutsideSession
         val modalOpen = sheetTab != null
         DisposableEffect(modalOpen) {
-            if (modalOpen) viewModel.pauseSessionClock()
-            onDispose { if (modalOpen) viewModel.resumeSessionClock() }
+            if (modalOpen && shouldPauseTimedCountdown) viewModel.pauseTimedSessionCountdown()
+            onDispose { if (modalOpen && shouldPauseTimedCountdown) viewModel.resumeTimedSessionCountdown() }
         }
         content(padding)
         if (sheetTab != null) {
@@ -322,7 +329,7 @@ private fun SessionSheetBody(
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
                 ) {
-                    sessionProgressItems(state, cardsExpanded) { cardsExpanded = it }
+                    sessionProgressItems(state, viewModel, cardsExpanded) { cardsExpanded = it }
                 }
             } else {
                 Column(
@@ -397,7 +404,7 @@ private val linearCardSequenceModes = setOf(
  * here comes from [StudyState]/[DeckWithCards] fields the app already tracks; nothing here is
  * invented (no streak/fastest-card stats — this app doesn't track those today).
  */
-fun LazyListScope.sessionProgressItems(state: StudyState, cardsExpanded: Boolean, onCardsExpandedChange: (Boolean) -> Unit) {
+fun LazyListScope.sessionProgressItems(state: StudyState, viewModel: FlashcardViewModel, cardsExpanded: Boolean, onCardsExpandedChange: (Boolean) -> Unit) {
     val totalCount = state.shuffledCards.size
     val attemptedCount = state.attemptedCardIds.size
     // Ungraded modes (plain Flashcard Learn/Practice, Crossword, Memory, Word Search, Hangman...)
@@ -419,7 +426,7 @@ fun LazyListScope.sessionProgressItems(state: StudyState, cardsExpanded: Boolean
     val accuracyPercent = if (totalCount == 0) 0 else (state.firstTryCorrectCount.toFloat() / totalCount * 100).roundToInt()
     val avgSecondsPerCard = if (attemptedCount == 0) null else state.elapsedSeconds() / attemptedCount
 
-    item { DetailedTimedSessionCard(state) }
+    item { DetailedTimedSessionCard(state, viewModel) }
 
     item {
         val dimensions = LocalStudiareDimensions.current

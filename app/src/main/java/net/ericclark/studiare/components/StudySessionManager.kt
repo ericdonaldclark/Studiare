@@ -289,6 +289,24 @@ class StudySessionManager(
     }
 
     fun resumeStudySession(session: ActiveSession) {
+        // Already the live in-memory session - e.g. the user merely navigated away (back
+        // gesture/button) and is now tapping back into the exact same session, which never
+        // actually ended ([StudyState] was never nulled). The in-memory [StudyState] is always
+        // the freshest copy of this session's own clock fields; [session] here is just whatever
+        // snapshot the caller's Active Sessions list last observed, which can legitimately lag
+        // behind it (DB write + Room's Flow re-query/propagation back to that list aren't
+        // instant). Rebuilding from that snapshot would silently roll accumulatedTimeSeconds back
+        // to that stale, lower value - so resume the clock on the existing object instead of
+        // discarding it for a redundant reconstruction.
+        val currentState = getStudyState()
+        if (currentState != null && currentState.sessionId == session.id && !currentState.isComplete) {
+            // resumeSessionClock's own save (via updateAndSaveStudyState) already bumps
+            // lastAccessed for Recents/Pinned's sort - nothing else needs touching here, and
+            // building a write from the caller's possibly-stale [session] snapshot is exactly
+            // the overwrite risk this whole guard exists to avoid.
+            resumeSessionClock()
+            return
+        }
         val deck = getAllDecks().find { it.deck.id == session.deckId } ?: return
         val cardsInOrder = session.shuffledCardIds.mapNotNull { id -> deck.cards.find { it.id == id } }
         val resumeNow = System.currentTimeMillis()
@@ -486,7 +504,8 @@ class StudySessionManager(
         if (state.timedSessionEnabled && state.timedSessionPauseOutsideSession) {
             updated = updated.copy(
                 timedSessionAccumulatedSeconds = state.timedSessionAccumulatedSeconds + (now - state.timedSessionResumedAt) / 1000,
-                timedSessionResumedAt = now
+                timedSessionResumedAt = now,
+                timedSessionCountdownPaused = true
             )
             cancelTimeoutCheck()
         }
@@ -538,7 +557,7 @@ class StudySessionManager(
         val now = System.currentTimeMillis()
         var updated = state.copy(sessionResumedAt = now)
         if (state.timedSessionEnabled && state.timedSessionPauseOutsideSession) {
-            updated = updated.copy(timedSessionResumedAt = now)
+            updated = updated.copy(timedSessionResumedAt = now, timedSessionCountdownPaused = false)
         }
         updateAndSaveStudyState(updated)
         if (state.timedSessionEnabled && state.timedSessionPauseOutsideSession) scheduleTimeoutCheck()
@@ -561,7 +580,8 @@ class StudySessionManager(
         updateAndSaveStudyState(
             state.copy(
                 timedSessionAccumulatedSeconds = state.timedSessionAccumulatedSeconds + (now - state.timedSessionResumedAt) / 1000,
-                timedSessionResumedAt = now
+                timedSessionResumedAt = now,
+                timedSessionCountdownPaused = true
             )
         )
         cancelTimeoutCheck()
@@ -571,7 +591,7 @@ class StudySessionManager(
     fun resumeTimedSessionCountdown() {
         val state = getStudyState() ?: return
         if (!state.timedSessionEnabled || state.isComplete) return
-        updateAndSaveStudyState(state.copy(timedSessionResumedAt = System.currentTimeMillis()))
+        updateAndSaveStudyState(state.copy(timedSessionResumedAt = System.currentTimeMillis(), timedSessionCountdownPaused = false))
         scheduleTimeoutCheck()
     }
 

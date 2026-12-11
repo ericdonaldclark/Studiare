@@ -14,6 +14,20 @@ object AppLogger {
     // Store the debug state locally so we don't reference BuildConfig in this file
     private var isDebug: Boolean = false
 
+    // The default FirebaseApp is now initialized lazily, deferred until after the first Compose
+    // frame draws (see MainActivity.onCreate()'s comment) rather than unconditionally before this
+    // Activity even exists — so, unlike before, it's possible (if unlikely) for one of this
+    // object's other methods to run before that deferred init has happened yet, e.g. from an
+    // exception handler that fires very early. FirebaseCrashlytics.getInstance() throws
+    // IllegalStateException in that case; every Crashlytics call below goes through this so the
+    // Log.* calls still work regardless, and a stray early call is silently dropped instead of
+    // crashing the app.
+    private fun crashlyticsOrNull(): FirebaseCrashlytics? = try {
+        FirebaseCrashlytics.getInstance()
+    } catch (e: IllegalStateException) {
+        null
+    }
+
     /**
      * Initialize the logger.
      * @param isDebugBuild Pass BuildConfig.DEBUG from your Application or Activity here.
@@ -27,15 +41,15 @@ object AppLogger {
     fun init(isDebugBuild: Boolean) {
         this.isDebug = isDebugBuild
         // Temporarily force it on for testing
-        FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(true)
+        crashlyticsOrNull()?.setCrashlyticsCollectionEnabled(true)
     }
 
     fun setUserId(userId: String) {
-        FirebaseCrashlytics.getInstance().setUserId(userId)
+        crashlyticsOrNull()?.setUserId(userId)
     }
 
     fun setCustomKey(key: String, value: String) {
-        FirebaseCrashlytics.getInstance().setCustomKey(key, value)
+        crashlyticsOrNull()?.setCustomKey(key, value)
     }
 
     fun d(tag: String, message: String) {
@@ -48,12 +62,12 @@ object AppLogger {
     fun i(tag: String, message: String) {
         Log.i(tag, message)
         // Optional: Log important info steps to Crashlytics logs (not as issues)
-        FirebaseCrashlytics.getInstance().log("$tag: $message")
+        crashlyticsOrNull()?.log("$tag: $message")
     }
 
     fun w(tag: String, message: String, throwable: Throwable? = null) {
         Log.w(tag, message, throwable)
-        FirebaseCrashlytics.getInstance().log("WARNING: $tag: $message")
+        crashlyticsOrNull()?.log("WARNING: $tag: $message")
     }
 
     fun e(tag: String, message: String, throwable: Throwable? = null) {
@@ -61,10 +75,10 @@ object AppLogger {
 
         // Record non-fatal exception
         if (throwable != null) {
-            FirebaseCrashlytics.getInstance().recordException(throwable)
+            crashlyticsOrNull()?.recordException(throwable)
         } else {
             // If there's no exception object, create one to capture the stack trace
-            FirebaseCrashlytics.getInstance().recordException(Exception("$tag: $message"))
+            crashlyticsOrNull()?.recordException(Exception("$tag: $message"))
         }
     }
 }

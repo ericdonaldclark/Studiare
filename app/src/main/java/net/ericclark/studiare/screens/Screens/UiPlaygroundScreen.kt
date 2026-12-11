@@ -1644,7 +1644,7 @@ private fun PickAndChooseRedesignPlayground() {
                             modifier = Modifier
                                 .width(40.dp)
                                 .height(4.dp)
-                                .clip(RoundedCornerShape(50))
+                                .clip(RoundedCornerShape(dimensions.cornerRadiusSmall))
                                 .background(MaterialTheme.colorScheme.outlineVariant)
                         )
                     }

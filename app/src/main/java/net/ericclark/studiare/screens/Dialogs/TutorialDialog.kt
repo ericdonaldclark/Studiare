@@ -540,9 +540,10 @@ private fun EditorSwitchMockup() {
  * this (AuthAndSyncManager's syncDecksAndCards and friends). */
 @Composable
 private fun SyncToggleMockup() {
+    val dimensions = LocalStudiareDimensions.current
     var checked by remember { mutableStateOf(true) }
-    MockupHighlight(shape = RoundedCornerShape(50)) {
-        Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    MockupHighlight(shape = RoundedCornerShape(dimensions.cornerRadiusMedium)) {
+        Surface(shape = RoundedCornerShape(dimensions.cornerRadiusMedium), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
@@ -618,12 +619,14 @@ private fun AllCategoriesMockup() {
     }
 }
 
-/** Recreates Deck Options' pill-shaped dropdown (ExpressiveDropdownMenuField, DeckEditorSettings.kt)
+/** Recreates Deck Options' dropdown (ExpressiveDropdownMenuField, DeckEditorSettings.kt)
  * showing the Default Prompt Side field collapsed. */
 @Composable
 private fun PromptSideMockup() {
-    MockupHighlight(shape = CircleShape) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+    val dimensions = LocalStudiareDimensions.current
+    val shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+    MockupHighlight(shape = shape) {
+        Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp)
@@ -636,12 +639,13 @@ private fun PromptSideMockup() {
     }
 }
 
-/** Recreates a ShortcutHintOverlay badge (CommonShortcuts.kt:381+) — a dark rounded pill with a
+/** Recreates a ShortcutHintOverlay badge (CommonShortcuts.kt:381+) — a dark rounded badge with a
  * bold white key letter, shown when holding Alt. */
 @Composable
 private fun ShortcutBadgeMockup() {
-    MockupHighlight(shape = RoundedCornerShape(50)) {
-        Surface(shape = RoundedCornerShape(50), color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.85f)) {
+    val dimensions = LocalStudiareDimensions.current
+    MockupHighlight(shape = RoundedCornerShape(dimensions.cornerRadiusMedium)) {
+        Surface(shape = RoundedCornerShape(dimensions.cornerRadiusMedium), color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.85f)) {
             Text(
                 "N",
                 color = androidx.compose.ui.graphics.Color.White,
@@ -688,19 +692,20 @@ private fun TagsMockup() {
  * reduced to a couple of real FilterChips. */
 @Composable
 private fun CreateSessionMockup() {
-    MockupHighlight(shape = RoundedCornerShape(50)) {
+    val dimensions = LocalStudiareDimensions.current
+    MockupHighlight(shape = RoundedCornerShape(dimensions.cornerRadiusMedium)) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             androidx.compose.material3.FilterChip(
                 selected = true,
                 onClick = {},
                 label = { Text(getText(R.string.category_learn)) },
-                shape = RoundedCornerShape(50)
+                shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
             )
             androidx.compose.material3.FilterChip(
                 selected = false,
                 onClick = {},
                 label = { Text(getText(R.string.category_quiz)) },
-                shape = RoundedCornerShape(50)
+                shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
             )
         }
     }

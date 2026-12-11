@@ -671,11 +671,11 @@ fun CreateStudySessionDialog(
                             )
                             ModeSelectionSection(category = category, mode = selectedMode, onModeChange = { selectedMode = it }, showDivider = false)
                         }
-                        "modeoptions" -> ModeOptionsInline(category, selectedMode, optionValues, optionContext) { optionValues = it }
-                        "sessionoptions" -> {
-                            ModeOptionDialogSections(category, selectedMode, optionValues, optionContext) { optionValues = it }
+                        "modeoptions" -> {
+                            ModeOptionsInline(category, selectedMode, optionValues, optionContext) { optionValues = it }
                             SaveAsDefaultButtons(category, selectedMode, optionValues, viewModel, snackbarHostState, modifier = Modifier.padding(top = dimensions.spacingSmall))
                         }
+                        "sessionoptions" -> ModeOptionDialogSections(category, selectedMode, optionValues, optionContext) { optionValues = it }
                         "filter" -> {
                             val selectionState = SelectionSectionState(
                                 selectionMode, selectedTags, selectedDifficulties, excludeKnown, alphabetStart, alphabetEnd, filterSide, cardOrderStart, cardOrderEnd,

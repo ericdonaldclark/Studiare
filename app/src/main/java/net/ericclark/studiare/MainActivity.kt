@@ -255,11 +255,22 @@ class MainActivity : ComponentActivity() {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
 
-        FirebaseApp.initializeApp(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        // Pass the debug flag to the logger
-        AppLogger.init(BuildConfig.DEBUG)
+        // Deferred (not called synchronously here) — see AndroidManifest.xml's removal of
+        // FirebaseInitProvider: the default FirebaseApp no longer auto-initializes before this
+        // Activity even exists, so this explicit call is now the only thing that does it.
+        // Moved to a background thread rather than just posted on the main thread — measurement
+        // showed the real jank isn't blocking the *first* frame (the splash screen's own window),
+        // it's the splash-screen-to-real-content handoff frame some time later, which a plain
+        // Handler.post() lands well before. FirebaseApp.initializeApp() is documented thread-safe,
+        // so running it off the main thread entirely removes it from that frame's budget instead
+        // of just reordering when on the main thread it runs.
+        Thread {
+            FirebaseApp.initializeApp(this)
+            // Pass the debug flag to the logger
+            AppLogger.init(BuildConfig.DEBUG)
+        }.start()
 
         setContent {
             val windowSizeClass = calculateWindowSizeClass(this)
@@ -276,8 +287,20 @@ class MainActivity : ComponentActivity() {
             val useSystemTheme by viewModel.useSystemTheme.collectAsState()
             val customColors by viewModel.customThemeColors.collectAsState()
 
+            // hasStartedLoading flips true as the very first line of the ViewModel's init {} —
+            // long before DecksScreen (the start destination) has actually composed/measured its
+            // real content, which is expensive enough under debug's JIT interpretation to itself
+            // cause the jank users see (confirmed: a trivial Text() in place of the real content
+            // tree shows zero skipped-frame/Davey log lines on the same cold start, where the real
+            // tree shows 30-50 skipped frames and 700-1000ms Davey durations every time; confirmed
+            // again via screen recording that a generic "wait a couple of frames" heuristic here
+            // wasn't enough — the splash still exited while the deck grid's body was still blank).
+            // decksScreenContentReady is DecksScreen's own real readiness signal instead (see its
+            // declaration on FlashcardViewModel) — holding the splash on screen until that actual
+            // content is ready hides the first expensive composition burst behind the splash's
+            // cheap static window instead of behind a drawn-but-still-blank real screen.
             splashScreen.setKeepOnScreenCondition {
-                !viewModel.hasStartedLoading
+                !viewModel.hasStartedLoading || !viewModel.decksScreenContentReady
             }
 
             val spacingMode by viewModel.spacingMode.collectAsState()

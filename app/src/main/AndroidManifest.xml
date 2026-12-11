@@ -15,6 +15,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 
     <application
+        android:name=".StudiareApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -25,6 +26,29 @@
         android:theme="@style/Theme.App.Starting"
         android:enableOnBackInvokedCallback="true"
         android:largeHeap="true">
+
+        <!-- Cold-start optimization: both of these ContentProviders otherwise run
+             unconditionally, on the main thread, before Application.onCreate() even fires.
+             WorkManager's default initializer is replaced by on-demand init via
+             StudiareApplication's Configuration.Provider (triggers on first real
+             WorkManager.getInstance() call instead). Firebase's default-FirebaseApp init is
+             replaced by an explicit, deferred call in MainActivity.onCreate() so it runs after
+             the first frame is drawn instead of before it. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
+
         <service
             android:name=".AudioStudyService"
             android:enabled="true"

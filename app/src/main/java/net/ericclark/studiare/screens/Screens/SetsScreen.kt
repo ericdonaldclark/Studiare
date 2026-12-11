@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -104,7 +105,11 @@ import net.ericclark.studiare.screens.Dialogs.SetCreationAction
 import net.ericclark.studiare.screens.Dialogs.SetCreationDialogHost
 import net.ericclark.studiare.screens.UI_Components.DeckListItem
 import net.ericclark.studiare.screens.UI_Components.SetListItem
+import net.ericclark.studiare.screens.UI_Components.StaggeredFabMenuItem
 import net.ericclark.studiare.screens.UI_Components.rememberDeckSessionActions
+import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 
 @Composable
 fun SetManagerScreen(
@@ -344,6 +349,7 @@ fun SetManagerScreen(
 
             val focusRequester = remember { FocusRequester() }
             var fabMenuExpanded by remember { mutableStateOf(false) }
+            DisposableEffect(Unit) { onDispose { fabMenuExpanded = false } }
             val openCreateMenuKey = resolveShortcutKey(LocalShortcutRemaps.current, "sets.open_create_menu", Key.N)
 
             Box(
@@ -815,163 +821,93 @@ fun SetManagerScreen(
                 ) {
                     // This Single Box properly layers the Menu and the Main FAB so they never overlap.
                     Box(contentAlignment = Alignment.BottomEnd) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = fabMenuExpanded,
-                            enter = androidx.compose.animation.expandVertically(expandFrom = Alignment.Bottom, animationSpec = fabMotionScheme.defaultSpatialSpec()) +
-                                fadeIn(animationSpec = fabMotionScheme.defaultEffectsSpec()),
-                            exit = androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = fabMotionScheme.fastSpatialSpec()) +
-                                fadeOut(animationSpec = fabMotionScheme.fastEffectsSpec()),
-                            modifier = Modifier.padding(bottom = 56.dp + dimensions.spacingMedium) // Perfectly clear the main FAB
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            // Tighter spacing between these three menu items than the gap
+                            // below (Filter & Sort to the main Create Set FAB), which is
+                            // governed separately by this Column's own bottom padding and
+                            // stays unchanged. Each item now manages its own entrance/exit
+                            // (StaggeredFabMenuItem), rather than one AnimatedVisibility
+                            // wrapping the whole Column, so it can cascade in per-item.
+                            verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall),
+                            // Clears the main toggle FAB's larger (Medium, 80dp) unchecked size.
+                            modifier = Modifier.padding(bottom = 80.dp + dimensions.spacingSmall)
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
+                            StaggeredFabMenuItem(
+                                visible = fabMenuExpanded,
+                                revealOrder = 2,
+                                onClick = {
+                                    fabMenuExpanded = false
+                                    creationAction = SetCreationAction.CLONE
+                                },
+                                modifier = Modifier.withShortcut(Key.C, "C", id = "sets.clone") {
+                                    fabMenuExpanded = false
+                                    creationAction = SetCreationAction.CLONE
+                                },
+                                icon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                text = { Text(getText(R.string.clone_parent), style = MaterialTheme.typography.labelLarge) },
+                                shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                            )
+
+                            StaggeredFabMenuItem(
+                                visible = fabMenuExpanded,
+                                revealOrder = 1,
+                                onClick = {
+                                    fabMenuExpanded = false
+                                    creationAction = SetCreationAction.PICK_AND_CHOOSE
+                                },
+                                modifier = Modifier.withShortcut(Key.M, "M", id = "sets.manual") {
+                                    fabMenuExpanded = false
+                                    creationAction = SetCreationAction.PICK_AND_CHOOSE
+                                },
+                                icon = { Icon(Icons.Default.ChecklistRtl, contentDescription = null) },
+                                text = { Text(getText(R.string.pick_and_choose), style = MaterialTheme.typography.labelLarge) },
+                                shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                            )
+
+                            StaggeredFabMenuItem(
+                                visible = fabMenuExpanded,
+                                revealOrder = 0,
+                                onClick = {
+                                    fabMenuExpanded = false
+                                    creationAction = SetCreationAction.FILTER_AND_SORT
+                                },
+                                modifier = Modifier.withShortcut(Key.A, "A", id = "sets.automatic") {
+                                    fabMenuExpanded = false
+                                    creationAction = SetCreationAction.FILTER_AND_SORT
+                                },
+                                icon = { Icon(Icons.Default.FilterAlt, contentDescription = null) },
+                                text = { Text(getText(R.string.filter_and_sort), style = MaterialTheme.typography.labelLarge) },
+                                shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                            )
+                        }
+
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+                                if (fabMenuExpanded) TooltipAnchorPosition.Start else TooltipAnchorPosition.Above
+                            ),
+                            tooltip = { PlainTooltip { Text(getText(R.string.set_create)) } },
+                            state = rememberTooltipState()
+                        ) {
+                            ToggleFloatingActionButton(
+                                checked = fabMenuExpanded,
+                                onCheckedChange = { fabMenuExpanded = it },
+                                containerSize = ToggleFloatingActionButtonDefaults.containerSizeMedium(),
+                                containerCornerRadius = ToggleFloatingActionButtonDefaults.containerCornerRadiusMedium(),
+                                contentAlignment = Alignment.BottomEnd
                             ) {
-                                // Delete All Sets Option (Only show if there are sets)
-                                if (sortedSets.isNotEmpty()) {
-                                    androidx.compose.material3.ExtendedFloatingActionButton(
-                                        onClick = {
-                                            fabMenuExpanded = false
-                                            creationAction = SetCreationAction.DELETE_ALL
-                                        },
-                                        modifier = Modifier.withShortcut(Key.Delete, "Del", id = "sets.delete_all") {
-                                            fabMenuExpanded = false
-                                            creationAction = SetCreationAction.DELETE_ALL
-                                        },
-                                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                        icon = {
-                                            Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        text = {
-                                            Text(
-                                                getText(R.string.delete_all_sets),
-                                                style = MaterialTheme.typography.labelLarge
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
-                                    )
+                                val imageVector by remember {
+                                    derivedStateOf {
+                                        if (checkedProgress > 0.5f) Icons.Filled.Close else Icons.Filled.AddCircle
+                                    }
                                 }
-
-                                // Clone Option
-                                androidx.compose.material3.ExtendedFloatingActionButton(
-                                    onClick = {
-                                        fabMenuExpanded = false
-                                        creationAction = SetCreationAction.CLONE
-                                    },
-                                    modifier = Modifier.withShortcut(Key.C, "C", id = "sets.clone") {
-                                        fabMenuExpanded = false
-                                        creationAction = SetCreationAction.CLONE
-                                    },
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    icon = {
-                                        Icon(
-                                            Icons.Default.ContentCopy,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    text = {
-                                        Text(
-                                            getText(R.string.clone_parent),
-                                            style = MaterialTheme.typography.labelLarge
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
-                                )
-
-                                // Manual Option
-                                androidx.compose.material3.ExtendedFloatingActionButton(
-                                    onClick = {
-                                        fabMenuExpanded = false
-                                        creationAction = SetCreationAction.PICK_AND_CHOOSE
-                                    },
-                                    modifier = Modifier.withShortcut(Key.M, "M", id = "sets.manual") {
-                                        fabMenuExpanded = false
-                                        creationAction = SetCreationAction.PICK_AND_CHOOSE
-                                    },
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    icon = {
-                                        Icon(
-                                            Icons.Default.ChecklistRtl,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    text = {
-                                        Text(
-                                            getText(R.string.pick_and_choose),
-                                            style = MaterialTheme.typography.labelLarge
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
-                                )
-
-                                // Automatic Option
-                                androidx.compose.material3.ExtendedFloatingActionButton(
-                                    onClick = {
-                                        fabMenuExpanded = false
-                                        creationAction = SetCreationAction.FILTER_AND_SORT
-                                    },
-                                    modifier = Modifier.withShortcut(Key.A, "A", id = "sets.automatic") {
-                                        fabMenuExpanded = false
-                                        creationAction = SetCreationAction.FILTER_AND_SORT
-                                    },
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    icon = {
-                                        Icon(
-                                            Icons.Default.FilterAlt,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    text = {
-                                        Text(
-                                            getText(R.string.filter_and_sort),
-                                            style = MaterialTheme.typography.labelLarge
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                                Icon(
+                                    painter = rememberVectorPainter(imageVector),
+                                    contentDescription = getText(R.string.set_create),
+                                    modifier = Modifier.animateIcon({ checkedProgress }, size = ToggleFloatingActionButtonDefaults.iconSizeMedium())
                                 )
                             }
                         }
-
-                        val mainFabRotation by animateFloatAsState(
-                            targetValue = if (fabMenuExpanded) 45f else 0f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessMedium
-                            ),
-                            label = "fabRotation"
-                        )
-
-                        val addInteractionSource = remember { MutableInteractionSource() }
-
-                        // FIX: Replaced standard FAB with ExtendedFloatingActionButton to match DecksScreen!
-                        androidx.compose.material3.ExtendedFloatingActionButton(
-                            onClick = { fabMenuExpanded = !fabMenuExpanded },
-                            interactionSource = addInteractionSource,
-                            modifier = Modifier.pressSquish(addInteractionSource, 0.85f),
-                            shape = RoundedCornerShape(dimensions.cornerRadiusMedium), // M3 Expressive Pill shape
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.Add,
-                                    contentDescription = getText(R.string.set_create),
-                                    modifier = Modifier.rotate(mainFabRotation)
-                                )
-                            },
-                            text = {
-                                Text(
-                                    text = getText(R.string.set_create), // Displays "Create Set"
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        )
                     }
                 }
                 }

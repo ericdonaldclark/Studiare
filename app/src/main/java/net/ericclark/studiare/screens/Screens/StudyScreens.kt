@@ -245,8 +245,7 @@ fun StudyModeSelectionScreen(
                 }
                 showDeleteDialog = null
             },
-            onDismiss = { showDeleteDialog = null },
-            onBackupData = { showBackupExport = true }
+            onDismiss = { showDeleteDialog = null }
         )
     }
 

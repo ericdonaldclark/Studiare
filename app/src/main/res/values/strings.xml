@@ -774,6 +774,9 @@
     <string name="timed_session_display_frequency_section_seconds">Under 1 Minute</string>
     <string name="timed_session_display_frequency_section_minutes">Over 1 Minute</string>
     <string name="timed_session_display_frequency_summary_format">Under 1m: %1$s\nOver 1m: %2$s</string>
+    <string name="stopwatch_display_frequency">Stopwatch Display Frequency</string>
+    <string name="stopwatch_display_frequency_desc">How often the live elapsed-time stopwatch updates in the docked side panel on large screens.</string>
+    <string name="change_update_frequency">Change Update Frequency</string>
 
     <!-- StudySessionDialog: Cards tab -->
     <string name="number_of_cards">Number of Cards</string>

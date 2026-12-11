@@ -1,6 +1,5 @@
 package net.ericclark.studiare.screens.UI_Components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateBounds
@@ -10,14 +9,10 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
@@ -242,6 +237,19 @@ internal fun DeckSetGrid(
         }
     }
 
+    // animateBounds' own ApproachLayoutModifierNode falls back to placing a tile at Offset.Zero
+    // for any frame before its first real lookahead position has been captured (see
+    // BoundsAnimationModifierNode.approachMeasure/layout in the animation-core sources) — on a
+    // freshly (re)composed grid, several of these tiles' first real position genuinely isn't
+    // captured until a frame or two in, so every one of them would otherwise flash at the
+    // coordinate-space origin and then jump to its real spot the instant it resolves. Withholding
+    // the modifier until this grid's very first frame has already committed means every tile's
+    // *first drawn frame* already uses plain, un-animated layout placement (correct immediately,
+    // nothing to jump from) — animateBounds only starts covering genuine *later* reflows (column
+    // count changing, etc.), which is the only case it was ever meant for.
+    var gridSettled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { gridSettled = true }
+
     AnimatedContent(
         targetState = useFlowLayout,
         transitionSpec = {
@@ -257,6 +265,7 @@ internal fun DeckSetGrid(
         if (flow) {
             FlowArrangement(
                 boundsTransform = boundsTransform,
+                gridSettled = gridSettled,
                 deckGroups = deckGroups,
                 dimensions = dimensions,
                 navController = navController,
@@ -275,6 +284,7 @@ internal fun DeckSetGrid(
         } else {
             LegacyArrangement(
                 boundsTransform = boundsTransform,
+                gridSettled = gridSettled,
                 deckGroups = deckGroups,
                 dimensions = dimensions,
                 navController = navController,
@@ -303,6 +313,7 @@ internal fun DeckSetGrid(
 @Composable
 internal fun LegacyArrangement(
     boundsTransform: BoundsTransform,
+    gridSettled: Boolean,
     deckGroups: List<Pair<DeckSummary, List<DeckSummary>>>,
     dimensions: StudiareDimensions,
     navController: NavController,
@@ -351,7 +362,7 @@ internal fun LegacyArrangement(
                             Column(
                                 modifier = Modifier
                                     .width(deckWidth)
-                                    .animateBounds(lookaheadScope, boundsTransform = boundsTransform)
+                                    .let { if (gridSettled) it.animateBounds(lookaheadScope, boundsTransform = boundsTransform) else it }
                                     .onGloballyPositioned { onDeckTilePositioned(mainDeck.deck.id, it) },
                                 verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
                             ) {
@@ -381,21 +392,12 @@ internal fun LegacyArrangement(
                                     onLongClick = { selection.enterWith(mainDeck.deck.id) }
                                 )
 
-                                // Plays whether sets are appearing because the preference was just
-                                // turned on, or because a second pane just closed and this
-                                // arrangement just became active — both read the same way: "the
-                                // carousel is appearing."
-                                AnimatedVisibility(
-                                    visible = sets.isNotEmpty() && displaySetsUnderDecks,
-                                    enter = slideInVertically(
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                        initialOffsetY = { it / 4 }
-                                    ) + fadeIn() + expandVertically(),
-                                    exit = slideOutVertically(
-                                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                        targetOffsetY = { -it / 4 }
-                                    ) + fadeOut() + shrinkVertically()
-                                ) {
+                                // No longer an AnimatedVisibility - DeckGridContent (everything in
+                                // this file) is recreated fresh each time the grid/tree toggle
+                                // switches back to Grid, so this carousel's own enter transition
+                                // replayed on every such switch, not just when the "show sets"
+                                // preference was actually turned on or a pane closed.
+                                if (sets.isNotEmpty() && displaySetsUnderDecks) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -519,6 +521,7 @@ internal fun LegacyArrangement(
 @Composable
 internal fun FlowArrangement(
     boundsTransform: BoundsTransform,
+    gridSettled: Boolean,
     deckGroups: List<Pair<DeckSummary, List<DeckSummary>>>,
     dimensions: StudiareDimensions,
     navController: NavController,
@@ -563,7 +566,7 @@ internal fun FlowArrangement(
                             modifier = Modifier
                                 .width(deckWidth)
                                 .align(Alignment.Top)
-                                .animateBounds(lookaheadScope, boundsTransform = boundsTransform)
+                                .let { if (gridSettled) it.animateBounds(lookaheadScope, boundsTransform = boundsTransform) else it }
                                 .onGloballyPositioned { onDeckTilePositioned(mainDeck.deck.id, it) }
                         ) {
                             DeckListItem(
@@ -599,7 +602,7 @@ internal fun FlowArrangement(
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.Bottom)
-                                        .animateBounds(lookaheadScope, boundsTransform = boundsTransform)
+                                        .let { if (gridSettled) it.animateBounds(lookaheadScope, boundsTransform = boundsTransform) else it }
                                 ) {
                                     SetListItem(
                                         deck = set,
