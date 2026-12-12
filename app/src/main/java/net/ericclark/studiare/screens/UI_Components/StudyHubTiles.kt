@@ -811,14 +811,15 @@ fun SessionPresetCard(
 
 /**
  * Small text-entry dialog for an overflow menu's "Rename" action — shared by [SessionPresetCard]
- * and [SessionTile] — prefilled (editable) with [currentName], unlike [PinNamingDialog]'s
- * placeholder-only hint, since this is renaming something that already exists rather than naming
- * something new. An empty/blank result clears the name (falls back to whatever that item
- * displays when unnamed — the deck/set-name pattern for a preset, the written-out time for a
- * session).
+ * and [SessionTile] (and, now, the Decks screen's tree-view session cards in
+ * NavigationDrawerTree.kt/NavigationDrawerNode.kt) — prefilled (editable) with [currentName],
+ * unlike [PinNamingDialog]'s placeholder-only hint, since this is renaming something that already
+ * exists rather than naming something new. An empty/blank result clears the name (falls back to
+ * whatever that item displays when unnamed — the deck/set-name pattern for a preset, the
+ * written-out time for a session). Not private, so other files in this package can reuse it.
  */
 @Composable
-private fun RenameDialog(title: String, currentName: String?, onDismiss: () -> Unit, onConfirm: (String?) -> Unit) {
+fun RenameDialog(title: String, currentName: String?, onDismiss: () -> Unit, onConfirm: (String?) -> Unit) {
     val dimensions = LocalStudiareDimensions.current
     var typed by remember { mutableStateOf(currentName ?: "") }
 

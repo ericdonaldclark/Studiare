@@ -24,10 +24,14 @@ import kotlinx.coroutines.launch
 /** The ways sets can be created for (or removed from) a deck; mirrors the sets screen's floating menu. */
 enum class SetCreationAction { CLONE, PICK_AND_CHOOSE, FILTER_AND_SORT, DELETE_ALL }
 
-/** Chooser listing the set-creation options, used where there is no floating menu (hierarchy view). */
+/**
+ * Chooser listing the set-creation options, used where there is no floating menu (hierarchy
+ * view). Delete All Sets used to live here too, but that's a destructive, unrelated action, not
+ * a way to create a set — it now lives in each row's own overflow menu instead (next to Delete),
+ * same place it would be found in the grid/Set Manager equivalent.
+ */
 @Composable
 fun CreateSetOptionsDialog(
-    hasSets: Boolean,
     onSelect: (SetCreationAction) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -41,15 +45,12 @@ fun CreateSetOptionsDialog(
                 Text(getText(R.string.set_create), style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(dimensions.spacingSmall))
                 @Composable
-                fun Option(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tonal: Boolean = true, action: SetCreationAction) {
+                fun Option(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, action: SetCreationAction) {
                     FilledTonalButton(
                         onClick = { onSelect(action) },
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                        colors = if (action == SetCreationAction.DELETE_ALL) ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer
-                        ) else ButtonDefaults.filledTonalButtonColors()
+                        colors = ButtonDefaults.filledTonalButtonColors()
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             Icon(icon, contentDescription = null, modifier = Modifier.align(Alignment.CenterStart))
@@ -60,7 +61,6 @@ fun CreateSetOptionsDialog(
                 Option(Icons.Default.ContentCopy, "Clone Parent", action = SetCreationAction.CLONE)
                 Option(Icons.Default.ChecklistRtl, getText(R.string.pick_and_choose), action = SetCreationAction.PICK_AND_CHOOSE)
                 Option(Icons.Default.FilterList, "Filter & Sort", action = SetCreationAction.FILTER_AND_SORT)
-                if (hasSets) Option(Icons.Default.Delete, getText(R.string.delete_all_sets), action = SetCreationAction.DELETE_ALL)
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.align(Alignment.End),

@@ -112,6 +112,11 @@ fun DeckListScreen(
     var activePaneChrome by remember { mutableStateOf(PaneChrome()) }
     var showDeleteDialog by remember { mutableStateOf<DeckSummary?>(null) }
     var showBulkDeleteDialog by remember { mutableStateOf<List<DeckSummary>?>(null) }
+    // Tree-only: the bulk-selection bar's session actions, when the current selection is made
+    // entirely of "session-..." keys rather than deck/set ids — see Study Hub's StudyScreens.kt
+    // for the pattern these two mirror.
+    var showBulkRestartSessionsDialog by remember { mutableStateOf<List<net.ericclark.studiare.data.ActiveSession>?>(null) }
+    var showBulkDeleteSessionsDialog by remember { mutableStateOf<List<net.ericclark.studiare.data.ActiveSession>?>(null) }
     var showAdvancedSelectionDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var sortShortcutsSheetTab by remember { mutableStateOf<net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab?>(null) }
@@ -196,6 +201,10 @@ fun DeckListScreen(
     val allCollections by viewModel.allCollectionsWithDecks.collectAsState()
 
     val deckSortMode by viewModel.deckSortMode.collectAsState()
+    // Hoisted out of the tree-view branch below (it used to be declared only inside the
+    // view-mode AnimatedContent's TREE branch) so the bulk-selection bar further down — which
+    // sits outside that AnimatedContent — can resolve selected session ids too.
+    val activeSessions by viewModel.allActiveSessions.collectAsState()
 
     // State for theme and data
     val context = LocalContext.current
@@ -1092,7 +1101,6 @@ fun DeckListScreen(
                                                     availableWidth = availableWidth
                                                 )
                                             } else {
-                                                val activeSessions by viewModel.allActiveSessions.collectAsState()
                                                 DeckHierarchyTree(
                                                     decks = allDecksWithCards,
                                                     sessions = activeSessions,
@@ -1192,7 +1200,56 @@ fun DeckListScreen(
                                                 allDecksWithCards.filter { it.deck.id in selection.selected }
                                                     .map { DeckSummary(it.deck, it.cards.size) }
                                             }
-                                            val cardActions = remember(selection.selected, allVisibleDeckSummaries, resolvedSelectedDecks) {
+                                            // Tree-only: sessions use "session-<id>" selection keys (see
+                                            // DeckHierarchyTree's session cards). A selection made entirely of
+                                            // those keys gets Study Hub's own session action set
+                                            // (StudyScreens.kt:804-872) instead of the deck/set actions below —
+                                            // there's no single "all visible sessions" scope on this screen the
+                                            // way Study Hub has per-deck, so unlike deck/set selection this
+                                            // doesn't offer a Select All of its own.
+                                            val selectedSessions = remember(selection.selected, activeSessions) {
+                                                activeSessions.filter { "session-${it.id}" in selection.selected }
+                                            }
+                                            val onlySessionsSelected = selection.selected.isNotEmpty() &&
+                                                selectedSessions.size == selection.selected.size
+                                            val cardActions = if (onlySessionsSelected) remember(selectedSessions) {
+                                                listOf(
+                                                    net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                        id = "copy",
+                                                        icon = Icons.Default.ContentCopy,
+                                                        label = getText(context, R.string.copy),
+                                                        onClick = { selectedSessions.forEach { viewModel.copySession(it) }; selection.exit() }
+                                                    ),
+                                                    net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                        id = "restart",
+                                                        icon = Icons.Default.RestartAlt,
+                                                        label = getText(context, R.string.restart),
+                                                        onClick = { showBulkRestartSessionsDialog = selectedSessions }
+                                                    ),
+                                                    if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedSessions) { it.isPinned }) {
+                                                        net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                            id = "unpin",
+                                                            icon = Icons.Outlined.PushPin,
+                                                            label = getText(context, R.string.unpin),
+                                                            onClick = { selectedSessions.forEach { viewModel.unpinSession(it) }; selection.exit() }
+                                                        )
+                                                    } else {
+                                                        net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                            id = "pin",
+                                                            icon = Icons.Default.PushPin,
+                                                            label = getText(context, R.string.pin),
+                                                            onClick = { selectedSessions.forEach { viewModel.pinSession(it, it.name ?: "") } }
+                                                        )
+                                                    },
+                                                    net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                        id = "delete",
+                                                        icon = Icons.Default.Delete,
+                                                        label = getText(context, R.string.delete),
+                                                        isDestructive = true,
+                                                        onClick = { showBulkDeleteSessionsDialog = selectedSessions }
+                                                    )
+                                                )
+                                            } else remember(selection.selected, allVisibleDeckSummaries, resolvedSelectedDecks) {
                                                 val selectAll = net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                                     id = "selectAll",
                                                     icon = Icons.Default.SelectAll,
@@ -1820,6 +1877,44 @@ fun DeckListScreen(
                 selection.exit()
             },
             onDismiss = { showBulkDeleteDialog = null }
+        )
+    }
+
+    showBulkRestartSessionsDialog?.let { sessions ->
+        ConfirmationDialog(
+            title = getText(R.string.restart_session_title),
+            text = getText(R.string.restart_session_desc),
+            onConfirm = {
+                sessions.forEach { viewModel.restartSession(it) }
+                showBulkRestartSessionsDialog = null
+                selection.exit()
+            },
+            onDismiss = { showBulkRestartSessionsDialog = null }
+        )
+    }
+
+    showBulkDeleteSessionsDialog?.let { sessions ->
+        ConfirmationDialog(
+            title = getText(R.string.delete_session_title),
+            text = stringResource(R.string.delete_sessions_confirm_format, sessions.size),
+            onConfirm = {
+                sessions.forEach { viewModel.deleteSession(it) }
+                coroutineScope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = context.getString(R.string.sessions_deleted_format, sessions.size),
+                        actionLabel = getText(context, R.string.undo),
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        sessions.forEach { viewModel.restoreDeletedSession(it) }
+                    }
+                }
+                showBulkDeleteSessionsDialog = null
+                selection.exit()
+            },
+            onDismiss = { showBulkDeleteSessionsDialog = null },
+            onBackupData = { showExportDialog = true }
         )
     }
 }

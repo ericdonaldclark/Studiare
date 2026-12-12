@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloat
 import net.ericclark.studiare.screens.UI_Components.SessionInfoDialog
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.highlightFlash
 import net.ericclark.studiare.onRightClick
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -18,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -71,6 +73,9 @@ fun DrawerDeckHierarchyNode(
     // 1-9 shortcut to open this node; only meaningful (and only ever passed) for root-level items.
     shortcutIndex: Int = -1,
     selection: SelectionController,
+    // Universal search's "jump to deck" hand-off — see DeckHierarchyTree's consumer. Flashes
+    // this exact row once it scrolls into view, regardless of depth.
+    highlightedDeckId: String? = null,
     snackbarHostState: SnackbarHostState,
     onBackupData: () -> Unit,
     modifier: Modifier = Modifier
@@ -203,7 +208,6 @@ fun DrawerDeckHierarchyNode(
     }
     if (showCreateSetOptions) {
         CreateSetOptionsDialog(
-            hasSets = childSets.isNotEmpty(),
             onSelect = { showCreateSetOptions = false; setCreationAction = it },
             onDismiss = { showCreateSetOptions = false }
         )
@@ -239,6 +243,12 @@ fun DrawerDeckHierarchyNode(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+        SelectableTileOverlay(
+            selected = selection.isSelected(deckWithCards.deck.id),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().highlightFlash(highlightedDeckId == deckWithCards.deck.id, 12.dp)
+        ) {
         ElevatedCard(
             modifier = Modifier
                 .fillMaxWidth()
@@ -309,19 +319,6 @@ fun DrawerDeckHierarchyNode(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Appears once a long-press anywhere in the tree enters selection mode — the
-                // tree's own entry affordance, in place of the tile-overlay checkmark badge the
-                // grid screens use (a checkbox fits a list row better than a floating badge).
-                androidx.compose.animation.AnimatedVisibility(visible = selection.inSelectionMode) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = selection.isSelected(deckWithCards.deck.id),
-                            onCheckedChange = { selection.toggle(deckWithCards.deck.id) }
-                        )
-                        Spacer(Modifier.width(4.dp))
-                    }
-                }
-                // Left: Name
                 Text(
                     text = deckWithCards.deck.name,
                     style = if (depth == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
@@ -342,34 +339,76 @@ fun DrawerDeckHierarchyNode(
                     TooltipIconButton(description = getText(R.string.options_more), onClick = { showOverflow = true }, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.options_more))
                     }
-                    DropdownMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
-                        DropdownMenuItem(
-                            text = { Text(getText(R.string.set_create)) },
-                            leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
-                            onClick = { showOverflow = false; showCreateSetOptions = true }
-                        )
+                    // Rendered as two separate floating menu surfaces with a real gap between
+                    // them (not a divider line) so the destructive actions read as visually
+                    // distinct from "Create Set"/"Pin" — the outer DropdownMenu itself is made
+                    // transparent/flat so only the two inner Surfaces (each styled like a normal
+                    // menu) are visible.
+                    DropdownMenu(
+                        expanded = showOverflow,
+                        onDismissRequest = { showOverflow = false },
+                        containerColor = Color.Transparent,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp
+                    ) {
                         val pinned = deckWithCards.deck.isPinned
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (isDeck) getText(if (pinned) R.string.unpin_deck else R.string.pin_deck)
-                                    else getText(if (pinned) R.string.unpin_set else R.string.pin_set)
+                        Surface(
+                            shape = MenuDefaults.shape,
+                            color = MenuDefaults.containerColor,
+                            tonalElevation = MenuDefaults.TonalElevation,
+                            shadowElevation = MenuDefaults.ShadowElevation
+                        ) {
+                            Column {
+                                DropdownMenuItem(
+                                    text = { Text(getText(R.string.set_create)) },
+                                    leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                                    onClick = { showOverflow = false; showCreateSetOptions = true }
                                 )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.PushPin,
-                                    contentDescription = null,
-                                    tint = if (pinned) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (isDeck) getText(if (pinned) R.string.unpin_deck else R.string.pin_deck)
+                                            else getText(if (pinned) R.string.unpin_set else R.string.pin_set)
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.PushPin,
+                                            contentDescription = null,
+                                            tint = if (pinned) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                                        )
+                                    },
+                                    onClick = { showOverflow = false; viewModel.toggleDeckPinned(deckWithCards.deck) }
                                 )
-                            },
-                            onClick = { showOverflow = false; viewModel.toggleDeckPinned(deckWithCards.deck) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) },
-                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                            onClick = { showOverflow = false; showDeleteConfirm = true }
-                        )
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Surface(
+                            shape = MenuDefaults.shape,
+                            color = MenuDefaults.containerColor,
+                            tonalElevation = MenuDefaults.TonalElevation,
+                            shadowElevation = MenuDefaults.ShadowElevation
+                        ) {
+                            Column {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (isDeck) getText(R.string.delete_deck) else getText(R.string.delete_set),
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = { showOverflow = false; showDeleteConfirm = true }
+                                )
+                                if (childSets.isNotEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text(getText(R.string.delete_all_sets), color = MaterialTheme.colorScheme.error) },
+                                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                        onClick = { showOverflow = false; setCreationAction = SetCreationAction.DELETE_ALL }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -397,6 +436,23 @@ fun DrawerDeckHierarchyNode(
                     }
                 }
             }
+        }
+        }
+        // Overlaid, not laid out as Row content, so it never shifts the card count/overflow/chevron
+        // the way adding it to the Row's own content would. The 16.dp end padding here matches
+        // the card's own end-inset (see its .padding(end = 16.dp) above) plus a little extra so
+        // the icon sits inside the card's right edge instead of floating past it.
+        if (deckWithCards.deck.isPinned) {
+            Icon(
+                imageVector = Icons.Rounded.PushPin,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 26.dp)
+                    .size(18.dp)
+            )
+        }
         }
 
         // The Expandable Content
@@ -500,8 +556,27 @@ fun DrawerDeckHierarchyNode(
                                 val sessionInteractionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                                 val isSessionFocused by sessionInteractionSource.collectIsFocusedAsState()
                                 val sessionBorderColor = if (isSessionFocused) MaterialTheme.colorScheme.primary else Color.Transparent
+                                val sessionKey = "session-${session.id}"
+                                var showSessionRenameDialog by remember { mutableStateOf(false) }
+                                var showSessionPinDialog by remember { mutableStateOf(false) }
+                                if (showSessionRenameDialog) {
+                                    RenameDialog(
+                                        title = getText(R.string.rename_session_title),
+                                        currentName = session.name,
+                                        onDismiss = { showSessionRenameDialog = false },
+                                        onConfirm = { newName -> showSessionRenameDialog = false; viewModel.renameSession(session, newName) }
+                                    )
+                                }
+                                if (showSessionPinDialog) {
+                                    PinNamingDialog(
+                                        defaultName = defaultSessionPinName(context, session.mode, deckWithCards.deck.name),
+                                        onDismiss = { showSessionPinDialog = false },
+                                        onConfirm = { name -> showSessionPinDialog = false; viewModel.pinSession(session, name) }
+                                    )
+                                }
 
                                 Box {
+                                    SelectableTileOverlay(selected = selection.isSelected(sessionKey), shape = RoundedCornerShape(12.dp)) {
                                     ElevatedCard(
                                         modifier = Modifier
                                             .border(if (isSessionFocused) 2.dp else 0.dp, sessionBorderColor, RoundedCornerShape(12.dp))
@@ -511,10 +586,10 @@ fun DrawerDeckHierarchyNode(
                                                 interactionSource = sessionInteractionSource,
                                                 indication = androidx.compose.foundation.LocalIndication.current,
                                                 onClick = {
-                                                    pendingResume = session
-                                                    viewModel.resumeStudySession(session)
+                                                    if (selection.inSelectionMode) selection.toggle(sessionKey)
+                                                    else { pendingResume = session; viewModel.resumeStudySession(session) }
                                                 },
-                                                onLongClick = { sessionMenuId = session.id }
+                                                onLongClick = { selection.enterWith(sessionKey) }
                                             ),
                                         shape = RoundedCornerShape(12.dp),
                                         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -565,6 +640,7 @@ fun DrawerDeckHierarchyNode(
                                             }
                                         }
                                     }
+                                    }
                                     DropdownMenu(
                                         expanded = sessionMenuId == session.id,
                                         onDismissRequest = { sessionMenuId = null }
@@ -583,6 +659,24 @@ fun DrawerDeckHierarchyNode(
                                             text = { Text(getText(R.string.restart)) },
                                             leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                                             onClick = { sessionMenuId = null; sessionToRestart = session }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(getText(R.string.rename)) },
+                                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                            onClick = { sessionMenuId = null; showSessionRenameDialog = true }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(if (session.isPinned) getText(R.string.unpin) else getText(R.string.pin)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    if (session.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                                    contentDescription = null
+                                                )
+                                            },
+                                            onClick = {
+                                                sessionMenuId = null
+                                                if (session.isPinned) viewModel.unpinSession(session) else showSessionPinDialog = true
+                                            }
                                         )
                                         DropdownMenuItem(
                                             text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) },
@@ -609,6 +703,7 @@ fun DrawerDeckHierarchyNode(
                         depth = depth + 1,
                         orderedSetIds = orderedSetIds,
                         selection = selection,
+                        highlightedDeckId = highlightedDeckId,
                         snackbarHostState = snackbarHostState,
                         onBackupData = onBackupData
                     )

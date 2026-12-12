@@ -879,6 +879,8 @@
     <string name="bulk_edit_tag_title_prefix">Add/Remove Tag</string>
     <string name="bulk_edit_template_title_prefix">Add/Remove Template</string>
     <string name="delete">Delete</string>
+    <string name="delete_deck">Delete Deck</string>
+    <string name="delete_set">Delete Set</string>
     <string name="edit">Edit</string>
     <string name="manage_sets">Manage Sets</string>
     <string name="sets_count_simple">%1$d Sets</string>
