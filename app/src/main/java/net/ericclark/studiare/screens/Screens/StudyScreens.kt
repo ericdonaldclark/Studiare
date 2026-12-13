@@ -405,7 +405,7 @@ fun StudyModeSelectionScreen(
                 title = { Text(deck.deck.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 sheetButton = {
                     net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
-                        onClick = { studyHubSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
+                        onClick = { studyHubSheetTab = if (studyHubSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                     )
                 },
                 suppressShortcutsButton = true,
@@ -981,7 +981,7 @@ fun StudyModeSelectionScreen(
                         },
                         sheetButton = {
                             net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
-                                onClick = { studyHubSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
+                                onClick = { studyHubSheetTab = if (studyHubSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                             )
                         },
                         suppressShortcutsButton = true

@@ -258,23 +258,58 @@ internal fun DeckHierarchyColumns(
                     snackbarHostState = snackbarHostState,
                     onBackupData = onBackupData
                 )
-                var depth = 0
-                while (depth < selectedPath.size) {
-                    val node = allDecks.find { it.deck.id == selectedPath[depth] }
-                    if (node == null) break
-                    val atDepth = depth
-                    key(node.deck.id) {
+                // Columns still composed for this frame: everything selectedPath wants, plus any
+                // column that was just removed (closed, or replaced by a sibling at the same
+                // depth) but hasn't finished its own exit animation yet. Deriving the rendered
+                // list directly from selectedPath would drop a closed column from composition the
+                // instant it's deselected, which never gives its AnimatedVisibility a chance to
+                // play — it would just vanish. depthKey ties each entry to its position so a
+                // sibling swap at the same depth is treated as "close this one, open that one"
+                // rather than reusing the old column's exit state for the new id.
+                val renderedColumns = remember { androidx.compose.runtime.mutableStateListOf<TreeColumnEntry>() }
+                LaunchedEffect(selectedPath.toList()) {
+                    val wanted = selectedPath.withIndex().map { (i, id) -> i to id }
+                    for ((i, id) in wanted) {
+                        if (renderedColumns.none { it.depthKey == i && it.deckId == id }) {
+                            renderedColumns.add(TreeColumnEntry(deckId = id, depthKey = i))
+                        }
+                    }
+                    val wantedSet = wanted.toSet()
+                    for (entry in renderedColumns) {
+                        // Also revives an entry that's reselected while still mid-exit (rapid
+                        // close-then-reopen of the same column) instead of leaving it stuck
+                        // animating out forever.
+                        entry.visibleState.targetState = (entry.depthKey to entry.deckId) in wantedSet
+                    }
+                }
+                // Prune columns once their exit animation has actually finished.
+                LaunchedEffect(renderedColumns.size) {
+                    snapshotFlow {
+                        renderedColumns.filter { !it.visibleState.targetState && it.visibleState.isIdle }
+                    }.collect { done ->
+                        if (done.isNotEmpty()) renderedColumns.removeAll(done)
+                    }
+                }
+
+                for (entry in renderedColumns.sortedBy { it.depthKey }) {
+                    val node = allDecks.find { it.deck.id == entry.deckId }
+                    if (node == null) continue
+                    val atDepth = entry.depthKey
+                    key(entry.deckId, atDepth) {
                         // Newly opened columns fade and slide in from the right, alongside their
-                        // divider, instead of popping in abruptly.
-                        val visibleState = remember(node.deck.id) {
-                            androidx.compose.animation.core.MutableTransitionState(false)
-                        }.apply { targetState = true }
+                        // divider; closed ones fade and slide back out the same way, instead of
+                        // popping in or out abruptly.
                         androidx.compose.animation.AnimatedVisibility(
-                            visibleState = visibleState,
+                            visibleState = entry.visibleState,
                             enter = androidx.compose.animation.fadeIn(animationSpec = motionScheme.defaultEffectsSpec()) +
                                     androidx.compose.animation.slideInHorizontally(
                                         animationSpec = motionScheme.defaultSpatialSpec(),
                                         initialOffsetX = { fullWidth -> fullWidth / 3 }
+                                    ),
+                            exit = androidx.compose.animation.fadeOut(animationSpec = motionScheme.defaultEffectsSpec()) +
+                                    androidx.compose.animation.slideOutHorizontally(
+                                        animationSpec = motionScheme.defaultSpatialSpec(),
+                                        targetOffsetX = { fullWidth -> fullWidth / 3 }
                                     )
                         ) {
                             Row {
@@ -303,11 +338,20 @@ internal fun DeckHierarchyColumns(
                             }
                         }
                     }
-                    depth++
                 }
             }
         }
     }
+}
+
+/**
+ * One rendered tree column's identity and animation state. [depthKey] is its position in
+ * selectedPath (not [TreeColumn]'s own node depth concept) so a sibling swap at the same depth
+ * is recognized as closing the old entry and opening a new one, each animating independently,
+ * rather than one entry silently changing which deck it points at mid-animation.
+ */
+private class TreeColumnEntry(val deckId: String, val depthKey: Int) {
+    val visibleState = androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true }
 }
 
 /**

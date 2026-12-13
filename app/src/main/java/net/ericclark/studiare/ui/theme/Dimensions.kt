@@ -25,6 +25,12 @@ data class StudiareDimensions(
     // is deliberately NOT fixed here (removed after an earlier attempt) — it's content-driven,
     // same as DeckListItem, so the tile's internal gaps match the deck tile's exactly.
     val setTileWidth: Dp,
+    // The Decks grid's own deck/set tile width (DeckGridContent/DeckSetGrid) — fixed per tier so
+    // a tile's size never depends on how much width happens to be available (see deckWidth's own
+    // comment in DeckSetGrid, DecksScreenLayouts.kt, for why). Must stay wide enough that a deck tile's
+    // densest row (edit/pin/delete icons + the Study split button) never wraps - that row is this
+    // field's actual sizing constraint, not the simpler set tile.
+    val deckTileWidth: Dp,
 )
 
 // Corner radii now come from the per-tier StudiareShapeScale in Shapes.kt, so shape genuinely
@@ -44,7 +50,8 @@ val CompactDimensions = StudiareDimensions(
     cornerRadiusButton = CompactShapeScale.button,
     cornerRadiusDialog = CompactShapeScale.dialog,
     cardElevation = 1.dp,
-    setTileWidth = 170.dp
+    setTileWidth = 170.dp,
+    deckTileWidth = 340.dp
 )
 
 // Standard Material 3 values
@@ -62,7 +69,8 @@ val NormalDimensions = StudiareDimensions(
     cornerRadiusDialog = NormalShapeScale.dialog,
     cardElevation = 2.dp,
 // Medium
-    setTileWidth = 190.dp
+    setTileWidth = 190.dp,
+    deckTileWidth = 380.dp
 )
 
 // Material 3 Expressive (Airy, larger corners)
@@ -79,7 +87,8 @@ val ComfortableDimensions = StudiareDimensions(
     cornerRadiusButton = ComfortableShapeScale.button,
     cornerRadiusDialog = ComfortableShapeScale.dialog,
     cardElevation = 4.dp,
-    setTileWidth = 210.dp
+    setTileWidth = 210.dp,
+    deckTileWidth = 420.dp
 
 )
 

@@ -288,7 +288,7 @@ fun SetManagerScreen(
                         title = { Text(screenTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         sheetButton = {
                             net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
-                                onClick = { sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
+                                onClick = { sortShortcutsSheetTab = if (sortShortcutsSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                             )
                         },
                         suppressShortcutsButton = true,
@@ -962,7 +962,7 @@ fun SetManagerScreen(
                             },
                             sheetButton = {
                                 net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
-                                    onClick = { sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
+                                    onClick = { sortShortcutsSheetTab = if (sortShortcutsSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                                 )
                             },
                             suppressShortcutsButton = true

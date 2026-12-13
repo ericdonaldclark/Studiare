@@ -861,9 +861,9 @@ fun DeckListScreen(
                                 net.ericclark.studiare.screens.UI_Components.UniversalSearchIcon(onClick = { showUniversalSearch = true })
                             }
                             net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
-                                onClick = { sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT },
+                                onClick = { sortShortcutsSheetTab = if (sortShortcutsSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT },
                                 modifier = Modifier.withShortcut(Key.A, "A", id = "decks.sort") {
-                                    sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT
+                                    sortShortcutsSheetTab = if (sortShortcutsSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT
                                 }
                             )
                         },
@@ -1503,10 +1503,35 @@ fun DeckListScreen(
                         val motionScheme = MaterialTheme.motionScheme
                         val dividerCount = (visibleStack.size - 1).coerceAtLeast(0)
                         val targetPaneWidth = (maxWidth - androidx.compose.material3.DividerDefaults.Thickness * dividerCount) / visibleStack.size.coerceAtLeast(1)
+                        // The width passed to pane *content* (availableWidth below) as "settled":
+                        // it only catches up to targetPaneWidth once paneWidth's own animation
+                        // actually finishes, instead of jumping there the instant the target
+                        // changes. Content that sizes itself off targetPaneWidth directly (e.g.
+                        // DeckGridContent's column count) would otherwise reflow for the pane's
+                        // *future* width while the pane's own box (sized by the still-animating
+                        // paneWidth below) hasn't grown/shrunk to match yet — overlapping and
+                        // wrapping content inside a box that's still the old size. Closing a pane
+                        // (e.g. 2 panes -> 1) was the most visible case: the surviving pane's grid
+                        // used to immediately re-flow for the full final width while its box was
+                        // still mid-animation at half that width.
+                        var settledPaneWidth by remember { mutableStateOf(targetPaneWidth) }
+                        // Same idea as settledPaneWidth, for visiblePaneCount: shouldUseFlowLayout()
+                        // (and anything else keyed off pane count) needs to keep seeing the OLD
+                        // count — and therefore the OLD layout mode — until the box has actually
+                        // finished resizing to match, not flip the instant a pane opens/closes.
+                        // Without this, DeckGridContent's own internal grid<->flow crossfade used
+                        // to start immediately while still being measured against the stale,
+                        // not-yet-settled availableWidth above, which is what the remaining
+                        // overlap/wrap glitch on pane-close turned out to be.
+                        var settledVisiblePaneCount by remember { mutableIntStateOf(visibleStack.size) }
                         val paneWidth by androidx.compose.animation.core.animateDpAsState(
                             targetValue = targetPaneWidth,
                             animationSpec = motionScheme.defaultSpatialSpec(),
-                            label = "paneWidth"
+                            label = "paneWidth",
+                            finishedListener = {
+                                settledPaneWidth = it
+                                settledVisiblePaneCount = visibleStack.size
+                            }
                         )
 
                         if (maxVisiblePanes == 1) {
@@ -1560,14 +1585,52 @@ fun DeckListScreen(
                             }
                         } else {
                         Row(modifier = Modifier.fillMaxSize()) {
-                        visibleStack.forEachIndexed { index, dest ->
+                        // Panes still composed for this frame: everything visibleStack wants, plus
+                        // any pane that was just scrolled out of the visible window (closed, or
+                        // pushed past maxVisiblePanes) but hasn't finished its own exit animation
+                        // yet. Deriving this directly from visibleStack — as the code used to —
+                        // drops a closed pane from the Row the instant it's popped, which never
+                        // gives its AnimatedVisibility a chance to play; it just vanishes (this is
+                        // the "can't do that" limitation the narrow-layout comment above describes
+                        // for this exact Row approach). order is assigned once, when a pane first
+                        // appears, so an exiting pane keeps its original place in the Row instead
+                        // of jumping to the end.
+                        // A rendered pane's identity and animation state, keyed on its stable
+                        // paneKey rather than its (potentially shifting) index in visibleStack.
+                        class PaneRowEntry(val dest: net.ericclark.studiare.PaneDestination, val order: Int) {
+                            val visibleState = androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true }
+                        }
+
+                        val renderedPanes = remember { androidx.compose.runtime.mutableStateListOf<PaneRowEntry>() }
+                        val nextOrder = remember { intArrayOf(0) }
+                        LaunchedEffect(visibleStack) {
+                            val wantedKeys = visibleStack.map { it.paneKey }.toSet()
+                            for (dest in visibleStack) {
+                                if (renderedPanes.none { it.dest.paneKey == dest.paneKey }) {
+                                    renderedPanes.add(PaneRowEntry(dest, nextOrder[0]++))
+                                }
+                            }
+                            for (entry in renderedPanes) {
+                                // Also revives a pane that's reopened while still mid-exit (rapid
+                                // close-then-reopen) instead of leaving it stuck animating out.
+                                entry.visibleState.targetState = entry.dest.paneKey in wantedKeys
+                            }
+                        }
+                        // Prune panes once their exit animation has actually finished.
+                        LaunchedEffect(renderedPanes.size) {
+                            snapshotFlow {
+                                renderedPanes.filter { !it.visibleState.targetState && it.visibleState.isIdle }
+                            }.collect { done ->
+                                if (done.isNotEmpty()) renderedPanes.removeAll(done)
+                            }
+                        }
+
+                        renderedPanes.sortedBy { it.order }.forEachIndexed { index, entry ->
+                            val dest = entry.dest
                             key(dest.paneKey) {
                                 if (index > 0) {
                                     androidx.compose.material3.VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 }
-                                val paneVisibleState = remember(dest.paneKey) {
-                                    androidx.compose.animation.core.MutableTransitionState(false)
-                                }.apply { targetState = true }
 
                                 // Whether this is the root deckList pane reappearing — must be
                                 // checked against the pane's own *type*, not its position in
@@ -1575,7 +1638,7 @@ fun DeckListScreen(
                                 // for the phone-width equivalent of this same concern).
                                 val isRootDeckListPane = dest is net.ericclark.studiare.PaneDestination.DeckList
                                 androidx.compose.animation.AnimatedVisibility(
-                                    visibleState = paneVisibleState,
+                                    visibleState = entry.visibleState,
                                     modifier = Modifier.width(paneWidth),
                                     // Only the root deckList pane reappearing skips this — it
                                     // re-triggers this same remember/targetState=true dance every
@@ -1610,8 +1673,8 @@ fun DeckListScreen(
                                     PaneContent(
                                         dest = dest,
                                         isActivePane = dest == visibleStack.last(),
-                                        visiblePaneCount = visibleStack.size,
-                                        availableWidth = targetPaneWidth
+                                        visiblePaneCount = settledVisiblePaneCount,
+                                        availableWidth = settledPaneWidth
                                     )
                                 }
                             }

@@ -51,7 +51,7 @@ import kotlin.math.roundToInt
 
 internal fun computeColumns(
     availableWidth: androidx.compose.ui.unit.Dp,
-    minDeckWidth: androidx.compose.ui.unit.Dp = 320.dp
+    minDeckWidth: androidx.compose.ui.unit.Dp
 ): Int = (availableWidth / minDeckWidth).toInt().coerceAtLeast(1)
 
 // The Add-Deck FAB menu floats BottomEnd, offset by dimensions.paddingMedium, over this whole
@@ -217,12 +217,18 @@ internal fun DeckSetGrid(
     // The grid sits inside paddingLarge on both sides, so the columns share only the width between those
     // paddings. Sizing them from the full width made the right-hand column run off the screen.
     val gridWidth = availableWidth - dimensions.paddingLarge * 2
-    val columns = computeColumns(gridWidth)
-    val deckWidth = if (useFlowLayout) {
-        gridWidth / columns
-    } else {
-        (gridWidth - dimensions.spacingLarge * (columns - 1).coerceAtLeast(0)) / columns
-    }
+    val columns = computeColumns(gridWidth, dimensions.deckTileWidth)
+    // Fixed, not stretched to evenly fill whatever's left over after dividing gridWidth by
+    // columns: that stretch made every card's width (and therefore its internal layout, e.g. the
+    // Study button's text) depend on the exact pixel width available right now - toggling the
+    // side sheet changes that available width (even when the column *count* doesn't change),
+    // which was resizing every card and wrapping the Study button's label. Cards now stay exactly
+    // dimensions.deckTileWidth regardless of how much space is available; only the column *count*
+    // (and any leftover trailing margin in a row) responds to available width. deckTileWidth is
+    // sized for the densest deck tile content (edit/pin/delete icons + the Study split button),
+    // not just the simpler, narrower set tile - a plain 320.dp guess here previously wrapped the
+    // Study button's label on parent deck cards.
+    val deckWidth = dimensions.deckTileWidth
 
     // A card moving many columns at once (e.g. 3 columns -> 1) would otherwise glide slowly
     // across unrelated cards; snap larger reflows to a faster spec instead of a slow diagonal
