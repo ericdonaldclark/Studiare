@@ -53,17 +53,26 @@ fun ReversedActionButton(icon: ImageVector, text: String, enabled: Boolean = tru
         interactionSource = interactionSource,
         modifier = Modifier.border(if (isFocused) 6.dp else 0.dp, borderColor, RoundedCornerShape(12.dp)),
         shape = RoundedCornerShape(12.dp),
+        // disabledElevation = 0.dp — a transparent container (see disabledContainerColor below)
+        // would otherwise still cast a faint drop shadow at the default disabled elevation,
+        // outlining a box-shaped artifact around the dimmed text/icon instead of disappearing.
+        elevation = CardDefaults.elevatedCardElevation(disabledElevation = 0.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
             // Was primary/onPrimary both multiplied by the same 0.4 alpha, which blends both the
             // background AND the text/icon toward the same backdrop color at the same rate — as
             // the backdrop gets lighter (light mode) the two converge on each other instead of
-            // staying apart, so "Resume/Restart Last Session" read as nearly blank. Material's own
-            // disabled-button convention instead keeps the container a faint, mostly-transparent
-            // onSurface tint and the content a stronger, legible one (12%/38%), so there's always
-            // a real gap between them regardless of what's behind the card.
-            disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+            // staying apart, so "Resume/Restart Last Session" read as nearly blank.
+            //
+            // Material's own disabled-button convention (12%-alpha onSurface container) looked
+            // right in dark mode but read as a stray gray pill behind the text in light mode,
+            // since 12% black over a near-white backdrop is still visible enough to look like a
+            // deliberate extra background rather than "disabled." Fully transparent instead — the
+            // dimmed content color alone (38% onSurface) is what actually communicates "disabled"
+            // here, consistent in both themes, and it still sits on the same card backdrop as the
+            // enabled Edit/New Session buttons rather than a filled pill of its own.
+            disabledContainerColor = Color.Transparent,
             disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
         )
     ) {
