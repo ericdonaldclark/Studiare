@@ -2217,6 +2217,7 @@ private fun CustomizationCategoryContent(
     val disableCardFlipAnimations by viewModel.disableCardFlipAnimations.collectAsState()
     val alwaysOpenBulkEditor by viewModel.alwaysOpenBulkEditor.collectAsState()
     val sideSheetOnLeft by viewModel.sideSheetOnLeft.collectAsState()
+    val startupTab by viewModel.startupTab.collectAsState()
     // 1 here is just a harmless placeholder for the brief not-yet-loaded instant before the real
     // DataStore-persisted value arrives, matching DataAndPreferences' own real default.
     val stopwatchDisplayUpdateSeconds by viewModel.stopwatchDisplayUpdateSeconds.collectAsState()
@@ -2334,6 +2335,23 @@ private fun CustomizationCategoryContent(
                 selected = sideSheetOnLeft,
                 onSelected = { viewModel.setSideSheetOnLeft(it) },
                 labelFor = { if (it) getText(R.string.left) else getText(R.string.right) },
+                modifier = segmentedModifier,
+                equalWidth = false
+            )
+        }
+
+        Spacer(Modifier.height(dimensions.spacingMedium))
+        SettingsSegmentedSetting(
+            isWideScreen = isWideSettingsLayout,
+            description = getText(R.string.startup_tab_desc),
+            modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.startup_tab, dimensions.cornerRadiusMedium),
+            title = { Text(getText(R.string.startup_tab), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
+        ) { segmentedModifier ->
+            ConnectedButtonGroup(
+                items = listOf(StartupTab.HOME, StartupTab.PINNED, StartupTab.RECENTS),
+                selected = startupTab,
+                onSelected = { viewModel.setStartupTab(it) },
+                labelFor = { it.asString() },
                 modifier = segmentedModifier,
                 equalWidth = false
             )

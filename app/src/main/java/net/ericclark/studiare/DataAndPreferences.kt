@@ -112,6 +112,7 @@ class PreferenceManager(context: Context) {
         val DISABLE_CARD_FLIP_ANIMATIONS = booleanPreferencesKey("disable_card_flip_animations")
         val ALWAYS_OPEN_BULK_EDITOR = booleanPreferencesKey("always_open_bulk_editor")
         val SIDE_SHEET_ON_LEFT = booleanPreferencesKey("side_sheet_on_left")
+        val STARTUP_TAB = intPreferencesKey("startup_tab")
         val STOPWATCH_DISPLAY_UPDATE_SECONDS = intPreferencesKey("stopwatch_display_update_seconds")
         val SHOW_PINNED_DECKS_FIRST = booleanPreferencesKey("show_pinned_decks_first")
         val PINNED_SCREEN_DECK_SORT_MODE = intPreferencesKey("pinned_screen_deck_sort_mode")
@@ -246,6 +247,7 @@ class PreferenceManager(context: Context) {
     val disableCardFlipAnimationsFlow: Flow<Boolean> = dataStore.data.map { it[DISABLE_CARD_FLIP_ANIMATIONS] ?: false }.distinctUntilChanged()
     val alwaysOpenBulkEditorFlow: Flow<Boolean> = dataStore.data.map { it[ALWAYS_OPEN_BULK_EDITOR] ?: false }.distinctUntilChanged()
     val sideSheetOnLeftFlow: Flow<Boolean> = dataStore.data.map { it[SIDE_SHEET_ON_LEFT] ?: false }.distinctUntilChanged()
+    val startupTabFlow: Flow<StartupTab> = dataStore.data.map { StartupTab.fromInt(it[STARTUP_TAB]) }.distinctUntilChanged()
     // Default of 1 preserves today's unconditional every-second tick for anyone who's never opened
     // this setting.
     val stopwatchDisplayUpdateSecondsFlow: Flow<Int> = dataStore.data.map { it[STOPWATCH_DISPLAY_UPDATE_SECONDS] ?: 1 }.distinctUntilChanged()
@@ -630,6 +632,7 @@ class PreferenceManager(context: Context) {
     suspend fun setDisableCardFlipAnimations(enabled: Boolean) { dataStore.edit { it[DISABLE_CARD_FLIP_ANIMATIONS] = enabled } }
     suspend fun setAlwaysOpenBulkEditor(enabled: Boolean) { dataStore.edit { it[ALWAYS_OPEN_BULK_EDITOR] = enabled } }
     suspend fun setSideSheetOnLeft(enabled: Boolean) { dataStore.edit { it[SIDE_SHEET_ON_LEFT] = enabled } }
+    suspend fun setStartupTab(tab: Int) { dataStore.edit { it[STARTUP_TAB] = tab } }
     suspend fun setStopwatchDisplayUpdateSeconds(seconds: Int) { dataStore.edit { it[STOPWATCH_DISPLAY_UPDATE_SECONDS] = seconds } }
     suspend fun setShowPinnedDecksFirst(enabled: Boolean) { dataStore.edit { it[SHOW_PINNED_DECKS_FIRST] = enabled } }
     suspend fun setPinnedScreenDeckSortMode(mode: Int) { dataStore.edit { it[PINNED_SCREEN_DECK_SORT_MODE] = mode } }

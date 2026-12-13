@@ -851,6 +851,16 @@ fun String.toSortMode(): SortMode {
 /** The window width (dp) at which the app switches to desktop mode (nav rail) and shows multiple panes. */
 const val DESKTOP_MIN_WIDTH_DP = 925
 
+enum class StartupTab(val value: Int, override val labelResId: Int) : StringResourceEnum {
+    HOME(0, R.string.home),
+    PINNED(1, R.string.pinned),
+    RECENTS(2, R.string.recents);
+
+    companion object {
+        fun fromInt(value: Int?): StartupTab = entries.find { it.value == value } ?: HOME
+    }
+}
+
 enum class DeckSetsDisplayMode(val value: Int, override val labelResId: Int) : StringResourceEnum {
     OFF(0, R.string.display_sets_off),
     UNDER_DECKS(1, R.string.display_sets_under_decks_option),

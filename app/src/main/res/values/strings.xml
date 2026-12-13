@@ -4,6 +4,9 @@
 
     <!-- One word -->
     <string name="cancel">Cancel</string>
+    <string name="exit_app_title">Exit Studiare?</string>
+    <string name="exit_app_confirmation_desc">Are you sure you want to close the app?</string>
+    <string name="exit">Exit</string>
     <string name="clear">Clear</string>
     <string name="universal_search">Search</string>
     <string name="recent_searches">Recent searches</string>
@@ -92,7 +95,6 @@
     <string name="switch_collection">Switch Collection</string>
     <string name="grid_view">Grid View</string>
     <string name="tree_view">Tree View</string>
-    <string name="collapse_to_top_level">Collapse to top level</string>
     <string name="edit_name">Edit Name</string>
     <string name="full_editor">Full Editor</string>
     <string name="add_custom_text">Add Custom Text</string>
@@ -1659,6 +1661,8 @@
     <string name="always_open_bulk_editor_desc">Open the deck editor in simple editor or bulk editor.</string>
     <string name="side_sheet_position">Side sheet position</string>
     <string name="side_sheet_position_desc">Which edge of the screen side sheets (sort, options, keyboard shortcuts) and their opening icon appear on.</string>
+    <string name="startup_tab">Startup tab</string>
+    <string name="startup_tab_desc">Which tab the app opens on when launched.</string>
     <string name="left">Left</string>
     <string name="right">Right</string>
     <string name="default_deck_editor">Default Deck Editor</string>

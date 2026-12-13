@@ -1120,47 +1120,6 @@ fun DeckListScreen(
                                         }
 
 
-                                        // Collapse the tree's expanded/selected state back to just the root
-                                        // list. Only relevant in tree view, and only once there's actually
-                                        // something expanded or selected to collapse.
-                                        androidx.compose.animation.AnimatedVisibility(
-                                            visible = stableScreenState != 1 && expectDecks &&
-                                                    currentViewMode == DeckViewMode.TREE &&
-                                                    (viewModel.treeSelectedPath.isNotEmpty() || viewModel.treeExpandedNodeIds.isNotEmpty()),
-                                            // Axis-based expand/collapse from the bottom (where this FAB is
-                                            // anchored), not scale — matches M3's Android enter/exit guidance.
-                                            enter = expandVertically(expandFrom = Alignment.Bottom, animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()) +
-                                                fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
-                                            exit = shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
-                                                fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                            modifier = Modifier
-                                                .align(Alignment.BottomEnd)
-                                                .padding(dimensions.paddingMedium)
-                                                .offset(y = (-72).dp)
-                                        ) {
-                                            val collapseInteractionSource = remember { MutableInteractionSource() }
-                                            val collapseTooltipState = rememberTooltipState()
-                                            TooltipBox(
-                                                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
-                                                tooltip = { PlainTooltip { Text(getText(R.string.collapse_to_top_level)) } },
-                                                state = collapseTooltipState
-                                            ) {
-                                                FloatingActionButton(
-                                                    onClick = { viewModel.collapseTreeToTopLevel() },
-                                                    interactionSource = collapseInteractionSource,
-                                                    modifier = Modifier.pressSquish(collapseInteractionSource, 0.85f),
-                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
-                                                ) {
-                                                    Icon(
-                                                        Icons.Default.UnfoldLess,
-                                                        contentDescription = getText(R.string.collapse_to_top_level)
-                                                    )
-                                                }
-                                            }
-                                        }
-
                                         // Scrim overlay to click-away and close the menu
                                         if (fabMenuExpanded) {
                                             Box(

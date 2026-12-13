@@ -291,6 +291,16 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     // tiles are still composing — confirmed via cold-start screen recording.
     var decksScreenContentReady by mutableStateOf(false)
 
+    // Null until the real DataStore-persisted value has actually loaded — MainActivity reads this
+    // (not the eagerly-shared startupTab StateFlow below) to decide the NavHost's startDestination
+    // on cold start, because that StateFlow's seeded default (HOME) is reliably what .value reads
+    // as during the very first composition pass, before the eager collector coroutine has had a
+    // chance to run and replace it with the persisted value - reading it synchronously via
+    // remember{} on first composition picked up that stale default every time, so "open to
+    // Pinned/Recents" silently did nothing. Resolved once, here, via a real suspend read.
+    var startupTabResolved by mutableStateOf<StartupTab?>(null)
+        private set
+
     // --- Managers ---
 
     // 1. Initialize AuthAndSyncManager
@@ -927,6 +937,11 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     // drive LocalSideSheetOnLeft, so WhileSubscribed never actually unsubscribes in practice.
     val sideSheetOnLeft: StateFlow<Boolean> = preferenceManager.sideSheetOnLeftFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    // Read once by MainActivity to pick the NavHost's startDestination on cold start — not meant
+    // to be reactive after that, so WhileSubscribed/eager sharing doesn't matter here the way it
+    // does for the flags above that stay read for the app's whole lifetime.
+    val startupTab: StateFlow<StartupTab> = preferenceManager.startupTabFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, StartupTab.HOME)
     // Nullable (not defaulted to 1, even though 1 is itself DataAndPreferences' real
     // not-yet-configured default) so DetailedTimedSessionCard's tick loop can tell "the real
     // preference hasn't loaded from DataStore yet" apart from "loaded, and it's genuinely 1" -
@@ -1051,6 +1066,9 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         // Initialize Theme & Preferences
         hasStartedLoading = true
         initializeDynamicFirebase()
+
+        // See startupTabResolved's own declaration — this is the real (non-default-seeded) read.
+        viewModelScope.launch { startupTabResolved = preferenceManager.startupTabFlow.first() }
 
         // Time Tracking: pause/resume the active session's clock with the whole app's foreground
         // state, so backgrounded time isn't counted as time spent studying - same
@@ -2156,6 +2174,7 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     fun setDisableCardFlipAnimations(enabled: Boolean) { viewModelScope.launch { preferenceManager.setDisableCardFlipAnimations(enabled) } }
     fun setAlwaysOpenBulkEditor(enabled: Boolean) { viewModelScope.launch { preferenceManager.setAlwaysOpenBulkEditor(enabled) } }
     fun setSideSheetOnLeft(enabled: Boolean) { viewModelScope.launch { preferenceManager.setSideSheetOnLeft(enabled) } }
+    fun setStartupTab(tab: StartupTab) { viewModelScope.launch { preferenceManager.setStartupTab(tab.value) } }
     fun setStopwatchDisplayUpdateSeconds(seconds: Int) { viewModelScope.launch { preferenceManager.setStopwatchDisplayUpdateSeconds(seconds) } }
     private fun markTutorialSeen() { viewModelScope.launch { preferenceManager.setHasSeenTutorial(true) } }
     fun setLastStudyCategory(category: StudyCategory) { viewModelScope.launch { preferenceManager.setLastStudyCategory(category.name) } }
