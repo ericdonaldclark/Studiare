@@ -86,7 +86,6 @@ import net.ericclark.studiare.screens.Dialogs.MapperItem
 import net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup
 import net.ericclark.studiare.screens.UI_Components.DeckGridContent
 import net.ericclark.studiare.screens.UI_Components.DeckHierarchyTree
-import net.ericclark.studiare.screens.UI_Components.DeckSkeletonLoader
 import net.ericclark.studiare.screens.UI_Components.LoadingOverlay
 import net.ericclark.studiare.screens.UI_Components.StaggeredFabMenuItem
 import net.ericclark.studiare.screens.UI_Components.shouldUseFlowLayout
@@ -251,8 +250,6 @@ fun DeckListScreen(
     val gridLargeScreenLayout = deckSetsDisplayMode == DeckSetsDisplayMode.BESIDE_DECKS
     val storedTreeLargeScreenLayout by viewModel.treeLargeScreenLayout.collectAsState()
     val treeLargeScreenLayout = DeckSetsDisplayMode.resolveTreeDirection(storedTreeLargeScreenLayout, windowWidthSizeClass, windowHeightSizeClass)
-    val gridLoadingIndicator by viewModel.gridLoadingIndicator.collectAsState()
-    val treeLoadingIndicator by viewModel.treeLoadingIndicator.collectAsState()
     val deckSetCountsSnapshot by viewModel.deckSetCountsSnapshot.collectAsState()
 
     // Map spacing mode to Dimensions
@@ -581,14 +578,14 @@ fun DeckListScreen(
 
     // Returning to this screen via NavHost's popEnterTransition re-disposes and freshly
     // recomposes this whole composable — and since deckGroups is already cached in the
-    // long-lived ViewModel, stableScreenState below resolves straight to 2 (skeleton
-    // skipped) on the very first frame, before the real grid has actually been
+    // long-lived ViewModel, stableScreenState below resolves straight to 2 (loading
+    // indicator skipped) on the very first frame, before the real grid has actually been
     // measured/laid out. That first real layout pass is expensive enough (same class of
     // issue diagnosed for SimpleEditorScreen's grid) to outlast NavHost's own transition
     // duration, producing a true zero-frame cut instead of a visible slide. Held back
-    // until the transition visually settles so the skeleton (already built for exactly
-    // this "not ready yet" gap) covers the real grid's layout cost too, not just data
-    // loading.
+    // until the transition visually settles so the loading indicator (already built for
+    // exactly this "not ready yet" gap) covers the real grid's layout cost too, not just
+    // data loading.
     val navAnimatedVisibilityScope = LocalNavAnimatedVisibilityScope.current
     var transitionSettled by remember { mutableStateOf(navAnimatedVisibilityScope == null) }
     LaunchedEffect(navAnimatedVisibilityScope) {
@@ -632,15 +629,15 @@ fun DeckListScreen(
     // Fix: We now use the snapshot to guarantee we never flash the empty state
     // if we already know decks exist for this collection.
     // By intelligently initializing this state instead of blindly starting at 0,
-    // we prevent the skeleton from flashing when navigating back to this screen
+    // we prevent the loading indicator from flashing when navigating back to this screen
     // (since the cached data from the ViewModel is already present).
     //
     // Deliberately NOT gated on transitionSettled (unlike Layer 1's own composition below) —
-    // the skeleton/loading indicator should only ever appear when we genuinely don't know yet
-    // whether decks exist (a true cold start), never just because the NavHost transition into
-    // this screen hasn't visually settled. Forcing state 0 whenever !transitionSettled used to
-    // make the skeleton/spinner flash on every return to this screen even though deckGroups was
-    // already cached — gating Layer 1's composition (below) is what actually protects the
+    // the loading indicator should only ever appear when we genuinely don't know yet whether
+    // decks exist (a true cold start), never just because the NavHost transition into this
+    // screen hasn't visually settled. Forcing state 0 whenever !transitionSettled used to
+    // make the loading indicator flash on every return to this screen even though deckGroups
+    // was already cached — gating Layer 1's composition (below) is what actually protects the
     // transition from being swallowed; this state machine should reflect real data readiness.
     var stableScreenState by remember {
         mutableStateOf(
@@ -932,27 +929,24 @@ fun DeckListScreen(
             // Bottom → top stacking order:
             //   1. Deck grid/tree  — always composed, even during loading (deckGroups is empty
             //                   then so it's free). Pre-measuring means cards are ready the
-            //                   instant the skeleton clears — no gap.
+            //                   instant the loading indicator clears — no gap.
             //   2. Empty state — fades independently of the other layers.
-            //   3. Skeleton   — starts opaque, fades OUT with EnterTransition.None so it can
-            //                   never accidentally flash back in on recomposition.
-            // Collected here (in addition to Layer 1's own copy below) so Layer 3's skeleton can
-            // also tell whether a second pane is open, without needing Layer 1's scope.
-            val skeletonPaneStack by viewModel.paneStack.collectAsState()
+            //   3. Loading indicator — starts opaque, fades OUT with EnterTransition.None so it
+            //                   can never accidentally flash back in on recomposition.
 
             // Deck tiles decide which of two text styles their name renders at (see
             // DeckListItem's own nameStyle logic) by measuring against their real, laid-out
             // width — that measurement only lands a frame or two after a tile's very first
             // composition, same as any BoxWithConstraints-driven decision. Every tile that was
-            // hidden behind the skeleton already had that frame or two to settle while invisible
-            // (deckGroups being non-empty is exactly what first gives them real content to
-            // measure), but a *returning* visit to this screen skips the skeleton entirely
-            // (stableScreenState seeds straight to 2 from already-cached data, see its own
-            // comment below) — so those tiles' settling was instead happening in full view,
+            // hidden behind the loading indicator already had that frame or two to settle while
+            // invisible (deckGroups being non-empty is exactly what first gives them real content
+            // to measure), but a *returning* visit to this screen skips the loading indicator
+            // entirely (stableScreenState seeds straight to 2 from already-cached data, see its
+            // own comment below) — so those tiles' settling was instead happening in full view,
             // visibly resizing/reflowing a beat after the screen appeared. Holding Layer 1's
             // reveal back by a couple of frames after it would otherwise show covers that
-            // settling window the same way the skeleton already covers the cold-start case,
-            // regardless of which visit type this is.
+            // settling window the same way the loading indicator already covers the cold-start
+            // case, regardless of which visit type this is.
             val layer1WouldBeVisible = stableScreenState != 1 && layer1CompositionReady
             var deckTilesSettled by remember { mutableStateOf(false) }
             LaunchedEffect(layer1WouldBeVisible) {
@@ -980,18 +974,18 @@ fun DeckListScreen(
                 // ── Layer 1: real deck layout ─────────────────────────────────────────
                 // Also gated on layer1CompositionReady (see its own declaration above, and the
                 // comment above stableScreenState's declaration) — without this, the heavy
-                // grid/tree composition still happens immediately regardless of the skeleton
-                // drawn on top of it, since the skeleton is just a visual overlay, not a
-                // composition gate; the actual CPU cost is what swallows the NavHost transition's
+                // grid/tree composition still happens immediately regardless of the loading
+                // indicator drawn on top of it, since the indicator is just a visual overlay, not
+                // a composition gate; the actual CPU cost is what swallows the NavHost transition's
                 // frame budget. DEBUG-only (via layer1CompositionReady) — a release build's
                 // AOT-compiled hot paths (baseline profile) were confirmed on-device not to need
                 // this safety net, while debug is always JIT-interpreted regardless.
                 //
                 // Wrapped in AnimatedVisibility (not a plain if) with fadeIn, same pattern as
                 // RecentsScreen's mainContentReady gate — now that stableScreenState no longer
-                // forces the skeleton to show on a returning visit (see above), this is what
-                // covers that gap: once layer1CompositionReady flips true, the grid/tree fades in
-                // instead of popping in instantly.
+                // forces the loading indicator to show on a returning visit (see above), this is
+                // what covers that gap: once layer1CompositionReady flips true, the grid/tree
+                // fades in instead of popping in instantly.
                 androidx.compose.animation.AnimatedVisibility(
                     visible = layer1WouldBeVisible && deckTilesSettled,
                     enter = fadeIn(),
@@ -1111,7 +1105,6 @@ fun DeckListScreen(
                                                     orderedRootIds = deckGroups.map { it.first.deck.id },
                                                     orderedSetIds = deckGroups.associate { (main, sets) -> main.deck.id to sets.map { it.deck.id } },
                                                     useLargeScreenLayout = treeLargeScreenLayout,
-                                                    useLoadingIndicator = treeLoadingIndicator,
                                                     selection = selection,
                                                     snackbarHostState = snackbarHostState,
                                                     onBackupData = { showExportDialog = true }
@@ -1805,40 +1798,22 @@ fun DeckListScreen(
                     }
                 }
 
-                // ── Layer 3: skeleton ──────────────────────────────────────────────────
+                // ── Layer 3: loading indicator ────────────────────────────────────────
                 // targetValue = 1f while loading, 0f once done. On first composition the
-                // state is already 0 (loading) so the skeleton is immediately fully opaque
+                // state is already 0 (loading) so the indicator is immediately fully opaque
                 // — equivalent to EnterTransition.None. The 500 ms exit gives the grid
                 // below time to fully measure before it's uncovered.
-                // Layer 3: skeleton — NOW passes matching padding
-                val skeletonAlpha by animateFloatAsState(
+                val loadingAlpha by animateFloatAsState(
                     targetValue = if (stableScreenState == 0) 1f else 0f,
                     animationSpec = tween(
                         durationMillis = if (stableScreenState == 0) 0 else 500,
                         easing = EaseInOut
                     ),
-                    label = "skeletonFade"
+                    label = "loadingFade"
                 )
-                if (skeletonAlpha > 0f && gridLoadingIndicator) {
-                    // Loading indicator (held back 400ms) instead of the skeleton, per settings.
-                    if (currentViewMode == DeckViewMode.GRID) {
-                        DelayedLoadingIndicator(isLoading = stableScreenState == 0, modifier = Modifier.graphicsLayer { alpha = skeletonAlpha })
-                    }
-                } else if (skeletonAlpha > 0f) {
-                    DeckSkeletonLoader(
-                        modifier = Modifier.graphicsLayer { alpha = skeletonAlpha },
-                        dimensions = dimensions,
-                        contentPadding = PaddingValues(
-                            start  = dimensions.paddingLarge,
-                            end    = dimensions.paddingLarge,
-                            top    = 0.dp,
-                            bottom = dimensions.paddingLarge
-                        ),
-                        // Tree view draws its own loader, so the card skeleton is grid-only.
-                        snapshotCounts = if (currentViewMode == DeckViewMode.GRID) deckSetCountsSnapshot else null,
-                        displaySetsUnderDecks = displaySetsUnderDecks,
-                        useFlowLayout = shouldUseFlowLayout(gridLargeScreenLayout, windowWidthSizeClass, skeletonPaneStack.size)
-                    )
+                // Tree view draws its own loading indicator, so this one is grid-only.
+                if (loadingAlpha > 0f && currentViewMode == DeckViewMode.GRID) {
+                    DelayedLoadingIndicator(isLoading = stableScreenState == 0, modifier = Modifier.graphicsLayer { alpha = loadingAlpha })
                 }
             }
         }

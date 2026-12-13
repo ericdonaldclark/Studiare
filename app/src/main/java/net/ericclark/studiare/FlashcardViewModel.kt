@@ -925,10 +925,6 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
 
     val treeLargeScreenLayout: StateFlow<Boolean?> = preferenceManager.treeLargeScreenLayoutFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-    val gridLoadingIndicator: StateFlow<Boolean> = preferenceManager.gridLoadingIndicatorFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
-    val treeLoadingIndicator: StateFlow<Boolean> = preferenceManager.treeLoadingIndicatorFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val reduceMotion: StateFlow<Boolean> = preferenceManager.reduceMotionFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val disableCardFlipAnimations: StateFlow<Boolean> = preferenceManager.disableCardFlipAnimationsFlow
@@ -2168,8 +2164,6 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setDeckSetsDisplayMode(mode: DeckSetsDisplayMode) { viewModelScope.launch { preferenceManager.setDeckSetsDisplayMode(mode.value) } }
     fun setTreeLargeScreenLayout(enabled: Boolean) { viewModelScope.launch { preferenceManager.setTreeLargeScreenLayout(enabled) } }
-    fun setGridLoadingIndicator(enabled: Boolean) { viewModelScope.launch { preferenceManager.setGridLoadingIndicator(enabled) } }
-    fun setTreeLoadingIndicator(enabled: Boolean) { viewModelScope.launch { preferenceManager.setTreeLoadingIndicator(enabled) } }
     fun setReduceMotion(enabled: Boolean) { viewModelScope.launch { preferenceManager.setReduceMotion(enabled) } }
     fun setDisableCardFlipAnimations(enabled: Boolean) { viewModelScope.launch { preferenceManager.setDisableCardFlipAnimations(enabled) } }
     fun setAlwaysOpenBulkEditor(enabled: Boolean) { viewModelScope.launch { preferenceManager.setAlwaysOpenBulkEditor(enabled) } }

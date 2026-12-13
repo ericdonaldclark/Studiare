@@ -817,8 +817,7 @@ fun FullScreenCardViewerDialog(
 }
 
 /**
- * A centered loading indicator held back for [delayMillis], so fast loads never flash it. Used
- * as the alternative to skeleton loaders (see the Layout & Loading settings).
+ * A centered loading indicator held back for [delayMillis], so fast loads never flash it.
  *
  * [isLoading] is the real, live loading state — not just whether this composable is currently
  * mounted. A caller wrapping this in its own exit transition (a fade-out, an `AnimatedContent`

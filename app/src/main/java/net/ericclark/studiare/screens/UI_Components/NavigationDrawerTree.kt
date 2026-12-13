@@ -63,9 +63,8 @@ fun DeckHierarchyTree(
     // Deck ids in the order (and with the collection filter) the grid view uses.
     orderedRootIds: List<String>? = null,
     orderedSetIds: Map<String, List<String>> = emptyMap(),
-    // Settings: the desktop column browser (off = original accordion) and loading indicator (off = skeleton).
+    // Setting: the desktop column browser (off = original accordion).
     useLargeScreenLayout: Boolean = true,
-    useLoadingIndicator: Boolean = true,
     selection: SelectionController,
     snackbarHostState: SnackbarHostState,
     onBackupData: () -> Unit
@@ -115,13 +114,8 @@ fun DeckHierarchyTree(
     // come for free from a toggle row that sat above both views; now that it's moved into the
     // app bar itself, each view needs to supply its own top gap.
     Box(Modifier.fillMaxSize().padding(top = dimensions.paddingLarge)) {
-    if (isLoading && useLoadingIndicator) {
+    if (isLoading) {
         net.ericclark.studiare.DelayedLoadingIndicator(isLoading = isLoading)
-    } else if (isLoading) {
-        DrawerSkeletonLoader(
-            modifier = Modifier.fillMaxWidth(),
-            isWideScreen = useColumns
-        )
     } else if (useColumns) {
         // Desktop: expanding a deck or set opens its content in a new column to the right
         // (a Miller-column browser) instead of accordion-expanding below it.

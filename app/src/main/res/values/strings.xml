@@ -1642,18 +1642,15 @@
     <string name=""></string>
     -->
     <string name="layout_header">Layout</string>
-    <string name="loading_header">Loading</string>
     <string name="tree_view_direction">Tree View Direction</string>
     <string name="tree_view_direction_desc">Horizontal opens a new column to the right when expanding on large screens. Vertical expands in place, like the original tree.</string>
     <string name="vertical">Vertical</string>
     <string name="horizontal">Horizontal</string>
-    <string name="grid_loading_indicator">Grid view: loading indicator</string>
-    <string name="grid_loading_indicator_desc">Show a loading indicator while loading. Turn off to show placeholder cards instead.</string>
-    <string name="tree_loading_indicator">Tree view: loading indicator</string>
-    <string name="tree_loading_indicator_desc">Show a loading indicator while loading. Turn off to show placeholder rows instead.</string>
     <string name="motion_header">Motion</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
     <string name="reduce_motion">Reduce motion</string>
-    <string name="reduce_motion_desc">Use simpler, faster transitions throughout the app. Automatically on when your device\'s system-wide reduce-motion setting is on.</string>
+    <string name="reduce_motion_desc">Use simpler, faster transitions. Automatically on if device setting is on.</string>
     <string name="disable_card_flip_animations">Disable card flip animations</string>
     <string name="disable_card_flip_animations_desc">Flip cards instantly instead of rotating them</string>
     <string name="editor_header">Editor</string>

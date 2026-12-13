@@ -65,8 +65,7 @@ internal fun fabBottomClearance(dimensions: StudiareDimensions): androidx.compos
 /**
  * Only use the flowing layout (sets beside their deck) when the deck-list pane has the screen to
  * itself; once another pane opens and shares the width, fall back to the legacy grid (sets below
- * decks, in a scrollable row). Shared by the real content and its loading skeleton so the two
- * can't drift out of sync.
+ * decks, in a scrollable row).
  */
 internal fun shouldUseFlowLayout(
     gridLargeScreenLayout: Boolean,
