@@ -175,8 +175,6 @@ fun SettingsScreen(
     val deckSetsDisplayMode = DeckSetsDisplayMode.resolve(storedDeckSetsDisplayMode, windowWidthSizeClass, windowHeightSizeClass)
     val storedTreeLargeScreenLayout by viewModel.treeLargeScreenLayout.collectAsState()
     val treeLargeScreenLayout = DeckSetsDisplayMode.resolveTreeDirection(storedTreeLargeScreenLayout, windowWidthSizeClass, windowHeightSizeClass)
-    val gridLoadingIndicator by viewModel.gridLoadingIndicator.collectAsState()
-    val treeLoadingIndicator by viewModel.treeLoadingIndicator.collectAsState()
     val reduceMotion by viewModel.reduceMotion.collectAsState()
     val disableCardFlipAnimations by viewModel.disableCardFlipAnimations.collectAsState()
     val alwaysOpenBulkEditor by viewModel.alwaysOpenBulkEditor.collectAsState()
@@ -723,7 +721,7 @@ fun SettingsScreen(
             title = getText(R.string.customization),
             subtitle = listOf(
                 getText(R.string.theme), getText(R.string.spacing), getText(R.string.layout_header),
-                getText(R.string.loading_header), getText(R.string.motion_header), getText(R.string.editor_header)
+                getText(R.string.motion_header), getText(R.string.editor_header)
             ),
             content = { CustomizationCategoryContent(viewModel) { showCustomThemeDialog = true } }
         ),
@@ -2211,12 +2209,11 @@ private fun CustomizationCategoryContent(
     val storedTreeLargeScreenLayout by viewModel.treeLargeScreenLayout.collectAsState()
     val deckSetsDisplayMode = DeckSetsDisplayMode.resolve(storedDeckSetsDisplayMode, windowWidthSizeClass, windowHeightSizeClass)
     val treeLargeScreenLayout = DeckSetsDisplayMode.resolveTreeDirection(storedTreeLargeScreenLayout, windowWidthSizeClass, windowHeightSizeClass)
-    val gridLoadingIndicator by viewModel.gridLoadingIndicator.collectAsState()
-    val treeLoadingIndicator by viewModel.treeLoadingIndicator.collectAsState()
     val reduceMotion by viewModel.reduceMotion.collectAsState()
     val disableCardFlipAnimations by viewModel.disableCardFlipAnimations.collectAsState()
     val alwaysOpenBulkEditor by viewModel.alwaysOpenBulkEditor.collectAsState()
     val sideSheetOnLeft by viewModel.sideSheetOnLeft.collectAsState()
+    val startupTab by viewModel.startupTab.collectAsState()
     // 1 here is just a harmless placeholder for the brief not-yet-loaded instant before the real
     // DataStore-persisted value arrives, matching DataAndPreferences' own real default.
     val stopwatchDisplayUpdateSeconds by viewModel.stopwatchDisplayUpdateSeconds.collectAsState()
@@ -2228,10 +2225,14 @@ private fun CustomizationCategoryContent(
     val isWideSettingsLayout = windowWidthSizeClass >= WindowWidthSizeClass.Expanded
     Column {
         // --- Theme ---
+        Text(getText(R.string.theme), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall))
         SettingsSegmentedSetting(
-            isWideScreen = isWideSettingsLayout,
+            // Always stacked (header above, switch row, then button group below), never paired
+            // side-by-side with the header: this section has two separate controls (the switch
+            // and the button group), not a single line that can sit beside a title.
+            isWideScreen = false,
             modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.theme, dimensions.cornerRadiusMedium),
-            title = { Text(getText(R.string.theme), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall)) }
+            title = {}
         ) { segmentedModifier ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -2274,6 +2275,7 @@ private fun CustomizationCategoryContent(
         HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingSmall))
 
         // --- Spacing ---
+        Text(getText(R.string.spacing), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall))
         val currentSpacingDesc = when(spacingMode) {
             0 -> getText(R.string.tighter_layout)
             1 -> getText(R.string.standard_material_3)
@@ -2282,9 +2284,11 @@ private fun CustomizationCategoryContent(
         }
         SettingsSegmentedSetting(
             isWideScreen = isWideSettingsLayout,
-            description = currentSpacingDesc,
             modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.spacing, dimensions.cornerRadiusMedium),
-            title = { Text(getText(R.string.spacing), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall)) }
+            // The description (e.g. "Expressive (Airy)") is what the button group is paired
+            // beside on wide screens — unlike the other sections, this one has no separate
+            // control label distinct from it, and the header above is now its own standalone line.
+            title = { Text(currentSpacingDesc, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
         ) { segmentedModifier ->
             val spacings = listOf(
                 getText(R.string.compact_mode) to 0,
@@ -2334,6 +2338,23 @@ private fun CustomizationCategoryContent(
                 selected = sideSheetOnLeft,
                 onSelected = { viewModel.setSideSheetOnLeft(it) },
                 labelFor = { if (it) getText(R.string.left) else getText(R.string.right) },
+                modifier = segmentedModifier,
+                equalWidth = false
+            )
+        }
+
+        Spacer(Modifier.height(dimensions.spacingMedium))
+        SettingsSegmentedSetting(
+            isWideScreen = isWideSettingsLayout,
+            description = getText(R.string.startup_tab_desc),
+            modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.startup_tab, dimensions.cornerRadiusMedium),
+            title = { Text(getText(R.string.startup_tab), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
+        ) { segmentedModifier ->
+            ConnectedButtonGroup(
+                items = listOf(StartupTab.HOME, StartupTab.PINNED, StartupTab.RECENTS),
+                selected = startupTab,
+                onSelected = { viewModel.setStartupTab(it) },
+                labelFor = { it.asString() },
                 modifier = segmentedModifier,
                 equalWidth = false
             )
@@ -2395,14 +2416,39 @@ private fun CustomizationCategoryContent(
             }
         }
         HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingMedium))
-        Text(getText(R.string.loading_header), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall))
-        SettingSwitchItem(getText(R.string.grid_loading_indicator), getText(R.string.grid_loading_indicator_desc), gridLoadingIndicator, rememberSettingsRowHighlight(viewModel, "customization", null, R.string.grid_loading_indicator, dimensions.cornerRadiusMedium)) { viewModel.setGridLoadingIndicator(it) }
-        SettingSwitchItem(getText(R.string.tree_loading_indicator), getText(R.string.tree_loading_indicator_desc), treeLoadingIndicator, rememberSettingsRowHighlight(viewModel, "customization", null, R.string.tree_loading_indicator, dimensions.cornerRadiusMedium)) { viewModel.setTreeLoadingIndicator(it) }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingSmall))
         Text(getText(R.string.motion_header), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall))
-        SettingSwitchItem(getText(R.string.reduce_motion), getText(R.string.reduce_motion_desc), reduceMotion, rememberSettingsRowHighlight(viewModel, "customization", null, R.string.reduce_motion, dimensions.cornerRadiusMedium)) { viewModel.setReduceMotion(it) }
-        SettingSwitchItem(getText(R.string.disable_card_flip_animations), getText(R.string.disable_card_flip_animations_desc), disableCardFlipAnimations, rememberSettingsRowHighlight(viewModel, "customization", null, R.string.disable_card_flip_animations, dimensions.cornerRadiusMedium)) { viewModel.setDisableCardFlipAnimations(it) }
+        SettingsSegmentedSetting(
+            isWideScreen = isWideSettingsLayout,
+            description = getText(R.string.reduce_motion_desc),
+            modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.reduce_motion, dimensions.cornerRadiusMedium),
+            title = { Text(getText(R.string.reduce_motion), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
+        ) { segmentedModifier ->
+            ConnectedButtonGroup(
+                items = listOf(true, false),
+                selected = reduceMotion,
+                onSelected = { viewModel.setReduceMotion(it) },
+                labelFor = { if (it) getText(R.string.on) else getText(R.string.off) },
+                modifier = segmentedModifier,
+                equalWidth = false
+            )
+        }
+
+        Spacer(Modifier.height(dimensions.spacingMedium))
+        SettingsSegmentedSetting(
+            isWideScreen = isWideSettingsLayout,
+            description = getText(R.string.disable_card_flip_animations_desc),
+            modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.disable_card_flip_animations, dimensions.cornerRadiusMedium),
+            title = { Text(getText(R.string.disable_card_flip_animations), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
+        ) { segmentedModifier ->
+            ConnectedButtonGroup(
+                items = listOf(true, false),
+                selected = disableCardFlipAnimations,
+                onSelected = { viewModel.setDisableCardFlipAnimations(it) },
+                labelFor = { if (it) getText(R.string.on) else getText(R.string.off) },
+                modifier = segmentedModifier,
+                equalWidth = false
+            )
+        }
 
         HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingSmall))
         Text(getText(R.string.editor_header), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall))

@@ -245,6 +245,12 @@ internal val BlackAndWhiteColorScheme = darkColorScheme(
     onError = Color.Black
 )
 
+private fun startDestinationForTab(tab: net.ericclark.studiare.data.StartupTab): String = when (tab) {
+    net.ericclark.studiare.data.StartupTab.PINNED -> "pinned"
+    net.ericclark.studiare.data.StartupTab.RECENTS -> "recents"
+    net.ericclark.studiare.data.StartupTab.HOME -> "deckList"
+}
+
 /**
  * The main and only activity in the application.
  * It sets up the Jetpack Compose content, including the theme and navigation.
@@ -298,9 +304,25 @@ class MainActivity : ComponentActivity() {
             // decksScreenContentReady is DecksScreen's own real readiness signal instead (see its
             // declaration on FlashcardViewModel) — holding the splash on screen until that actual
             // content is ready hides the first expensive composition burst behind the splash's
-            // cheap static window instead of behind a drawn-but-still-blank real screen.
+            // cheap static window instead of behind a drawn-but-still-blank real screen. Only
+            // waited on when DecksScreen is actually the start destination — on a Pinned/Recents
+            // startup tab it never composes, so decksScreenContentReady would otherwise never flip
+            // and the splash would sit through the 5s safety-fallback timer every single launch.
+            // Also stays up until startupTabResolved itself has loaded — reading it as null here
+            // means the real DataStore value hasn't arrived yet, so we don't yet know whether
+            // "deckList" even applies.
+            //
+            // isLoading covers the other two destinations (Pinned/Recents have no per-screen
+            // settle signal of their own, unlike DecksScreen's deckTilesSettled/
+            // decksScreenContentReady dance) — it's the same "core Room data has actually loaded"
+            // flag the rest of the app already uses, so waiting on it here means Pinned/Recents no
+            // longer render their empty/"nothing pinned yet" state for a frame before real data
+            // arrives. Kept as an extra condition (not a deckList-only one) since it's strictly
+            // tightening, not loosening, what deckList itself already waited on.
             splashScreen.setKeepOnScreenCondition {
-                !viewModel.hasStartedLoading || !viewModel.decksScreenContentReady
+                val resolvedTab = viewModel.startupTabResolved
+                !viewModel.hasStartedLoading || resolvedTab == null || viewModel.isLoading ||
+                    (startDestinationForTab(resolvedTab) == "deckList" && !viewModel.decksScreenContentReady)
             }
 
             val spacingMode by viewModel.spacingMode.collectAsState()
@@ -517,6 +539,31 @@ fun AppNavigation(
     // means the deckList route AND only the root pane showing.
     val paneStack by viewModel.paneStack.collectAsState()
     val isAtHome = (currentRoute == "deckList" || currentRoute == null) && paneStack.size <= 1
+
+    // The home screen's root is the bottom of every back stack (deckList is the NavHost's own
+    // start destination, so there's nothing left for the system/gesture back action to pop) —
+    // left alone, Android's default behavior there is to finish the Activity immediately. Gated
+    // on isAtHome specifically (not just currentRoute == "deckList") so a drilled-into pane still
+    // backs out a pane at a time first, the same as it always has.
+    var showExitConfirmation by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = isAtHome) {
+        showExitConfirmation = true
+    }
+    if (showExitConfirmation) {
+        val activity = LocalContext.current as? android.app.Activity
+        ConfirmationDialog(
+            title = getText(R.string.exit_app_title),
+            text = getText(R.string.exit_app_confirmation_desc),
+            confirmButtonText = getText(R.string.exit),
+            dismissButtonText = getText(R.string.cancel),
+            icon = null,
+            onConfirm = {
+                showExitConfirmation = false
+                activity?.finish()
+            },
+            onDismiss = { showExitConfirmation = false }
+        )
+    }
     // Home's icon stays filled for the whole deckList route, root or drilled into a pane — only
     // the pill (selected = isAtHome) turns off once a pane is pushed. Driving both the root and
     // in-path cases off this single animated value (rather than switching between a hardcoded 1f
@@ -567,6 +614,12 @@ fun AppNavigation(
     // See openDockRoute's comment above for why this is gated the same way.
     val goHome = {
         viewModel.attemptLeaveStudySession {
+            // Collapsing the tree view's expanded/selected state back to its root list used to be
+            // its own dedicated FAB (DecksScreen.kt) — folded into Home instead, since "go home"
+            // already means "back to the top" everywhere else in the app. Harmless to call
+            // unconditionally even when the grid (not the tree) is showing, or there's nothing
+            // expanded to collapse — it's just clearing two in-memory collections.
+            viewModel.collapseTreeToTopLevel()
             if (currentRoute in dockRoutes) {
                 // First press returns to the screen the dock was opened from; the next press (from there) goes home
                 if (!navController.popBackStack()) {
@@ -873,6 +926,15 @@ fun StudiareNavGraph(
     viewModel: FlashcardViewModel,
     decks: List<net.ericclark.studiare.data.DeckWithCards>
 ) {
+    // Null until the real DataStore-persisted startup-tab value has loaded (see
+    // FlashcardViewModel.startupTabResolved's own doc comment) — composing the graph before then
+    // with a guessed default would permanently lock NavHost onto the wrong startDestination, since
+    // changing the param after NavHost's first composition has no effect. The splash screen (see
+    // MainActivity.onCreate's setKeepOnScreenCondition) stays up for this exact window, so skipping
+    // composition here is never user-visible.
+    val startupTabResolved = viewModel.startupTabResolved ?: return
+    val startDestination = remember(startupTabResolved) { startDestinationForTab(startupTabResolved) }
+
     SharedTransitionLayout(
         modifier = Modifier.fillMaxSize()
     ) {
@@ -948,7 +1010,7 @@ fun StudiareNavGraph(
             val slideExitSpec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(200, easing = exitEasing)
             NavHost(
                 navController = navController,
-                startDestination = "deckList",
+                startDestination = startDestination,
                 modifier = Modifier.fillMaxSize(),
                 enterTransition = {
                     val replaceDir = bulkSimpleReplaceDirection()

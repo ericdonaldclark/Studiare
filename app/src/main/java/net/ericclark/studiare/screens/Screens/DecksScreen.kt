@@ -86,7 +86,6 @@ import net.ericclark.studiare.screens.Dialogs.MapperItem
 import net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup
 import net.ericclark.studiare.screens.UI_Components.DeckGridContent
 import net.ericclark.studiare.screens.UI_Components.DeckHierarchyTree
-import net.ericclark.studiare.screens.UI_Components.DeckSkeletonLoader
 import net.ericclark.studiare.screens.UI_Components.LoadingOverlay
 import net.ericclark.studiare.screens.UI_Components.StaggeredFabMenuItem
 import net.ericclark.studiare.screens.UI_Components.shouldUseFlowLayout
@@ -112,6 +111,11 @@ fun DeckListScreen(
     var activePaneChrome by remember { mutableStateOf(PaneChrome()) }
     var showDeleteDialog by remember { mutableStateOf<DeckSummary?>(null) }
     var showBulkDeleteDialog by remember { mutableStateOf<List<DeckSummary>?>(null) }
+    // Tree-only: the bulk-selection bar's session actions, when the current selection is made
+    // entirely of "session-..." keys rather than deck/set ids — see Study Hub's StudyScreens.kt
+    // for the pattern these two mirror.
+    var showBulkRestartSessionsDialog by remember { mutableStateOf<List<net.ericclark.studiare.data.ActiveSession>?>(null) }
+    var showBulkDeleteSessionsDialog by remember { mutableStateOf<List<net.ericclark.studiare.data.ActiveSession>?>(null) }
     var showAdvancedSelectionDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var sortShortcutsSheetTab by remember { mutableStateOf<net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab?>(null) }
@@ -196,6 +200,10 @@ fun DeckListScreen(
     val allCollections by viewModel.allCollectionsWithDecks.collectAsState()
 
     val deckSortMode by viewModel.deckSortMode.collectAsState()
+    // Hoisted out of the tree-view branch below (it used to be declared only inside the
+    // view-mode AnimatedContent's TREE branch) so the bulk-selection bar further down — which
+    // sits outside that AnimatedContent — can resolve selected session ids too.
+    val activeSessions by viewModel.allActiveSessions.collectAsState()
 
     // State for theme and data
     val context = LocalContext.current
@@ -242,8 +250,6 @@ fun DeckListScreen(
     val gridLargeScreenLayout = deckSetsDisplayMode == DeckSetsDisplayMode.BESIDE_DECKS
     val storedTreeLargeScreenLayout by viewModel.treeLargeScreenLayout.collectAsState()
     val treeLargeScreenLayout = DeckSetsDisplayMode.resolveTreeDirection(storedTreeLargeScreenLayout, windowWidthSizeClass, windowHeightSizeClass)
-    val gridLoadingIndicator by viewModel.gridLoadingIndicator.collectAsState()
-    val treeLoadingIndicator by viewModel.treeLoadingIndicator.collectAsState()
     val deckSetCountsSnapshot by viewModel.deckSetCountsSnapshot.collectAsState()
 
     // Map spacing mode to Dimensions
@@ -572,14 +578,14 @@ fun DeckListScreen(
 
     // Returning to this screen via NavHost's popEnterTransition re-disposes and freshly
     // recomposes this whole composable — and since deckGroups is already cached in the
-    // long-lived ViewModel, stableScreenState below resolves straight to 2 (skeleton
-    // skipped) on the very first frame, before the real grid has actually been
+    // long-lived ViewModel, stableScreenState below resolves straight to 2 (loading
+    // indicator skipped) on the very first frame, before the real grid has actually been
     // measured/laid out. That first real layout pass is expensive enough (same class of
     // issue diagnosed for SimpleEditorScreen's grid) to outlast NavHost's own transition
     // duration, producing a true zero-frame cut instead of a visible slide. Held back
-    // until the transition visually settles so the skeleton (already built for exactly
-    // this "not ready yet" gap) covers the real grid's layout cost too, not just data
-    // loading.
+    // until the transition visually settles so the loading indicator (already built for
+    // exactly this "not ready yet" gap) covers the real grid's layout cost too, not just
+    // data loading.
     val navAnimatedVisibilityScope = LocalNavAnimatedVisibilityScope.current
     var transitionSettled by remember { mutableStateOf(navAnimatedVisibilityScope == null) }
     LaunchedEffect(navAnimatedVisibilityScope) {
@@ -623,15 +629,15 @@ fun DeckListScreen(
     // Fix: We now use the snapshot to guarantee we never flash the empty state
     // if we already know decks exist for this collection.
     // By intelligently initializing this state instead of blindly starting at 0,
-    // we prevent the skeleton from flashing when navigating back to this screen
+    // we prevent the loading indicator from flashing when navigating back to this screen
     // (since the cached data from the ViewModel is already present).
     //
     // Deliberately NOT gated on transitionSettled (unlike Layer 1's own composition below) —
-    // the skeleton/loading indicator should only ever appear when we genuinely don't know yet
-    // whether decks exist (a true cold start), never just because the NavHost transition into
-    // this screen hasn't visually settled. Forcing state 0 whenever !transitionSettled used to
-    // make the skeleton/spinner flash on every return to this screen even though deckGroups was
-    // already cached — gating Layer 1's composition (below) is what actually protects the
+    // the loading indicator should only ever appear when we genuinely don't know yet whether
+    // decks exist (a true cold start), never just because the NavHost transition into this
+    // screen hasn't visually settled. Forcing state 0 whenever !transitionSettled used to
+    // make the loading indicator flash on every return to this screen even though deckGroups
+    // was already cached — gating Layer 1's composition (below) is what actually protects the
     // transition from being swallowed; this state machine should reflect real data readiness.
     var stableScreenState by remember {
         mutableStateOf(
@@ -852,9 +858,9 @@ fun DeckListScreen(
                                 net.ericclark.studiare.screens.UI_Components.UniversalSearchIcon(onClick = { showUniversalSearch = true })
                             }
                             net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
-                                onClick = { sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT },
+                                onClick = { sortShortcutsSheetTab = if (sortShortcutsSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT },
                                 modifier = Modifier.withShortcut(Key.A, "A", id = "decks.sort") {
-                                    sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT
+                                    sortShortcutsSheetTab = if (sortShortcutsSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT
                                 }
                             )
                         },
@@ -923,27 +929,24 @@ fun DeckListScreen(
             // Bottom → top stacking order:
             //   1. Deck grid/tree  — always composed, even during loading (deckGroups is empty
             //                   then so it's free). Pre-measuring means cards are ready the
-            //                   instant the skeleton clears — no gap.
+            //                   instant the loading indicator clears — no gap.
             //   2. Empty state — fades independently of the other layers.
-            //   3. Skeleton   — starts opaque, fades OUT with EnterTransition.None so it can
-            //                   never accidentally flash back in on recomposition.
-            // Collected here (in addition to Layer 1's own copy below) so Layer 3's skeleton can
-            // also tell whether a second pane is open, without needing Layer 1's scope.
-            val skeletonPaneStack by viewModel.paneStack.collectAsState()
+            //   3. Loading indicator — starts opaque, fades OUT with EnterTransition.None so it
+            //                   can never accidentally flash back in on recomposition.
 
             // Deck tiles decide which of two text styles their name renders at (see
             // DeckListItem's own nameStyle logic) by measuring against their real, laid-out
             // width — that measurement only lands a frame or two after a tile's very first
             // composition, same as any BoxWithConstraints-driven decision. Every tile that was
-            // hidden behind the skeleton already had that frame or two to settle while invisible
-            // (deckGroups being non-empty is exactly what first gives them real content to
-            // measure), but a *returning* visit to this screen skips the skeleton entirely
-            // (stableScreenState seeds straight to 2 from already-cached data, see its own
-            // comment below) — so those tiles' settling was instead happening in full view,
+            // hidden behind the loading indicator already had that frame or two to settle while
+            // invisible (deckGroups being non-empty is exactly what first gives them real content
+            // to measure), but a *returning* visit to this screen skips the loading indicator
+            // entirely (stableScreenState seeds straight to 2 from already-cached data, see its
+            // own comment below) — so those tiles' settling was instead happening in full view,
             // visibly resizing/reflowing a beat after the screen appeared. Holding Layer 1's
             // reveal back by a couple of frames after it would otherwise show covers that
-            // settling window the same way the skeleton already covers the cold-start case,
-            // regardless of which visit type this is.
+            // settling window the same way the loading indicator already covers the cold-start
+            // case, regardless of which visit type this is.
             val layer1WouldBeVisible = stableScreenState != 1 && layer1CompositionReady
             var deckTilesSettled by remember { mutableStateOf(false) }
             LaunchedEffect(layer1WouldBeVisible) {
@@ -971,18 +974,18 @@ fun DeckListScreen(
                 // ── Layer 1: real deck layout ─────────────────────────────────────────
                 // Also gated on layer1CompositionReady (see its own declaration above, and the
                 // comment above stableScreenState's declaration) — without this, the heavy
-                // grid/tree composition still happens immediately regardless of the skeleton
-                // drawn on top of it, since the skeleton is just a visual overlay, not a
-                // composition gate; the actual CPU cost is what swallows the NavHost transition's
+                // grid/tree composition still happens immediately regardless of the loading
+                // indicator drawn on top of it, since the indicator is just a visual overlay, not
+                // a composition gate; the actual CPU cost is what swallows the NavHost transition's
                 // frame budget. DEBUG-only (via layer1CompositionReady) — a release build's
                 // AOT-compiled hot paths (baseline profile) were confirmed on-device not to need
                 // this safety net, while debug is always JIT-interpreted regardless.
                 //
                 // Wrapped in AnimatedVisibility (not a plain if) with fadeIn, same pattern as
                 // RecentsScreen's mainContentReady gate — now that stableScreenState no longer
-                // forces the skeleton to show on a returning visit (see above), this is what
-                // covers that gap: once layer1CompositionReady flips true, the grid/tree fades in
-                // instead of popping in instantly.
+                // forces the loading indicator to show on a returning visit (see above), this is
+                // what covers that gap: once layer1CompositionReady flips true, the grid/tree
+                // fades in instead of popping in instantly.
                 androidx.compose.animation.AnimatedVisibility(
                     visible = layer1WouldBeVisible && deckTilesSettled,
                     enter = fadeIn(),
@@ -1092,7 +1095,6 @@ fun DeckListScreen(
                                                     availableWidth = availableWidth
                                                 )
                                             } else {
-                                                val activeSessions by viewModel.allActiveSessions.collectAsState()
                                                 DeckHierarchyTree(
                                                     decks = allDecksWithCards,
                                                     sessions = activeSessions,
@@ -1103,7 +1105,6 @@ fun DeckListScreen(
                                                     orderedRootIds = deckGroups.map { it.first.deck.id },
                                                     orderedSetIds = deckGroups.associate { (main, sets) -> main.deck.id to sets.map { it.deck.id } },
                                                     useLargeScreenLayout = treeLargeScreenLayout,
-                                                    useLoadingIndicator = treeLoadingIndicator,
                                                     selection = selection,
                                                     snackbarHostState = snackbarHostState,
                                                     onBackupData = { showExportDialog = true }
@@ -1111,47 +1112,6 @@ fun DeckListScreen(
                                             }
                                         }
 
-
-                                        // Collapse the tree's expanded/selected state back to just the root
-                                        // list. Only relevant in tree view, and only once there's actually
-                                        // something expanded or selected to collapse.
-                                        androidx.compose.animation.AnimatedVisibility(
-                                            visible = stableScreenState != 1 && expectDecks &&
-                                                    currentViewMode == DeckViewMode.TREE &&
-                                                    (viewModel.treeSelectedPath.isNotEmpty() || viewModel.treeExpandedNodeIds.isNotEmpty()),
-                                            // Axis-based expand/collapse from the bottom (where this FAB is
-                                            // anchored), not scale — matches M3's Android enter/exit guidance.
-                                            enter = expandVertically(expandFrom = Alignment.Bottom, animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec()) +
-                                                fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
-                                            exit = shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
-                                                fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
-                                            modifier = Modifier
-                                                .align(Alignment.BottomEnd)
-                                                .padding(dimensions.paddingMedium)
-                                                .offset(y = (-72).dp)
-                                        ) {
-                                            val collapseInteractionSource = remember { MutableInteractionSource() }
-                                            val collapseTooltipState = rememberTooltipState()
-                                            TooltipBox(
-                                                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
-                                                tooltip = { PlainTooltip { Text(getText(R.string.collapse_to_top_level)) } },
-                                                state = collapseTooltipState
-                                            ) {
-                                                FloatingActionButton(
-                                                    onClick = { viewModel.collapseTreeToTopLevel() },
-                                                    interactionSource = collapseInteractionSource,
-                                                    modifier = Modifier.pressSquish(collapseInteractionSource, 0.85f),
-                                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
-                                                ) {
-                                                    Icon(
-                                                        Icons.Default.UnfoldLess,
-                                                        contentDescription = getText(R.string.collapse_to_top_level)
-                                                    )
-                                                }
-                                            }
-                                        }
 
                                         // Scrim overlay to click-away and close the menu
                                         if (fabMenuExpanded) {
@@ -1192,7 +1152,56 @@ fun DeckListScreen(
                                                 allDecksWithCards.filter { it.deck.id in selection.selected }
                                                     .map { DeckSummary(it.deck, it.cards.size) }
                                             }
-                                            val cardActions = remember(selection.selected, allVisibleDeckSummaries, resolvedSelectedDecks) {
+                                            // Tree-only: sessions use "session-<id>" selection keys (see
+                                            // DeckHierarchyTree's session cards). A selection made entirely of
+                                            // those keys gets Study Hub's own session action set
+                                            // (StudyScreens.kt:804-872) instead of the deck/set actions below —
+                                            // there's no single "all visible sessions" scope on this screen the
+                                            // way Study Hub has per-deck, so unlike deck/set selection this
+                                            // doesn't offer a Select All of its own.
+                                            val selectedSessions = remember(selection.selected, activeSessions) {
+                                                activeSessions.filter { "session-${it.id}" in selection.selected }
+                                            }
+                                            val onlySessionsSelected = selection.selected.isNotEmpty() &&
+                                                selectedSessions.size == selection.selected.size
+                                            val cardActions = if (onlySessionsSelected) remember(selectedSessions) {
+                                                listOf(
+                                                    net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                        id = "copy",
+                                                        icon = Icons.Default.ContentCopy,
+                                                        label = getText(context, R.string.copy),
+                                                        onClick = { selectedSessions.forEach { viewModel.copySession(it) }; selection.exit() }
+                                                    ),
+                                                    net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                        id = "restart",
+                                                        icon = Icons.Default.RestartAlt,
+                                                        label = getText(context, R.string.restart),
+                                                        onClick = { showBulkRestartSessionsDialog = selectedSessions }
+                                                    ),
+                                                    if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedSessions) { it.isPinned }) {
+                                                        net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                            id = "unpin",
+                                                            icon = Icons.Outlined.PushPin,
+                                                            label = getText(context, R.string.unpin),
+                                                            onClick = { selectedSessions.forEach { viewModel.unpinSession(it) }; selection.exit() }
+                                                        )
+                                                    } else {
+                                                        net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                            id = "pin",
+                                                            icon = Icons.Default.PushPin,
+                                                            label = getText(context, R.string.pin),
+                                                            onClick = { selectedSessions.forEach { viewModel.pinSession(it, it.name ?: "") } }
+                                                        )
+                                                    },
+                                                    net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                        id = "delete",
+                                                        icon = Icons.Default.Delete,
+                                                        label = getText(context, R.string.delete),
+                                                        isDestructive = true,
+                                                        onClick = { showBulkDeleteSessionsDialog = selectedSessions }
+                                                    )
+                                                )
+                                            } else remember(selection.selected, allVisibleDeckSummaries, resolvedSelectedDecks) {
                                                 val selectAll = net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                                     id = "selectAll",
                                                     icon = Icons.Default.SelectAll,
@@ -1487,10 +1496,35 @@ fun DeckListScreen(
                         val motionScheme = MaterialTheme.motionScheme
                         val dividerCount = (visibleStack.size - 1).coerceAtLeast(0)
                         val targetPaneWidth = (maxWidth - androidx.compose.material3.DividerDefaults.Thickness * dividerCount) / visibleStack.size.coerceAtLeast(1)
+                        // The width passed to pane *content* (availableWidth below) as "settled":
+                        // it only catches up to targetPaneWidth once paneWidth's own animation
+                        // actually finishes, instead of jumping there the instant the target
+                        // changes. Content that sizes itself off targetPaneWidth directly (e.g.
+                        // DeckGridContent's column count) would otherwise reflow for the pane's
+                        // *future* width while the pane's own box (sized by the still-animating
+                        // paneWidth below) hasn't grown/shrunk to match yet — overlapping and
+                        // wrapping content inside a box that's still the old size. Closing a pane
+                        // (e.g. 2 panes -> 1) was the most visible case: the surviving pane's grid
+                        // used to immediately re-flow for the full final width while its box was
+                        // still mid-animation at half that width.
+                        var settledPaneWidth by remember { mutableStateOf(targetPaneWidth) }
+                        // Same idea as settledPaneWidth, for visiblePaneCount: shouldUseFlowLayout()
+                        // (and anything else keyed off pane count) needs to keep seeing the OLD
+                        // count — and therefore the OLD layout mode — until the box has actually
+                        // finished resizing to match, not flip the instant a pane opens/closes.
+                        // Without this, DeckGridContent's own internal grid<->flow crossfade used
+                        // to start immediately while still being measured against the stale,
+                        // not-yet-settled availableWidth above, which is what the remaining
+                        // overlap/wrap glitch on pane-close turned out to be.
+                        var settledVisiblePaneCount by remember { mutableIntStateOf(visibleStack.size) }
                         val paneWidth by androidx.compose.animation.core.animateDpAsState(
                             targetValue = targetPaneWidth,
                             animationSpec = motionScheme.defaultSpatialSpec(),
-                            label = "paneWidth"
+                            label = "paneWidth",
+                            finishedListener = {
+                                settledPaneWidth = it
+                                settledVisiblePaneCount = visibleStack.size
+                            }
                         )
 
                         if (maxVisiblePanes == 1) {
@@ -1544,14 +1578,52 @@ fun DeckListScreen(
                             }
                         } else {
                         Row(modifier = Modifier.fillMaxSize()) {
-                        visibleStack.forEachIndexed { index, dest ->
+                        // Panes still composed for this frame: everything visibleStack wants, plus
+                        // any pane that was just scrolled out of the visible window (closed, or
+                        // pushed past maxVisiblePanes) but hasn't finished its own exit animation
+                        // yet. Deriving this directly from visibleStack — as the code used to —
+                        // drops a closed pane from the Row the instant it's popped, which never
+                        // gives its AnimatedVisibility a chance to play; it just vanishes (this is
+                        // the "can't do that" limitation the narrow-layout comment above describes
+                        // for this exact Row approach). order is assigned once, when a pane first
+                        // appears, so an exiting pane keeps its original place in the Row instead
+                        // of jumping to the end.
+                        // A rendered pane's identity and animation state, keyed on its stable
+                        // paneKey rather than its (potentially shifting) index in visibleStack.
+                        class PaneRowEntry(val dest: net.ericclark.studiare.PaneDestination, val order: Int) {
+                            val visibleState = androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true }
+                        }
+
+                        val renderedPanes = remember { androidx.compose.runtime.mutableStateListOf<PaneRowEntry>() }
+                        val nextOrder = remember { intArrayOf(0) }
+                        LaunchedEffect(visibleStack) {
+                            val wantedKeys = visibleStack.map { it.paneKey }.toSet()
+                            for (dest in visibleStack) {
+                                if (renderedPanes.none { it.dest.paneKey == dest.paneKey }) {
+                                    renderedPanes.add(PaneRowEntry(dest, nextOrder[0]++))
+                                }
+                            }
+                            for (entry in renderedPanes) {
+                                // Also revives a pane that's reopened while still mid-exit (rapid
+                                // close-then-reopen) instead of leaving it stuck animating out.
+                                entry.visibleState.targetState = entry.dest.paneKey in wantedKeys
+                            }
+                        }
+                        // Prune panes once their exit animation has actually finished.
+                        LaunchedEffect(renderedPanes.size) {
+                            snapshotFlow {
+                                renderedPanes.filter { !it.visibleState.targetState && it.visibleState.isIdle }
+                            }.collect { done ->
+                                if (done.isNotEmpty()) renderedPanes.removeAll(done)
+                            }
+                        }
+
+                        renderedPanes.sortedBy { it.order }.forEachIndexed { index, entry ->
+                            val dest = entry.dest
                             key(dest.paneKey) {
                                 if (index > 0) {
                                     androidx.compose.material3.VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 }
-                                val paneVisibleState = remember(dest.paneKey) {
-                                    androidx.compose.animation.core.MutableTransitionState(false)
-                                }.apply { targetState = true }
 
                                 // Whether this is the root deckList pane reappearing — must be
                                 // checked against the pane's own *type*, not its position in
@@ -1559,7 +1631,7 @@ fun DeckListScreen(
                                 // for the phone-width equivalent of this same concern).
                                 val isRootDeckListPane = dest is net.ericclark.studiare.PaneDestination.DeckList
                                 androidx.compose.animation.AnimatedVisibility(
-                                    visibleState = paneVisibleState,
+                                    visibleState = entry.visibleState,
                                     modifier = Modifier.width(paneWidth),
                                     // Only the root deckList pane reappearing skips this — it
                                     // re-triggers this same remember/targetState=true dance every
@@ -1594,8 +1666,8 @@ fun DeckListScreen(
                                     PaneContent(
                                         dest = dest,
                                         isActivePane = dest == visibleStack.last(),
-                                        visiblePaneCount = visibleStack.size,
-                                        availableWidth = targetPaneWidth
+                                        visiblePaneCount = settledVisiblePaneCount,
+                                        availableWidth = settledPaneWidth
                                     )
                                 }
                             }
@@ -1726,40 +1798,22 @@ fun DeckListScreen(
                     }
                 }
 
-                // ── Layer 3: skeleton ──────────────────────────────────────────────────
+                // ── Layer 3: loading indicator ────────────────────────────────────────
                 // targetValue = 1f while loading, 0f once done. On first composition the
-                // state is already 0 (loading) so the skeleton is immediately fully opaque
+                // state is already 0 (loading) so the indicator is immediately fully opaque
                 // — equivalent to EnterTransition.None. The 500 ms exit gives the grid
                 // below time to fully measure before it's uncovered.
-                // Layer 3: skeleton — NOW passes matching padding
-                val skeletonAlpha by animateFloatAsState(
+                val loadingAlpha by animateFloatAsState(
                     targetValue = if (stableScreenState == 0) 1f else 0f,
                     animationSpec = tween(
                         durationMillis = if (stableScreenState == 0) 0 else 500,
                         easing = EaseInOut
                     ),
-                    label = "skeletonFade"
+                    label = "loadingFade"
                 )
-                if (skeletonAlpha > 0f && gridLoadingIndicator) {
-                    // Loading indicator (held back 400ms) instead of the skeleton, per settings.
-                    if (currentViewMode == DeckViewMode.GRID) {
-                        DelayedLoadingIndicator(isLoading = stableScreenState == 0, modifier = Modifier.graphicsLayer { alpha = skeletonAlpha })
-                    }
-                } else if (skeletonAlpha > 0f) {
-                    DeckSkeletonLoader(
-                        modifier = Modifier.graphicsLayer { alpha = skeletonAlpha },
-                        dimensions = dimensions,
-                        contentPadding = PaddingValues(
-                            start  = dimensions.paddingLarge,
-                            end    = dimensions.paddingLarge,
-                            top    = 0.dp,
-                            bottom = dimensions.paddingLarge
-                        ),
-                        // Tree view draws its own loader, so the card skeleton is grid-only.
-                        snapshotCounts = if (currentViewMode == DeckViewMode.GRID) deckSetCountsSnapshot else null,
-                        displaySetsUnderDecks = displaySetsUnderDecks,
-                        useFlowLayout = shouldUseFlowLayout(gridLargeScreenLayout, windowWidthSizeClass, skeletonPaneStack.size)
-                    )
+                // Tree view draws its own loading indicator, so this one is grid-only.
+                if (loadingAlpha > 0f && currentViewMode == DeckViewMode.GRID) {
+                    DelayedLoadingIndicator(isLoading = stableScreenState == 0, modifier = Modifier.graphicsLayer { alpha = loadingAlpha })
                 }
             }
         }
@@ -1820,6 +1874,44 @@ fun DeckListScreen(
                 selection.exit()
             },
             onDismiss = { showBulkDeleteDialog = null }
+        )
+    }
+
+    showBulkRestartSessionsDialog?.let { sessions ->
+        ConfirmationDialog(
+            title = getText(R.string.restart_session_title),
+            text = getText(R.string.restart_session_desc),
+            onConfirm = {
+                sessions.forEach { viewModel.restartSession(it) }
+                showBulkRestartSessionsDialog = null
+                selection.exit()
+            },
+            onDismiss = { showBulkRestartSessionsDialog = null }
+        )
+    }
+
+    showBulkDeleteSessionsDialog?.let { sessions ->
+        ConfirmationDialog(
+            title = getText(R.string.delete_session_title),
+            text = stringResource(R.string.delete_sessions_confirm_format, sessions.size),
+            onConfirm = {
+                sessions.forEach { viewModel.deleteSession(it) }
+                coroutineScope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = context.getString(R.string.sessions_deleted_format, sessions.size),
+                        actionLabel = getText(context, R.string.undo),
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        sessions.forEach { viewModel.restoreDeletedSession(it) }
+                    }
+                }
+                showBulkDeleteSessionsDialog = null
+                selection.exit()
+            },
+            onDismiss = { showBulkDeleteSessionsDialog = null },
+            onBackupData = { showExportDialog = true }
         )
     }
 }

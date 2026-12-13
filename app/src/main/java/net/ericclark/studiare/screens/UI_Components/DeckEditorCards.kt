@@ -295,7 +295,13 @@ fun CardEditor(
                     Icon(
                         Icons.Default.Delete,
                         getText(R.string.delete),
-                        tint = if (canDelete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        // onSurfaceVariant, not a dimmed onSurface — the usual 38%-alpha disabled
+                        // convention blends against whatever surface color the card happens to
+                        // have (dynamic color in particular can land close in lightness to
+                        // onSurface itself), which read as near-invisible in light mode and faint
+                        // in dark mode. onSurfaceVariant is already full-opacity and specifically
+                        // meant to stay legible against a surface container in both themes.
+                        tint = if (canDelete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Spacer(Modifier.width(iconSpacing))
@@ -304,21 +310,37 @@ fun CardEditor(
                 TooltipIconButton(
                     description = if (isPinned) getText(R.string.mark_as_not_pinned) else getText(R.string.mark_as_pinned),
                     onClick = onPinClick,
+                    enabled = canDelete,
                     interactionSource = pinInteractionSource,
                     modifier = Modifier.pressSquish(pinInteractionSource, 0.85f)
                 ) {
                     Icon(
                         imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
                         contentDescription = if (isPinned) getText(R.string.mark_as_not_pinned) else getText(R.string.mark_as_pinned),
-                        tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        // See the Delete icon's tint comment above for why disabled isn't a dimmed
+                        // onSurface — but the enabled-and-unpinned case already uses plain
+                        // onSurfaceVariant below, so disabled needs its own dimming (0.6 alpha,
+                        // not 0.38) to still read as visually distinct from it while staying
+                        // legible in both themes.
+                        tint = if (!canDelete) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            else if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (onCloneClick != null || onMoveClick != null || onUseTemplateClick != null || onClearDataClick != null) {
                     Spacer(Modifier.width(iconSpacing))
                     var showOverflowMenu by remember { mutableStateOf(false) }
                     Box {
-                        TooltipIconButton(description = getText(R.string.more_options), onClick = { showOverflowMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.more_options))
+                        TooltipIconButton(
+                            description = getText(R.string.more_options),
+                            onClick = { showOverflowMenu = true },
+                            enabled = canDelete
+                        ) {
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = getText(R.string.more_options),
+                                // See the Delete icon's tint comment above.
+                                tint = if (canDelete) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
                             if (onCloneClick != null) {

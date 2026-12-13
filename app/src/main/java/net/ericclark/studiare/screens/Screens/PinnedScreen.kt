@@ -279,7 +279,7 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                 title = { Text(getText(R.string.pinned), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) },
                 sheetButton = {
                     net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
-                        onClick = { sortShortcutsSheetTab = net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
+                        onClick = { sortShortcutsSheetTab = if (sortShortcutsSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
                     )
                 },
                 suppressShortcutsButton = true

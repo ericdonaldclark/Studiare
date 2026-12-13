@@ -219,12 +219,19 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
-    // https://mvnrepository.com/artifact/com.bihe0832.android/lib-sherpa-onnx
-    implementation(libs.sherpa.onnx) {
-        // The published AAR's POM also pulls in the JVM-target artifact, which
-        // duplicates every class already in the AAR itself.
-        exclude(group = "com.github.k2-fsa.sherpa-onnx", module = "sherpa-onnx-jvm")
-    }
+    // Vendored locally as app/libs/sherpa-onnx-2.0.4.aar — the official release asset from
+    // https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4, not a Maven/JitPack coordinate.
+    // The JitPack coordinate this used to be (com.github.k2-fsa:sherpa-onnx:master-SNAPSHOT)
+    // resolves to an empty aggregator module with no classes of its own — confirmed directly
+    // against JitPack, for both that floating snapshot and the stable v2.0.4 tag. The real
+    // com.k2fsa.sherpa.onnx.* classes (OfflineTts/OfflineRecognizer/Vad/etc.) live in that repo's
+    // separately-published sherpa-onnx-jvm submodule, which this project used to explicitly
+    // exclude() — apparently copied from an unrelated third-party repackaging
+    // (com.bihe0832.android:lib-sherpa-onnx) that bundles its own (ASR-only, no TTS/VAD) classes
+    // directly, which is not what was actually declared here. This AAR bundles the complete,
+    // real library (TTS + VAD + ASR classes, plus native .so libs for all 4 Android ABIs) in one
+    // file, so no further exclude is needed.
+    implementation(files("libs/sherpa-onnx-2.0.4.aar"))
 
     // --- Ktor Client (For downloading models) ---
     implementation("io.ktor:ktor-client-core:2.3.12")

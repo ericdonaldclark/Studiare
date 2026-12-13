@@ -4,6 +4,7 @@ import net.ericclark.studiare.screens.UI_Components.SessionInfoDialog
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.onRightClick
+import net.ericclark.studiare.highlightFlash
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -15,11 +16,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import net.ericclark.studiare.withShortcut
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -60,9 +63,8 @@ fun DeckHierarchyTree(
     // Deck ids in the order (and with the collection filter) the grid view uses.
     orderedRootIds: List<String>? = null,
     orderedSetIds: Map<String, List<String>> = emptyMap(),
-    // Settings: the desktop column browser (off = original accordion) and loading indicator (off = skeleton).
+    // Setting: the desktop column browser (off = original accordion).
     useLargeScreenLayout: Boolean = true,
-    useLoadingIndicator: Boolean = true,
     selection: SelectionController,
     snackbarHostState: SnackbarHostState,
     onBackupData: () -> Unit
@@ -76,18 +78,45 @@ fun DeckHierarchyTree(
         orderedRootIds.mapNotNull { byId[it] }
     } else decks.filter { it.deck.parentDeckId == null }
 
+    // Universal search's "jump to deck" hand-off — same pendingHighlight mechanism
+    // DeckSetGrid uses (consumePendingHighlight("deckList")), so whichever view (grid or tree)
+    // happens to be mounted when a search result is picked is the one that consumes it.
+    val lazyListState = rememberLazyListState()
+    var highlightedId by remember { mutableStateOf<String?>(null) }
+    val pendingHighlightVersion by viewModel.pendingHighlightVersion.collectAsState()
+    val useColumns = useLargeScreenLayout && windowWidthSizeClass != WindowWidthSizeClass.Compact
+    LaunchedEffect(pendingHighlightVersion, useColumns) {
+        val targetId = viewModel.consumePendingHighlight("deckList") ?: return@LaunchedEffect
+        // Root-to-target chain (inclusive), walked up via parentDeckId — needed either way: the
+        // desktop column browser needs every ancestor selected to open the chain of columns down
+        // to the target; the mobile accordion needs every ancestor *expanded* for the same reason.
+        val byId = decks.associateBy { it.deck.id }
+        val chain = buildList {
+            var current: String? = targetId
+            while (current != null) {
+                add(0, current)
+                current = byId[current]?.deck?.parentDeckId
+            }
+        }
+        if (chain.isEmpty()) return@LaunchedEffect
+        if (useColumns) {
+            viewModel.treeSelectedPath.clear()
+            viewModel.treeSelectedPath.addAll(chain)
+        } else {
+            chain.dropLast(1).forEach { viewModel.treeExpandedNodeIds.add(it) }
+            val rootIndex = rootDecks.indexOfFirst { it.deck.id == chain.first() }
+            if (rootIndex >= 0) lazyListState.animateScrollToItem(rootIndex)
+            highlightedId = targetId
+        }
+    }
+
     // Same gap to the app bar the grid view gets from its own content padding — this used to
     // come for free from a toggle row that sat above both views; now that it's moved into the
     // app bar itself, each view needs to supply its own top gap.
     Box(Modifier.fillMaxSize().padding(top = dimensions.paddingLarge)) {
-    if (isLoading && useLoadingIndicator) {
+    if (isLoading) {
         net.ericclark.studiare.DelayedLoadingIndicator(isLoading = isLoading)
-    } else if (isLoading) {
-        DrawerSkeletonLoader(
-            modifier = Modifier.fillMaxWidth(),
-            isWideScreen = useLargeScreenLayout && windowWidthSizeClass != WindowWidthSizeClass.Compact
-        )
-    } else if (useLargeScreenLayout && windowWidthSizeClass != WindowWidthSizeClass.Compact) {
+    } else if (useColumns) {
         // Desktop: expanding a deck or set opens its content in a new column to the right
         // (a Miller-column browser) instead of accordion-expanding below it.
         DeckHierarchyColumns(
@@ -104,7 +133,7 @@ fun DeckHierarchyTree(
     } else {
         // Cap the width and center it so the tree doesn't stretch across wide screens.
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(modifier = Modifier.widthIn(max = 960.dp).fillMaxWidth()) {
+        LazyColumn(state = lazyListState, modifier = Modifier.widthIn(max = 960.dp).fillMaxWidth()) {
             itemsIndexed(rootDecks, key = { _, d -> d.deck.id }) { index, rootDeck ->
                 DrawerDeckHierarchyNode(
                     deckWithCards = rootDeck,
@@ -119,6 +148,7 @@ fun DeckHierarchyTree(
                     // 1-9 open root decks, matching the grid's own numbered shortcuts.
                     shortcutIndex = index,
                     selection = selection,
+                    highlightedDeckId = highlightedId,
                     snackbarHostState = snackbarHostState,
                     onBackupData = onBackupData,
                     modifier = Modifier.animateItem(
@@ -222,23 +252,58 @@ internal fun DeckHierarchyColumns(
                     snackbarHostState = snackbarHostState,
                     onBackupData = onBackupData
                 )
-                var depth = 0
-                while (depth < selectedPath.size) {
-                    val node = allDecks.find { it.deck.id == selectedPath[depth] }
-                    if (node == null) break
-                    val atDepth = depth
-                    key(node.deck.id) {
+                // Columns still composed for this frame: everything selectedPath wants, plus any
+                // column that was just removed (closed, or replaced by a sibling at the same
+                // depth) but hasn't finished its own exit animation yet. Deriving the rendered
+                // list directly from selectedPath would drop a closed column from composition the
+                // instant it's deselected, which never gives its AnimatedVisibility a chance to
+                // play — it would just vanish. depthKey ties each entry to its position so a
+                // sibling swap at the same depth is treated as "close this one, open that one"
+                // rather than reusing the old column's exit state for the new id.
+                val renderedColumns = remember { androidx.compose.runtime.mutableStateListOf<TreeColumnEntry>() }
+                LaunchedEffect(selectedPath.toList()) {
+                    val wanted = selectedPath.withIndex().map { (i, id) -> i to id }
+                    for ((i, id) in wanted) {
+                        if (renderedColumns.none { it.depthKey == i && it.deckId == id }) {
+                            renderedColumns.add(TreeColumnEntry(deckId = id, depthKey = i))
+                        }
+                    }
+                    val wantedSet = wanted.toSet()
+                    for (entry in renderedColumns) {
+                        // Also revives an entry that's reselected while still mid-exit (rapid
+                        // close-then-reopen of the same column) instead of leaving it stuck
+                        // animating out forever.
+                        entry.visibleState.targetState = (entry.depthKey to entry.deckId) in wantedSet
+                    }
+                }
+                // Prune columns once their exit animation has actually finished.
+                LaunchedEffect(renderedColumns.size) {
+                    snapshotFlow {
+                        renderedColumns.filter { !it.visibleState.targetState && it.visibleState.isIdle }
+                    }.collect { done ->
+                        if (done.isNotEmpty()) renderedColumns.removeAll(done)
+                    }
+                }
+
+                for (entry in renderedColumns.sortedBy { it.depthKey }) {
+                    val node = allDecks.find { it.deck.id == entry.deckId }
+                    if (node == null) continue
+                    val atDepth = entry.depthKey
+                    key(entry.deckId, atDepth) {
                         // Newly opened columns fade and slide in from the right, alongside their
-                        // divider, instead of popping in abruptly.
-                        val visibleState = remember(node.deck.id) {
-                            androidx.compose.animation.core.MutableTransitionState(false)
-                        }.apply { targetState = true }
+                        // divider; closed ones fade and slide back out the same way, instead of
+                        // popping in or out abruptly.
                         androidx.compose.animation.AnimatedVisibility(
-                            visibleState = visibleState,
+                            visibleState = entry.visibleState,
                             enter = androidx.compose.animation.fadeIn(animationSpec = motionScheme.defaultEffectsSpec()) +
                                     androidx.compose.animation.slideInHorizontally(
                                         animationSpec = motionScheme.defaultSpatialSpec(),
                                         initialOffsetX = { fullWidth -> fullWidth / 3 }
+                                    ),
+                            exit = androidx.compose.animation.fadeOut(animationSpec = motionScheme.defaultEffectsSpec()) +
+                                    androidx.compose.animation.slideOutHorizontally(
+                                        animationSpec = motionScheme.defaultSpatialSpec(),
+                                        targetOffsetX = { fullWidth -> fullWidth / 3 }
                                     )
                         ) {
                             Row {
@@ -267,11 +332,20 @@ internal fun DeckHierarchyColumns(
                             }
                         }
                     }
-                    depth++
                 }
             }
         }
     }
+}
+
+/**
+ * One rendered tree column's identity and animation state. [depthKey] is its position in
+ * selectedPath (not [TreeColumn]'s own node depth concept) so a sibling swap at the same depth
+ * is recognized as closing the old entry and opening a new one, each animating independently,
+ * rather than one entry silently changing which deck it points at mid-animation.
+ */
+private class TreeColumnEntry(val deckId: String, val depthKey: Int) {
+    val visibleState = androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true }
 }
 
 /**
@@ -306,7 +380,7 @@ internal fun TreeColumn(
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
             )
-            TreeNodeDetail(node = node, allDecks = allDecks, allSessions = allSessions, navController = navController, viewModel = viewModel, snackbarHostState = snackbarHostState, onBackupData = onBackupData)
+            TreeNodeDetail(node = node, allDecks = allDecks, allSessions = allSessions, navController = navController, viewModel = viewModel, selection = selection, snackbarHostState = snackbarHostState, onBackupData = onBackupData)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
         LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -357,6 +431,7 @@ internal fun TreeNodeDetail(
     allSessions: List<ActiveSession>,
     navController: NavController,
     viewModel: net.ericclark.studiare.FlashcardViewModel,
+    selection: SelectionController,
     snackbarHostState: SnackbarHostState,
     onBackupData: () -> Unit
 ) {
@@ -477,7 +552,26 @@ internal fun TreeNodeDetail(
         ) {
             items(deckSessions) { session ->
                 val sessionInteractionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val sessionKey = "session-${session.id}"
+                var showRenameDialog by remember { mutableStateOf(false) }
+                var showPinDialog by remember { mutableStateOf(false) }
+                if (showRenameDialog) {
+                    RenameDialog(
+                        title = getText(R.string.rename_session_title),
+                        currentName = session.name,
+                        onDismiss = { showRenameDialog = false },
+                        onConfirm = { newName -> showRenameDialog = false; viewModel.renameSession(session, newName) }
+                    )
+                }
+                if (showPinDialog) {
+                    PinNamingDialog(
+                        defaultName = defaultSessionPinName(context, session.mode, node.deck.name),
+                        onDismiss = { showPinDialog = false },
+                        onConfirm = { name -> showPinDialog = false; viewModel.pinSession(session, name) }
+                    )
+                }
                 Box {
+                    SelectableTileOverlay(selected = selection.isSelected(sessionKey), shape = RoundedCornerShape(12.dp)) {
                     ElevatedCard(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
@@ -485,8 +579,11 @@ internal fun TreeNodeDetail(
                             .combinedClickable(
                                 interactionSource = sessionInteractionSource,
                                 indication = androidx.compose.foundation.LocalIndication.current,
-                                onClick = { pendingResume = session; viewModel.resumeStudySession(session) },
-                                onLongClick = { sessionMenuId = session.id }
+                                onClick = {
+                                    if (selection.inSelectionMode) selection.toggle(sessionKey)
+                                    else { pendingResume = session; viewModel.resumeStudySession(session) }
+                                },
+                                onLongClick = { selection.enterWith(sessionKey) }
                             ),
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -537,6 +634,7 @@ internal fun TreeNodeDetail(
                             }
                         }
                     }
+                    }
                     DropdownMenu(expanded = sessionMenuId == session.id, onDismissRequest = { sessionMenuId = null }) {
                         DropdownMenuItem(
                             text = { Text(getText(R.string.details)) },
@@ -552,6 +650,24 @@ internal fun TreeNodeDetail(
                             text = { Text(getText(R.string.restart)) },
                             leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                             onClick = { sessionMenuId = null; sessionToRestart = session }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(getText(R.string.rename)) },
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            onClick = { sessionMenuId = null; showRenameDialog = true }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (session.isPinned) getText(R.string.unpin) else getText(R.string.pin)) },
+                            leadingIcon = {
+                                Icon(
+                                    if (session.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
+                                    contentDescription = null
+                                )
+                            },
+                            onClick = {
+                                sessionMenuId = null
+                                if (session.isPinned) viewModel.unpinSession(session) else showPinDialog = true
+                            }
                         )
                         DropdownMenuItem(
                             text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) },
@@ -631,9 +747,7 @@ internal fun TreeChildRow(
         }
     }
     if (showCreateSetOptions) {
-        val hasSets = allDecks.any { it.deck.parentDeckId == deckWithCards.deck.id }
         CreateSetOptionsDialog(
-            hasSets = hasSets,
             onSelect = { showCreateSetOptions = false; setCreationAction = it },
             onDismiss = { showCreateSetOptions = false }
         )
@@ -652,7 +766,8 @@ internal fun TreeChildRow(
         Key.One, Key.Two, Key.Three, Key.Four, Key.Five,
         Key.Six, Key.Seven, Key.Eight, Key.Nine
     )
-    SelectableTileOverlay(selected = multiSelected, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+    Box(modifier = modifier.fillMaxWidth()) {
+    SelectableTileOverlay(selected = multiSelected, shape = RoundedCornerShape(12.dp)) {
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -676,12 +791,6 @@ internal fun TreeChildRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            androidx.compose.animation.AnimatedVisibility(visible = selectionMode) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = multiSelected, onCheckedChange = { onToggleSelect() })
-                    Spacer(Modifier.width(4.dp))
-                }
-            }
             Text(
                 text = deckWithCards.deck.name,
                 style = MaterialTheme.typography.bodyLarge,
@@ -700,34 +809,75 @@ internal fun TreeChildRow(
                 TooltipIconButton(description = getText(R.string.options_more), onClick = { showOverflow = true }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.options_more))
                 }
-                DropdownMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
-                    DropdownMenuItem(
-                        text = { Text(getText(R.string.set_create)) },
-                        leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
-                        onClick = { showOverflow = false; showCreateSetOptions = true }
-                    )
+                // Rendered as two separate floating menu surfaces with a real gap between them
+                // (not a divider line) so the destructive actions read as visually distinct from
+                // "Create Set"/"Pin" — the outer DropdownMenu itself is made transparent/flat so
+                // only the two inner Surfaces (each styled like a normal menu) are visible.
+                DropdownMenu(
+                    expanded = showOverflow,
+                    onDismissRequest = { showOverflow = false },
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp
+                ) {
                     val pinned = deckWithCards.deck.isPinned
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (isDeck) getText(if (pinned) R.string.unpin_deck else R.string.pin_deck)
-                                else getText(if (pinned) R.string.unpin_set else R.string.pin_set)
+                    Surface(
+                        shape = MenuDefaults.shape,
+                        color = MenuDefaults.containerColor,
+                        tonalElevation = MenuDefaults.TonalElevation,
+                        shadowElevation = MenuDefaults.ShadowElevation
+                    ) {
+                        Column {
+                            DropdownMenuItem(
+                                text = { Text(getText(R.string.set_create)) },
+                                leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                                onClick = { showOverflow = false; showCreateSetOptions = true }
                             )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Rounded.PushPin,
-                                contentDescription = null,
-                                tint = if (pinned) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (isDeck) getText(if (pinned) R.string.unpin_deck else R.string.pin_deck)
+                                        else getText(if (pinned) R.string.unpin_set else R.string.pin_set)
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.PushPin,
+                                        contentDescription = null,
+                                        tint = if (pinned) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                                    )
+                                },
+                                onClick = { showOverflow = false; viewModel.toggleDeckPinned(deckWithCards.deck) }
                             )
-                        },
-                        onClick = { showOverflow = false; viewModel.toggleDeckPinned(deckWithCards.deck) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                        onClick = { showOverflow = false; showDeleteConfirm = true }
-                    )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Surface(
+                        shape = MenuDefaults.shape,
+                        color = MenuDefaults.containerColor,
+                        tonalElevation = MenuDefaults.TonalElevation,
+                        shadowElevation = MenuDefaults.ShadowElevation
+                    ) {
+                        Column {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        if (isDeck) getText(R.string.delete_deck) else getText(R.string.delete_set),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = { showOverflow = false; showDeleteConfirm = true }
+                            )
+                            if (allDecks.any { it.deck.parentDeckId == deckWithCards.deck.id }) {
+                                DropdownMenuItem(
+                                    text = { Text(getText(R.string.delete_all_sets), color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = { showOverflow = false; setCreationAction = SetCreationAction.DELETE_ALL }
+                                )
+                            }
+                        }
+                    }
                 }
             }
             // Its own tappable target, independent of the row's own click (which toggles
@@ -741,6 +891,22 @@ internal fun TreeChildRow(
                 )
             }
         }
+    }
+    }
+    // Overlaid, not laid out as Row content, so it never shifts the card count/overflow/open
+    // button the way adding it to the Row's own content would. The 12.dp end padding here matches
+    // the card's own end-inset (see its .padding(horizontal = 12.dp) above) plus a little extra
+    // so the icon sits inside the card's right edge instead of floating past it.
+    if (deckWithCards.deck.isPinned) {
+        Icon(
+            imageVector = Icons.Rounded.PushPin,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 20.dp)
+                .size(18.dp)
+        )
     }
     }
 }

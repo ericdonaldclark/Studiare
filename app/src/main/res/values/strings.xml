@@ -4,6 +4,9 @@
 
     <!-- One word -->
     <string name="cancel">Cancel</string>
+    <string name="exit_app_title">Exit Studiare?</string>
+    <string name="exit_app_confirmation_desc">Are you sure you want to close the app?</string>
+    <string name="exit">Exit</string>
     <string name="clear">Clear</string>
     <string name="universal_search">Search</string>
     <string name="recent_searches">Recent searches</string>
@@ -92,7 +95,6 @@
     <string name="switch_collection">Switch Collection</string>
     <string name="grid_view">Grid View</string>
     <string name="tree_view">Tree View</string>
-    <string name="collapse_to_top_level">Collapse to top level</string>
     <string name="edit_name">Edit Name</string>
     <string name="full_editor">Full Editor</string>
     <string name="add_custom_text">Add Custom Text</string>
@@ -879,6 +881,8 @@
     <string name="bulk_edit_tag_title_prefix">Add/Remove Tag</string>
     <string name="bulk_edit_template_title_prefix">Add/Remove Template</string>
     <string name="delete">Delete</string>
+    <string name="delete_deck">Delete Deck</string>
+    <string name="delete_set">Delete Set</string>
     <string name="edit">Edit</string>
     <string name="manage_sets">Manage Sets</string>
     <string name="sets_count_simple">%1$d Sets</string>
@@ -1638,18 +1642,15 @@
     <string name=""></string>
     -->
     <string name="layout_header">Layout</string>
-    <string name="loading_header">Loading</string>
     <string name="tree_view_direction">Tree View Direction</string>
     <string name="tree_view_direction_desc">Horizontal opens a new column to the right when expanding on large screens. Vertical expands in place, like the original tree.</string>
     <string name="vertical">Vertical</string>
     <string name="horizontal">Horizontal</string>
-    <string name="grid_loading_indicator">Grid view: loading indicator</string>
-    <string name="grid_loading_indicator_desc">Show a loading indicator while loading. Turn off to show placeholder cards instead.</string>
-    <string name="tree_loading_indicator">Tree view: loading indicator</string>
-    <string name="tree_loading_indicator_desc">Show a loading indicator while loading. Turn off to show placeholder rows instead.</string>
     <string name="motion_header">Motion</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
     <string name="reduce_motion">Reduce motion</string>
-    <string name="reduce_motion_desc">Use simpler, faster transitions throughout the app. Automatically on when your device\'s system-wide reduce-motion setting is on.</string>
+    <string name="reduce_motion_desc">Use simpler, faster transitions. Automatically on if device setting is on.</string>
     <string name="disable_card_flip_animations">Disable card flip animations</string>
     <string name="disable_card_flip_animations_desc">Flip cards instantly instead of rotating them</string>
     <string name="editor_header">Editor</string>
@@ -1657,6 +1658,8 @@
     <string name="always_open_bulk_editor_desc">Open the deck editor in simple editor or bulk editor.</string>
     <string name="side_sheet_position">Side sheet position</string>
     <string name="side_sheet_position_desc">Which edge of the screen side sheets (sort, options, keyboard shortcuts) and their opening icon appear on.</string>
+    <string name="startup_tab">Startup tab</string>
+    <string name="startup_tab_desc">Which tab the app opens on when launched.</string>
     <string name="left">Left</string>
     <string name="right">Right</string>
     <string name="default_deck_editor">Default Deck Editor</string>

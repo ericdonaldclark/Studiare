@@ -259,6 +259,13 @@ fun AnimatedDialog(
     contentAlignment: Alignment = Alignment.Center,
     enter: EnterTransition = fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()),
     exit: ExitTransition = fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()),
+    // Null (the default) draws no scrim of our own, relying entirely on the platform Dialog
+    // window's own dim-behind — which is what every existing caller already looks right with, so
+    // changing the default here would darken every dialog in the app a second time. Only
+    // TutorialDialog passes a real color for now: in Android's desktop-windowing mode the
+    // platform's dim-behind doesn't render at all (confirmed via screenshot — the rest of the app
+    // stays fully visible and undimmed behind the tutorial card), so that dialog draws its own.
+    scrimColor: Color? = null,
     content: @Composable () -> Unit
 ) {
     val visibleState = remember { MutableTransitionState(false) }
@@ -289,14 +296,17 @@ fun AnimatedDialog(
         // for why the Box needs to be full-size at all). This same full-size Box is also what a
         // scrim click needs to land on - see dismissOnScrimClick above.
         Box(
-            modifier = if (dismissOnScrimClick) {
-                Modifier.fillMaxSize().clickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() }
-                ) { visibleState.targetState = false } // same path back/outside-click already use
-            } else {
-                Modifier.fillMaxSize()
-            },
+            modifier = (if (scrimColor != null) Modifier.fillMaxSize().background(scrimColor) else Modifier.fillMaxSize())
+                .then(
+                    if (dismissOnScrimClick) {
+                        Modifier.clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() }
+                        ) { visibleState.targetState = false } // same path back/outside-click already use
+                    } else {
+                        Modifier
+                    }
+                ),
             contentAlignment = contentAlignment
         ) {
             AnimatedVisibility(
@@ -807,8 +817,7 @@ fun FullScreenCardViewerDialog(
 }
 
 /**
- * A centered loading indicator held back for [delayMillis], so fast loads never flash it. Used
- * as the alternative to skeleton loaders (see the Layout & Loading settings).
+ * A centered loading indicator held back for [delayMillis], so fast loads never flash it.
  *
  * [isLoading] is the real, live loading state — not just whether this composable is currently
  * mounted. A caller wrapping this in its own exit transition (a fade-out, an `AnimatedContent`

@@ -106,12 +106,11 @@ class PreferenceManager(context: Context) {
         val GRID_LARGE_SCREEN_LAYOUT = booleanPreferencesKey("grid_large_screen_layout")
         val DECK_SETS_DISPLAY_MODE = intPreferencesKey("deck_sets_display_mode")
         val TREE_LARGE_SCREEN_LAYOUT = booleanPreferencesKey("tree_large_screen_layout")
-        val GRID_LOADING_INDICATOR = booleanPreferencesKey("grid_loading_indicator")
-        val TREE_LOADING_INDICATOR = booleanPreferencesKey("tree_loading_indicator")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val DISABLE_CARD_FLIP_ANIMATIONS = booleanPreferencesKey("disable_card_flip_animations")
         val ALWAYS_OPEN_BULK_EDITOR = booleanPreferencesKey("always_open_bulk_editor")
         val SIDE_SHEET_ON_LEFT = booleanPreferencesKey("side_sheet_on_left")
+        val STARTUP_TAB = intPreferencesKey("startup_tab")
         val STOPWATCH_DISPLAY_UPDATE_SECONDS = intPreferencesKey("stopwatch_display_update_seconds")
         val SHOW_PINNED_DECKS_FIRST = booleanPreferencesKey("show_pinned_decks_first")
         val PINNED_SCREEN_DECK_SORT_MODE = intPreferencesKey("pinned_screen_deck_sort_mode")
@@ -240,12 +239,11 @@ class PreferenceManager(context: Context) {
     // Null means "never explicitly chosen" — resolved against the current window size instead
     // of a fixed default; see DeckSetsDisplayMode.resolveTreeDirection().
     val treeLargeScreenLayoutFlow: Flow<Boolean?> = dataStore.data.map { it[TREE_LARGE_SCREEN_LAYOUT] }.distinctUntilChanged()
-    val gridLoadingIndicatorFlow: Flow<Boolean> = dataStore.data.map { it[GRID_LOADING_INDICATOR] ?: true }.distinctUntilChanged()
-    val treeLoadingIndicatorFlow: Flow<Boolean> = dataStore.data.map { it[TREE_LOADING_INDICATOR] ?: true }.distinctUntilChanged()
     val reduceMotionFlow: Flow<Boolean> = dataStore.data.map { it[REDUCE_MOTION] ?: false }.distinctUntilChanged()
     val disableCardFlipAnimationsFlow: Flow<Boolean> = dataStore.data.map { it[DISABLE_CARD_FLIP_ANIMATIONS] ?: false }.distinctUntilChanged()
     val alwaysOpenBulkEditorFlow: Flow<Boolean> = dataStore.data.map { it[ALWAYS_OPEN_BULK_EDITOR] ?: false }.distinctUntilChanged()
     val sideSheetOnLeftFlow: Flow<Boolean> = dataStore.data.map { it[SIDE_SHEET_ON_LEFT] ?: false }.distinctUntilChanged()
+    val startupTabFlow: Flow<StartupTab> = dataStore.data.map { StartupTab.fromInt(it[STARTUP_TAB]) }.distinctUntilChanged()
     // Default of 1 preserves today's unconditional every-second tick for anyone who's never opened
     // this setting.
     val stopwatchDisplayUpdateSecondsFlow: Flow<Int> = dataStore.data.map { it[STOPWATCH_DISPLAY_UPDATE_SECONDS] ?: 1 }.distinctUntilChanged()
@@ -624,12 +622,11 @@ class PreferenceManager(context: Context) {
 
     suspend fun setDeckSetsDisplayMode(mode: Int) { dataStore.edit { it[DECK_SETS_DISPLAY_MODE] = mode } }
     suspend fun setTreeLargeScreenLayout(enabled: Boolean) { dataStore.edit { it[TREE_LARGE_SCREEN_LAYOUT] = enabled } }
-    suspend fun setGridLoadingIndicator(enabled: Boolean) { dataStore.edit { it[GRID_LOADING_INDICATOR] = enabled } }
-    suspend fun setTreeLoadingIndicator(enabled: Boolean) { dataStore.edit { it[TREE_LOADING_INDICATOR] = enabled } }
     suspend fun setReduceMotion(enabled: Boolean) { dataStore.edit { it[REDUCE_MOTION] = enabled } }
     suspend fun setDisableCardFlipAnimations(enabled: Boolean) { dataStore.edit { it[DISABLE_CARD_FLIP_ANIMATIONS] = enabled } }
     suspend fun setAlwaysOpenBulkEditor(enabled: Boolean) { dataStore.edit { it[ALWAYS_OPEN_BULK_EDITOR] = enabled } }
     suspend fun setSideSheetOnLeft(enabled: Boolean) { dataStore.edit { it[SIDE_SHEET_ON_LEFT] = enabled } }
+    suspend fun setStartupTab(tab: Int) { dataStore.edit { it[STARTUP_TAB] = tab } }
     suspend fun setStopwatchDisplayUpdateSeconds(seconds: Int) { dataStore.edit { it[STOPWATCH_DISPLAY_UPDATE_SECONDS] = seconds } }
     suspend fun setShowPinnedDecksFirst(enabled: Boolean) { dataStore.edit { it[SHOW_PINNED_DECKS_FIRST] = enabled } }
     suspend fun setPinnedScreenDeckSortMode(mode: Int) { dataStore.edit { it[PINNED_SCREEN_DECK_SORT_MODE] = mode } }
@@ -742,8 +739,6 @@ class PreferenceManager(context: Context) {
         ANIMATION_MODE.name to AnimationMode.NORMAL.toString(),
         DISPLAY_SETS_UNDER_DECKS.name to "true",
         GRID_LARGE_SCREEN_LAYOUT.name to "true",
-        GRID_LOADING_INDICATOR.name to "true",
-        TREE_LOADING_INDICATOR.name to "true",
         REDUCE_MOTION.name to "false",
         DISABLE_CARD_FLIP_ANIMATIONS.name to "false",
         ALWAYS_OPEN_BULK_EDITOR.name to "false",

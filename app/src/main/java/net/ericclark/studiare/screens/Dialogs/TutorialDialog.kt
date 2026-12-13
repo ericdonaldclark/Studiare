@@ -98,7 +98,11 @@ fun TutorialDialog(
 
     AnimatedDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false),
+        // See AnimatedDialog's own scrimColor doc comment — this dialog in particular is the one
+        // confirmed (via screenshot, in desktop-windowing mode) to render with no dim at all
+        // otherwise.
+        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)
     ) {
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
