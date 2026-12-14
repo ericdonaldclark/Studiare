@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
@@ -90,7 +91,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.AutoAwesomeMotion
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -497,10 +498,6 @@ fun AppNavigation(
     val navController = rememberNavController()
     val decks by viewModel.allDecks.observeAsState(initial = emptyList())
 
-    // State needed for the widescreen Collection dropdown
-    val selectedCollectionId by viewModel.selectedCollectionId.collectAsState()
-    val allCollections by viewModel.allCollectionsWithDecks.collectAsState()
-
     val contentFocusRequester = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
 
@@ -681,36 +678,44 @@ fun AppNavigation(
         if (isWideScreen) {
             Row(modifier = Modifier.fillMaxSize()) {
                 // Navigation Rail for Desktop/Tablet
-                var showCollectionDialog by remember { mutableStateOf(false) }
+                var showUniversalSearch by remember { mutableStateOf(false) }
+                var tutorialTopicToShow by remember { mutableStateOf<String?>(null) }
 
-                if (showCollectionDialog) {
-                    net.ericclark.studiare.CollectionPickerDialog(
-                        selectedCollectionId = selectedCollectionId,
-                        allCollections = allCollections,
-                        onSelectCollection = { collectionId ->
-                            viewModel.selectCollection(collectionId)
-                            showCollectionDialog = false
+                if (showUniversalSearch) {
+                    val searchCandidates = net.ericclark.studiare.screens.UI_Components.rememberSearchCandidates(viewModel) +
+                        net.ericclark.studiare.screens.UI_Components.rememberStaticSearchCandidates()
+                    val recentSearches by viewModel.recentSearches.collectAsState()
+                    net.ericclark.studiare.screens.UI_Components.UniversalSearchOverlay(
+                        candidates = searchCandidates,
+                        recentSearches = recentSearches,
+                        onClearRecentSearches = { viewModel.clearRecentSearches() },
+                        onSearchCommitted = { query -> viewModel.addRecentSearch(query) },
+                        onNavigate = { result ->
+                            net.ericclark.studiare.screens.UI_Components.navigateToSearchResult(
+                                result = result,
+                                viewModel = viewModel,
+                                navController = navController,
+                                allDecks = decks.map { it.deck },
+                                onOpenTutorialTopic = { topicId -> tutorialTopicToShow = topicId }
+                            )
                         },
-                        onEditCollections = {
-                            showCollectionDialog = false
-                            navController.navigate("collectionManager")
-                        },
-                        onDismiss = { showCollectionDialog = false }
+                        onDismiss = { showUniversalSearch = false }
                     )
+                }
+
+                tutorialTopicToShow?.let { topicId ->
+                    TutorialDialog(onDismiss = { tutorialTopicToShow = null }, startTopicId = topicId)
                 }
 
                 NavigationRail(
                     modifier = Modifier.width(90.dp),
-                    header = {
-                        val currentName = if (selectedCollectionId == null || selectedCollectionId == "UNINITIALIZED") getText(R.string.decks_all)
-                        else allCollections.find { it.collection.id == selectedCollectionId }?.collection?.name ?: getText(R.string.decks_all)
-
-                        Box(modifier = Modifier.padding(top = 16.dp, bottom = 24.dp)) {
-                            TooltipIconButton(description = currentName, onClick = { showCollectionDialog = true }) {
-                                Icon(Icons.Default.AutoAwesomeMotion, contentDescription = currentName)
-                            }
-                        }
-                    }
+                    // No header button anymore (the Collections picker moved out of the rail
+                    // entirely — it's still reachable from the Decks screen's own app bar). Items
+                    // still shouldn't start flush at the very top of the window though, so this
+                    // spacer holds them down to just below where the app bar ends (CenterAlignedTopAppBar's
+                    // default/standard height, TopAppBarSmallTokens.ContainerHeight) instead of
+                    // either the old header's position or the rail's bare top edge.
+                    header = { Spacer(Modifier.height(64.dp)) }
                 ) {
                     NavigationRailItem(
                         selected = isAtHome,
@@ -748,6 +753,15 @@ fun AppNavigation(
                         },
                         label = { Text(getText(R.string.recents)) }
                     )
+                    NavigationRailItem(
+                        selected = showUniversalSearch,
+                        onClick = { showUniversalSearch = true },
+                        icon = { Icon(Icons.Default.Search, contentDescription = getText(R.string.universal_search)) },
+                        label = { Text(getText(R.string.universal_search)) }
+                    )
+                    // Pushes Settings down to the bottom of the rail, separated from the
+                    // destination items above it.
+                    Spacer(Modifier.weight(1f))
                     NavigationRailItem(
                         selected = isAtSettingsRoot,
                         onClick = { openSettings() },

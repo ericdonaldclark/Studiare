@@ -95,6 +95,8 @@
     <string name="switch_collection">Switch Collection</string>
     <string name="grid_view">Grid View</string>
     <string name="tree_view">Tree View</string>
+    <string name="grid_view_label">Grid</string>
+    <string name="tree_view_label">Tree</string>
     <string name="edit_name">Edit Name</string>
     <string name="full_editor">Full Editor</string>
     <string name="add_custom_text">Add Custom Text</string>

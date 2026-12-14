@@ -40,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -748,9 +749,17 @@ fun DeckListScreen(
                             // so it fits the app bar's existing height and stays narrow enough to leave
                             // the title room on any screen width.
                             if (!viewModel.isLoading && expectDecks) {
+                                // Desktop and Expanded widths have enough room in this slot for the
+                                // toggle to carry its own text instead of relying on the icon alone.
+                                val showViewModeLabels = windowWidthSizeClass == WindowWidthSizeClass.Expanded ||
+                                    net.ericclark.studiare.LocalIsDesktopWidth.current
                                 ConnectedButtonGroup(
                                     items = listOf(DeckViewMode.GRID, DeckViewMode.TREE),
                                     selected = displayedDeckViewMode,
+                                    labelFor = if (showViewModeLabels) {
+                                        { mode -> if (mode == DeckViewMode.GRID) getText(R.string.grid_view_label) else getText(R.string.tree_view_label) }
+                                    } else null,
+                                    alwaysShowIcon = true,
                                     onSelected = { newMode ->
                                         pendingDeckViewMode = newMode
                                         userInitiatedDeckViewModeChange = true
@@ -841,9 +850,12 @@ fun DeckListScreen(
                         // Universal search sits just ahead of the combined Sort + Shortcuts side
                         // sheet button, on compact widths as its own icon (expanded+ widths get a
                         // small docked bar in the actions slot below instead) — both move with
-                        // the side sheet to whichever edge LocalSideSheetOnLeft picks.
+                        // the side sheet to whichever edge LocalSideSheetOnLeft picks. Suppressed
+                        // entirely on desktop-width windows: that's handled by the navigation
+                        // rail's own search entry now (see MainActivity.kt), which is reachable
+                        // from every screen, not just this one.
                         actions = {
-                            if (windowWidthSizeClass != WindowWidthSizeClass.Compact) {
+                            if (windowWidthSizeClass != WindowWidthSizeClass.Compact && !net.ericclark.studiare.LocalIsDesktopWidth.current) {
                                 net.ericclark.studiare.screens.UI_Components.UniversalSearchBar(
                                     onClick = { showUniversalSearch = true },
                                     modifier = Modifier.padding(end = 8.dp)
@@ -1016,9 +1028,19 @@ fun DeckListScreen(
                         dest: net.ericclark.studiare.PaneDestination,
                         isActivePane: Boolean,
                         visiblePaneCount: Int,
-                        availableWidth: androidx.compose.ui.unit.Dp
+                        availableWidth: androidx.compose.ui.unit.Dp,
+                        animateTileBounds: Boolean = true
                     ) {
-                        Box(Modifier.fillMaxSize()) {
+                        // clipToBounds(): availableWidth tracks targetPaneWidth (the pane's stable
+                        // end-of-transition width, not its live/animating one) for any pane still
+                        // wanted, and the real box is still mid-spring toward that same target for
+                        // most of the transition (see the call site's comment for why target and
+                        // not live) - so content here is routinely sized ahead of the box's actual
+                        // current size until the spring catches up. An exiting entry is similarly
+                        // frozen at its own settled/old width while it plays its exit animation.
+                        // Either way, this clip is what keeps that content cropped to this pane's
+                        // real, current bounds instead of bleeding into whatever's next to it.
+                        Box(Modifier.fillMaxSize().clipToBounds()) {
                             when (dest) {
                                 is net.ericclark.studiare.PaneDestination.DeckList -> {
                                     // Pane-1 content. The grid/tree toggle used to
@@ -1026,7 +1048,29 @@ fun DeckListScreen(
                                     // top app bar's navigationIcon slot instead (see
                                     // the Scaffold's topBar above), so this is just
                                     // the grid/tree content itself.
-                                    Box(Modifier.fillMaxSize()) {
+                                    //
+                                    // requiredWidth(availableWidth), not fillMaxSize(): for a pane
+                                    // that's still wanted, availableWidth is targetPaneWidth - the
+                                    // transition's stable end width, not the live/bouncing spring
+                                    // value - so the grid reflows to its final column count right
+                                    // away and animateBounds can start repositioning tiles
+                                    // immediately, throughout the whole time the box is resizing,
+                                    // instead of waiting for that resize to finish and reflowing all
+                                    // at once afterward (which read as "transition settles, then
+                                    // decks snap into place"). Using the live value instead of the
+                                    // target here once caused a different bug: the spring overshoots
+                                    // its target before settling back, and since column count is a
+                                    // plain width/deckTileWidth division with no hysteresis, that
+                                    // overshoot could cross a column boundary and back, reflowing
+                                    // the grid multiple times mid-transition (tiles visibly
+                                    // resizing/repositioning more than once). For an *exiting*
+                                    // entry, availableWidth is instead frozen at its last-settled
+                                    // value (see the call site) - either way, this content's width
+                                    // routinely doesn't match the real, live box underneath it;
+                                    // requiredWidth pins content to the width it's supposed to
+                                    // reflow for regardless, so the enclosing clipToBounds() above
+                                    // can crop the difference cleanly.
+                                    Box(Modifier.fillMaxHeight().requiredWidth(availableWidth)) {
                                         // Was a bare if/else — an instant, unanimated cut between
                                         // two entirely different composables (confirmed via reading
                                         // the code directly; the "grid<->flow crossfade" mentioned
@@ -1092,7 +1136,8 @@ fun DeckListScreen(
                                                     // which is what actually read as dropped frames/items jumping. Sizing off
                                                     // the stable target instead means only the outer AnimatedVisibility's width
                                                     // animates; the content underneath doesn't reflow mid-transition.
-                                                    availableWidth = availableWidth
+                                                    availableWidth = availableWidth,
+                                                    animateTileBounds = animateTileBounds
                                                 )
                                             } else {
                                                 DeckHierarchyTree(
@@ -1618,6 +1663,35 @@ fun DeckListScreen(
                             }
                         }
 
+                        // Deck tiles' own Modifier.animateBounds (inside DeckSetGrid's LookaheadScope)
+                        // must briefly stay off right when a NEW pane is inserted into this Row:
+                        // Compose's AnimatedVisibility forces a full subtree remeasure of the whole
+                        // Row — including an already-settled, otherwise-unchanged sibling pane's grid
+                        // — the moment a brand-new child's layout node is attached, and that forced
+                        // remeasure hits our nested LookaheadScope before it's captured a real
+                        // position for the new node, producing a momentarily negative width/height
+                        // ("width and height must be >= 0" crash in AnimateBoundsModifierKt).
+                        // Confirmed on-device: the crash fired on the very first frame after pushing
+                        // a second pane, before this grid's own availableWidth/columns had even
+                        // recomposed. Only a brand-new insertion needs this — closing a pane doesn't
+                        // attach any new node (the exiting pane was already measured before), which is
+                        // why close never crashed and doesn't need to be suppressed here. An earlier
+                        // attempt suppressed animateBounds for a whole pane's entire enter/exit
+                        // transition instead of just these couple of frames, which killed the smooth
+                        // reflow animation itself (reported as "decks jump to the wrong place, giant
+                        // gap, then snap") — same two-frame settle window DeckSetGrid's own first-mount
+                        // guard already uses, just re-triggered on every later pane insertion too.
+                        val previousRenderedPaneCount = remember { mutableIntStateOf(renderedPanes.size) }
+                        var suppressTileBoundsForNewPane by remember { mutableStateOf(false) }
+                        LaunchedEffect(renderedPanes.size) {
+                            if (renderedPanes.size > previousRenderedPaneCount.intValue) {
+                                suppressTileBoundsForNewPane = true
+                                withFrameNanos { }
+                                withFrameNanos { }
+                                suppressTileBoundsForNewPane = false
+                            }
+                            previousRenderedPaneCount.intValue = renderedPanes.size
+                        }
                         renderedPanes.sortedBy { it.order }.forEachIndexed { index, entry ->
                             val dest = entry.dest
                             key(dest.paneKey) {
@@ -1632,7 +1706,23 @@ fun DeckListScreen(
                                 val isRootDeckListPane = dest is net.ericclark.studiare.PaneDestination.DeckList
                                 androidx.compose.animation.AnimatedVisibility(
                                     visibleState = entry.visibleState,
-                                    modifier = Modifier.width(paneWidth),
+                                    // An exiting entry (targetState already false, still playing its
+                                    // exit transition) must NOT track the live, shared paneWidth: that
+                                    // value is already animating toward the *surviving* panes' new
+                                    // target the instant this entry is popped from visibleStack (e.g.
+                                    // closing pane 2-of-2 immediately retargets paneWidth to full
+                                    // width for the remaining pane too), so an exiting entry would
+                                    // snap to that same new width/position instead of shrinking away
+                                    // from its own old size - on-device this looked like the pane just
+                                    // vanishing with no visible transition at all, since it landed
+                                    // fully off-screen the moment the Row ran out of room for both
+                                    // panes at that shared width. settledPaneWidth is exactly this
+                                    // entry's own width from just before the transition started (it
+                                    // only updates once an animation finishes), so freezing an exiting
+                                    // entry at that value keeps its box the size it actually was,
+                                    // letting its fadeOut+slideOutHorizontally below do the visible
+                                    // work instead of a width snap hiding it.
+                                    modifier = Modifier.width(if (entry.visibleState.targetState) paneWidth else settledPaneWidth),
                                     // Only the root deckList pane reappearing skips this — it
                                     // re-triggers this same remember/targetState=true dance every
                                     // time this whole composable is freshly recomposed, including
@@ -1663,11 +1753,43 @@ fun DeckListScreen(
                                             )
                                     }
                                 ) {
+                                    // targetPaneWidth (the pane's stable eventual width), not the
+                                    // live spring value paneWidth and not the fully-deferred
+                                    // settledPaneWidth, for any pane still wanted (targetState
+                                    // true). The deferred settled value held the grid at its
+                                    // pre-transition column count/layout for the box's *entire*
+                                    // width-spring duration, then flipped it all in one frame once
+                                    // the spring's finishedListener fired - a visible reflow landing
+                                    // right after the box's own resize had already finished ("settles,
+                                    // then snaps"). Switching straight to the live paneWidth instead
+                                    // fixed that, but introduced a different, newly-reported bug: the
+                                    // spring visibly overshoots its target before settling back down
+                                    // (confirmed via logging - e.g. 1769 -> 1839 -> 1843 -> 1842 ->
+                                    // ... -> 1830), and since columns = availableWidth / deckTileWidth
+                                    // is a plain division with no hysteresis, that overshoot could
+                                    // cross a column-count boundary and back, making the grid
+                                    // reflow/reposition tiles several times during a single
+                                    // transition - which reads as tiles resizing/jumping rather than
+                                    // a single smooth reflow. targetPaneWidth is the stable *end*
+                                    // value for the whole transition (it only changes when the pane
+                                    // count itself changes, never mid-spring), so using it instead
+                                    // still lets the grid start reflowing immediately rather than
+                                    // waiting for the box to finish animating, but with exactly one
+                                    // column-count change per transition instead of several.
+                                    //
+                                    // An exiting entry (targetState false) keeps the settled/frozen
+                                    // values, same reasoning as the width modifier above: it must
+                                    // not reflow for a pane count/width it's no longer part of
+                                    // while it plays its own exit animation (this is also what
+                                    // avoids StudyModeSelectionScreen's breadcrumb row popping in
+                                    // mid-exit when visiblePaneCount would otherwise instantly read
+                                    // as 1 before the exiting pane has actually finished leaving).
                                     PaneContent(
                                         dest = dest,
                                         isActivePane = dest == visibleStack.last(),
-                                        visiblePaneCount = settledVisiblePaneCount,
-                                        availableWidth = settledPaneWidth
+                                        visiblePaneCount = if (entry.visibleState.targetState) visibleStack.size else settledVisiblePaneCount,
+                                        availableWidth = if (entry.visibleState.targetState) targetPaneWidth else settledPaneWidth,
+                                        animateTileBounds = !suppressTileBoundsForNewPane
                                     )
                                 }
                             }

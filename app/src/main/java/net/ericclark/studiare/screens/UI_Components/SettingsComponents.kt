@@ -548,6 +548,10 @@ internal fun <T> TypedChipGrid(
  *   square corner) shape that only looks right as part of a longer connected row. Checked buttons
  *   are unaffected — they already use the same full-round shape regardless of position. `null`
  *   (the default, every existing call site) keeps the standard position-based shapes.
+ * @param alwaysShowIcon when `iconFor` draws an icon regardless of checked state (unlike the
+ *   checked-only icons of e.g. the theme-mode group), this keeps the icon/label spacer present
+ *   on every button instead of only the checked one - otherwise the icon and label render
+ *   touching each other on unchecked buttons.
  */
 @Composable
 internal fun <T> ConnectedButtonGroup(
@@ -562,6 +566,7 @@ internal fun <T> ConnectedButtonGroup(
     perButtonModifier: Modifier = Modifier,
     enabled: Boolean = true,
     uncheckedShape: Shape? = null,
+    alwaysShowIcon: Boolean = false,
 ) {
     @Composable
     fun ButtonContent(index: Int, item: T, checked: Boolean, buttonModifier: Modifier) {
@@ -581,7 +586,7 @@ internal fun <T> ConnectedButtonGroup(
                 // Only reserve the icon slot while checked — an unchecked button has no icon
                 // at all here (same as the default-checkmark branch below), so its label sits
                 // alone and centers correctly, matching every other ConnectedButtonGroup.
-                checked && iconFor != null && labelFor != null -> {
+                (checked || alwaysShowIcon) && iconFor != null && labelFor != null -> {
                     Box(Modifier.size(ToggleButtonDefaults.IconSize)) { iconFor(item, checked) }
                     Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
                 }

@@ -84,7 +84,8 @@ fun DeckGridContent(
     onDeleteRequested: (DeckSummary) -> Unit,
     selection: SelectionController,
     useFlowLayout: Boolean = false,
-    availableWidth: androidx.compose.ui.unit.Dp? = null
+    availableWidth: androidx.compose.ui.unit.Dp? = null,
+    animateTileBounds: Boolean = true
 ) {
     val sessionActions = rememberDeckSessionActions(viewModel, navController)
 
@@ -100,7 +101,8 @@ fun DeckGridContent(
             onDeleteRequested = onDeleteRequested,
             selection = selection,
             useFlowLayout = useFlowLayout,
-            availableWidth = resolvedWidth
+            availableWidth = resolvedWidth,
+            animateTileBounds = animateTileBounds
         )
     }
 
@@ -153,7 +155,8 @@ internal fun DeckSetGrid(
     onDeleteRequested: (DeckSummary) -> Unit,
     selection: SelectionController,
     useFlowLayout: Boolean,
-    availableWidth: androidx.compose.ui.unit.Dp
+    availableWidth: androidx.compose.ui.unit.Dp,
+    animateTileBounds: Boolean = true
 ) {
     val motionScheme = MaterialTheme.motionScheme
     val density = LocalDensity.current
@@ -252,9 +255,6 @@ internal fun DeckSetGrid(
     // *first drawn frame* already uses plain, un-animated layout placement (correct immediately,
     // nothing to jump from) — animateBounds only starts covering genuine *later* reflows (column
     // count changing, etc.), which is the only case it was ever meant for.
-    var gridSettled by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { gridSettled = true }
-
     AnimatedContent(
         targetState = useFlowLayout,
         transitionSpec = {
@@ -267,6 +267,22 @@ internal fun DeckSetGrid(
         },
         label = "deckGridLayoutSwitch"
     ) { flow ->
+        // Keyed on flow, not shared across both branches: FlowArrangement and LegacyArrangement
+        // are entirely separate composable instances swapped in by this AnimatedContent (e.g. a
+        // pane push flips useFlowLayout from true to false), so whichever one mounts needs its
+        // own fresh "first frame not yet settled" flag - reusing one flag across both let the
+        // newly-mounted arrangement's tiles inherit an already-true gridSettled from the
+        // previous arrangement and get animateBounds applied from their very first frame, before
+        // LookaheadScope had captured any real position for them. That hit the
+        // Offset.Zero-fallback hazard described above, but as a negative-size Constraints crash
+        // instead of just a visual jump.
+        var firstFrameSettled by remember(flow) { mutableStateOf(false) }
+        LaunchedEffect(flow) { firstFrameSettled = true }
+        // Also gated on animateTileBounds (see its own doc above DeckSetGrid/DeckGridContent):
+        // a sibling pane entering/exiting elsewhere in the screen forces a remeasure of this
+        // grid's subtree too, which crashes animateBounds even when this grid's own content and
+        // width haven't changed.
+        val gridSettled = firstFrameSettled && animateTileBounds
         if (flow) {
             FlowArrangement(
                 boundsTransform = boundsTransform,
