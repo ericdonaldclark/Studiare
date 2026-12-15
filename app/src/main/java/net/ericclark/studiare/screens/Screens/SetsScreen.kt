@@ -279,6 +279,7 @@ fun SetManagerScreen(
         BackHandler(enabled = !isPane, onBack = navigateUp)
 
         val screenTitle = stringResource(R.string.deck_sets_title_format, parentDeck.deck.name)
+        val setsSortTabLabel = getText(R.string.sets_sort_tab_label)
 
         if (isPane) {
             // Report chrome to the owning Scaffold instead of drawing our own.
@@ -286,13 +287,10 @@ fun SetManagerScreen(
                 onChromeChanged(
                     PaneChrome(
                         title = { Text(screenTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        sheetButton = {
-                            net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
-                                onClick = { sortShortcutsSheetTab = if (sortShortcutsSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
-                            )
-                        },
                         suppressShortcutsButton = true,
-                        screenId = ShortcutScreen.SETS
+                        screenId = ShortcutScreen.SETS,
+                        sortContent = deckSortContent,
+                        sortTabLabel = setsSortTabLabel
                     )
                 )
             }
@@ -933,16 +931,7 @@ fun SetManagerScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetHost(
-                        viewModel = viewModel,
-                        screenId = ShortcutScreen.SETS,
-                        sheetTab = sortShortcutsSheetTab,
-                        onTabChange = { sortShortcutsSheetTab = it },
-                        onDismiss = { sortShortcutsSheetTab = null },
-                        padding = PaddingValues(0.dp),
-                        sortContent = deckSortContent,
-                        title = getText(R.string.sets)
-                    ) { innerPadding -> paneContent(innerPadding) }
+                    paneContent(PaddingValues(0.dp))
                     SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
                 }
             }

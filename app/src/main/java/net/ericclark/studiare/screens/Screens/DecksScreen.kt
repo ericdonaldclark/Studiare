@@ -24,6 +24,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
@@ -68,6 +71,7 @@ import net.ericclark.studiare.ui.theme.*
 import net.ericclark.studiare.data.*
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.MaterialTheme.shapes
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -119,7 +123,10 @@ fun DeckListScreen(
     var showBulkDeleteSessionsDialog by remember { mutableStateOf<List<net.ericclark.studiare.data.ActiveSession>?>(null) }
     var showAdvancedSelectionDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
-    var sortShortcutsSheetTab by remember { mutableStateOf<net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab?>(null) }
+    // Whether the merged Options sheet (one icon, far right of the app bar - see
+    // ModalOptionsSheet below) is open. Replaces separate per-column sheet state now that Decks'
+    // own sort and whatever pane is open share a single sheet instead of each drawing its own.
+    var optionsSheetOpen by remember { mutableStateOf(false) }
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
     BackHandler(fabMenuExpanded) { fabMenuExpanded = false }
     DisposableEffect(Unit) { onDispose { fabMenuExpanded = false } }
@@ -263,7 +270,7 @@ fun DeckListScreen(
         net.ericclark.studiare.screens.Dialogs.DeckSortContent(
             currentSortMode = deckSortMode,
             showPinnedFirst = showPinnedFirst,
-            onDismiss = { sortShortcutsSheetTab = null },
+            onDismiss = { optionsSheetOpen = false },
             onSortModeSelected = { viewModel.setDeckSortMode(it) },
             onShowPinnedFirstChange = { viewModel.setShowPinnedDecksFirst(it) }
         )
@@ -686,59 +693,80 @@ fun DeckListScreen(
     val focusRequester = remember { FocusRequester() }
 
     // --- UI Structure ---
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        topBar = {
-            val paneStackForChrome by viewModel.paneStack.collectAsState()
-            // Was a bare `if`, swapping chrome instantly with no animation at all — invisible
-            // regardless of how the pane body itself animated (confirmed via a real on-device
-            // PerfDebug check: entering Study Hub by button press goes through this pane path,
-            // and its app-bar swap was the one piece not sliding, while the keyboard-shortcut
-            // path — the real NavHost route, bypassing this entirely — already slid correctly).
-            // Mirrors the pane body's own proven AnimatedContent transitionSpec above exactly
-            // (same durations/easing/direction), so the chrome now moves with the body instead
-            // of cutting ahead of it.
-            AnimatedContent(
-                targetState = paneStackForChrome.size > 1,
-                transitionSpec = {
-                    if (!targetState && !transitionSettled) {
-                        // NavHost itself is still mid-transition into this screen — that
-                        // transition already owns this motion; don't double it with our own
-                        // slide (same reasoning as the pane body's own AnimatedContent above).
-                        androidx.compose.animation.EnterTransition.None togetherWith ExitTransition.None
-                    } else if (targetState) {
-                        // Forward: a deeper pane becomes active — slide + fade in from the right.
-                        (fadeIn(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
-                            slideInHorizontally(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { fullWidth -> fullWidth / 4 }) togetherWith
-                            (fadeOut(animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) +
-                                slideOutHorizontally(animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) { fullWidth -> -fullWidth / 4 })
-                    } else {
-                        // Backward: returning to the deck-list chrome — slide + fade in from the left.
-                        (fadeIn(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
-                            slideInHorizontally(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { fullWidth -> -fullWidth / 4 }) togetherWith
-                            (fadeOut(animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) +
-                                slideOutHorizontally(animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) { fullWidth -> fullWidth / 4 })
-                    }
-                },
-                label = "decksTopBarChromeTransition"
-            ) { deep ->
-                if (deep) {
-                    // A deeper pane is active — show its chrome instead of the deck-list chrome.
-                    CustomTopAppBar(
-                        viewModel = viewModel,
-                        screenId = activePaneChrome.screenId,
-                        title = activePaneChrome.title,
-                        navigationIcon = {
-                            TooltipIconButton(description = getText(R.string.back), onClick = { viewModel.popPane() }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back))
-                            }
-                        },
-                        actions = activePaneChrome.actions,
-                        suppressShortcutsButton = activePaneChrome.suppressShortcutsButton,
-                        sheetButton = activePaneChrome.sheetButton
-                    )
-                } else {
+    // Desktop-width 2-column split state, shared between the top app bar (split into two headers
+    // side by side, no visible divider between them) and the body's Row further down (the real
+    // divider/drag handle lives there) - computed once here so both agree on exactly the same
+    // column 1 width at every instant, including mid-drag and mid-animation.
+    val isDesktopWidth = net.ericclark.studiare.LocalIsDesktopWidth.current
+    val motionScheme = MaterialTheme.motionScheme
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val screenWidth = maxWidth
+        val minPaneWidth = 320.dp // matches DeckGridContent's own GridCells.Adaptive minSize
+        val dividerThickness = androidx.compose.material3.DividerDefaults.Thickness
+        // Snap stops for column 1's width: stop k shows exactly k whole deck-tile columns
+        // (mirrors DeckSetGrid's own width->column formula in DecksScreenLayouts.kt, run in
+        // reverse), generated only while column 2 still keeps at least minPaneWidth - "the other
+        // side has at least one column of content" per the user's own framing of the requirement.
+        val column1SnapWidths = remember(screenWidth, dimensions.deckTileWidth, dimensions.spacingLarge, dimensions.paddingLarge) {
+            buildList {
+                var k = 1
+                while (true) {
+                    val width = dimensions.deckTileWidth * k + dimensions.spacingLarge * (k - 1) + dimensions.paddingLarge * 2
+                    if (screenWidth - dividerThickness - width < minPaneWidth) break
+                    add(width)
+                    k++
+                }
+            }
+        }
+        // Desktop width, and wide enough for a real split - otherwise Decks just fills the
+        // screen, same as the narrow/phone layout.
+        val showSplitColumns = isDesktopWidth && column1SnapWidths.isNotEmpty()
+        // Persisted as a stop *index* (not a raw width) so a later window resize re-snaps to the
+        // same relative stop instead of landing on an oddball width - see
+        // decksColumnSplitStopFlow's own doc comment. -1 is reserved for a future explicit
+        // column-count toggle to collapse this split outright; dragging doesn't write it yet.
+        val savedStop by viewModel.decksColumnSplitStop.collectAsState()
+        var column1Width by remember(column1SnapWidths) {
+            val clampedStop = savedStop.coerceIn(0, column1SnapWidths.lastIndex.coerceAtLeast(0))
+            mutableStateOf(if (column1SnapWidths.isEmpty()) minPaneWidth else column1SnapWidths[clampedStop])
+        }
+        // The REAL box width animates via animateDpAsState (animatedColumn1Width) - but content
+        // (availableWidth passed to PaneContent) is sized off the stable TARGET column1Width, not
+        // that live/animating value. This is deliberate, not an oversight: feeding a live spring
+        // value straight into grid/column math is exactly the bug this screen's transition jank
+        // came from before (the spring briefly overshoots its target, and since column count is a
+        // plain width/deckTileWidth division with no hysteresis, that overshoot could cross a
+        // column boundary and back, reflowing the grid several times instead of once). Sizing
+        // content off the stable target instead still lets it reflow immediately rather than
+        // waiting for the box to finish resizing, but with exactly one column-count change per
+        // drag/resize instead of several - clipToBounds() in PaneContent crops whatever gap this
+        // leaves between content and the real, still-animating box underneath it.
+        val animatedColumn1Width by androidx.compose.animation.core.animateDpAsState(
+            targetValue = column1Width,
+            animationSpec = motionScheme.defaultSpatialSpec(),
+            label = "column1Width"
+        )
+        val column2Width = (screenWidth - dividerThickness - column1Width).coerceAtLeast(minPaneWidth)
+        val density = androidx.compose.ui.platform.LocalDensity.current
+
+        // The single shared Options sheet button - always part of whichever single, full-width
+        // app bar is currently showing (DecksChromeBar's own slot when no pane is open,
+        // PaneChromeBar's when one is) - never a separate floating element outside the bar.
+        @Composable
+        fun OptionsSheetButton() {
+            net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
+                onClick = { optionsSheetOpen = !optionsSheetOpen },
+                modifier = Modifier.withShortcut(Key.A, "A", id = "decks.sort") {
+                    optionsSheetOpen = !optionsSheetOpen
+                }
+            )
+        }
+
+        // The Decks-screen chrome (grid/tree toggle, collection switcher, search, sort/shortcuts)
+        // - this is the single, full-width top app bar shown whenever no pane is open (swapped
+        // for PaneChromeBar below via AnimatedContent when one is - there is only ever one bar).
+        @Composable
+        fun DecksChromeBar() {
                     CustomTopAppBar(
                         viewModel = viewModel,
                         screenId = ShortcutScreen.DECKS,
@@ -862,36 +890,134 @@ fun DeckListScreen(
                                 )
                             }
                         },
-                        // Import/Export moved into the Add Deck FAB's menu; the combined
-                        // Sort + Shortcuts side sheet button stays directly in the app bar on
-                        // every layout (no more overflow menu).
+                        // Import/Export moved into the Add Deck FAB's menu; the shared Options
+                        // sheet button stays directly in the app bar on every layout (no more
+                        // overflow menu).
                         sheetButton = {
                             if (windowWidthSizeClass == WindowWidthSizeClass.Compact) {
                                 net.ericclark.studiare.screens.UI_Components.UniversalSearchIcon(onClick = { showUniversalSearch = true })
                             }
-                            net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
-                                onClick = { sortShortcutsSheetTab = if (sortShortcutsSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT },
-                                modifier = Modifier.withShortcut(Key.A, "A", id = "decks.sort") {
-                                    sortShortcutsSheetTab = if (sortShortcutsSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT
-                                }
-                            )
+                            OptionsSheetButton()
                         },
                         suppressShortcutsButton = true
                     )
+        }
+
+        // The active pane's own chrome (back button, title, actions) - factored out the same way
+        // as DecksChromeBar above. There is only ever ONE app bar, spanning the full screen width
+        // regardless of whether the body is split into two columns - it swaps between this and
+        // DecksChromeBar via AnimatedContent below, the same way it already did on narrow width.
+        // (An earlier attempt split the bar itself into two side-by-side boxes matching the
+        // body's column split - that left a blank gap whenever column 2 had nothing open, so it
+        // was dropped in favor of always using this single full-width swap.)
+        @Composable
+        fun PaneChromeBar() {
+            CustomTopAppBar(
+                viewModel = viewModel,
+                screenId = activePaneChrome.screenId,
+                title = activePaneChrome.title,
+                navigationIcon = {
+                    TooltipIconButton(description = getText(R.string.back), onClick = { viewModel.popPane() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back))
+                    }
+                },
+                actions = activePaneChrome.actions,
+                suppressShortcutsButton = activePaneChrome.suppressShortcutsButton,
+                sheetButton = {
+                    activePaneChrome.sheetButton()
+                    OptionsSheetButton()
+                }
+            )
+        }
+
+        // --- UI Structure ---
+        Scaffold(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        topBar = {
+            val paneStackForChrome by viewModel.paneStack.collectAsState()
+            // Was a bare `if`, swapping chrome instantly with no animation at all — invisible
+            // regardless of how the pane body itself animated (confirmed via a real on-device
+            // PerfDebug check: entering Study Hub by button press goes through this pane path,
+            // and its app-bar swap was the one piece not sliding, while the keyboard-shortcut
+            // path — the real NavHost route, bypassing this entirely — already slid correctly).
+            // Mirrors the pane body's own proven AnimatedContent transitionSpec above exactly
+            // (same durations/easing/direction), so the chrome now moves with the body instead
+            // of cutting ahead of it.
+            AnimatedContent(
+                targetState = paneStackForChrome.size > 1,
+                transitionSpec = {
+                    if (!targetState && !transitionSettled) {
+                        // NavHost itself is still mid-transition into this screen — that
+                        // transition already owns this motion; don't double it with our own
+                        // slide (same reasoning as the pane body's own AnimatedContent above).
+                        androidx.compose.animation.EnterTransition.None togetherWith ExitTransition.None
+                    } else if (targetState) {
+                        // Forward: a deeper pane becomes active — slide + fade in from the right.
+                        (fadeIn(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                            slideInHorizontally(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { fullWidth -> fullWidth / 4 }) togetherWith
+                            (fadeOut(animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) +
+                                slideOutHorizontally(animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) { fullWidth -> -fullWidth / 4 })
+                    } else {
+                        // Backward: returning to the deck-list chrome — slide + fade in from the left.
+                        (fadeIn(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                            slideInHorizontally(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { fullWidth -> -fullWidth / 4 }) togetherWith
+                            (fadeOut(animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) +
+                                slideOutHorizontally(animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) { fullWidth -> fullWidth / 4 })
+                    }
+                },
+                label = "decksTopBarChromeTransition"
+            ) { deep ->
+                if (deep) {
+                    PaneChromeBar()
+                } else {
+                    DecksChromeBar()
                 }
             }
         }
     ) { padding ->
-        net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetHost(
-            viewModel = viewModel,
-            screenId = ShortcutScreen.DECKS,
-            sheetTab = sortShortcutsSheetTab,
-            onTabChange = { sortShortcutsSheetTab = it },
-            onDismiss = { sortShortcutsSheetTab = null },
-            padding = padding,
-            sortContent = deckSortContent,
-            title = getText(R.string.decks)
-        ) { padding ->
+        // The merged Options sheet - Home's own sort always, the active pane's sort when one is
+        // open (labeled per PaneChrome.sortTabLabel), and one Shortcuts tab covering both
+        // screens' bindings. Built here (rather than per-column) since it's one sheet shared by
+        // the whole screen, opened by the one button in the app bar above.
+        run {
+            val paneStackForSheet by viewModel.paneStack.collectAsState()
+            val paneOpen = paneStackForSheet.size > 1
+            val homeTab = net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
+                id = "home",
+                icon = Icons.Default.Sort,
+                label = getText(R.string.home_sort_tab_label),
+                content = deckSortContent
+            )
+            val paneSortContent = activePaneChrome.sortContent
+            val paneTab = if (paneOpen && paneSortContent != null) {
+                net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
+                    id = "pane",
+                    icon = Icons.Default.Sort,
+                    label = activePaneChrome.sortTabLabel,
+                    content = paneSortContent
+                )
+            } else null
+            val shortcutsTab = net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
+                id = "shortcuts",
+                icon = Icons.Default.Keyboard,
+                label = getText(R.string.session_sheet_tab_keyboard),
+                content = {
+                    KeyboardShortcutsContent(
+                        viewModel = viewModel,
+                        currentScreen = ShortcutScreen.DECKS,
+                        extraScreens = if (paneTab != null) listOf(activePaneChrome.screenId) else emptyList(),
+                        listMaxHeight = 2000.dp
+                    )
+                }
+            )
+            net.ericclark.studiare.screens.UI_Components.ModalOptionsSheet(
+                isOpen = optionsSheetOpen,
+                onDismiss = { optionsSheetOpen = false },
+                tabs = listOfNotNull(homeTab, paneTab, shortcutsTab)
+            )
+        }
+
         val createDeckKey = resolveShortcutKey(LocalShortcutRemaps.current, "decks.create_new", Key.N)
         Column(
             modifier = Modifier
@@ -1009,20 +1135,17 @@ fun DeckListScreen(
 
                     val paneStack by viewModel.paneStack.collectAsState()
 
-                    val visibleStack = paneStack.takeLast(2) // placeholder, replaced below
-
                     // One back-handler pops the deepest layer, regardless of what it is.
                     androidx.activity.compose.BackHandler(enabled = paneStack.size > 1) {
                         viewModel.popPane()
                     }
 
                     // Renders a single pane's content. Factored out so it can be called both from
-                    // the wide-layout Row below (several panes shown side by side at once) and
-                    // from the narrow-layout AnimatedContent further down (exactly one pane on
-                    // screen, crossfading to the next) without duplicating this ~230-line block.
-                    // isActivePane/visiblePaneCount/availableWidth replace what used to be direct
-                    // references to the Row's own visibleStack/targetPaneWidth, since this no
-                    // longer always runs inside that Row's scope.
+                    // the wide-layout 2-column Row below and from the narrow-layout AnimatedContent
+                    // further down (exactly one pane on screen, crossfading to the next) without
+                    // duplicating this ~230-line block. isActivePane/visiblePaneCount/availableWidth
+                    // replace what used to be direct references to the Row's own state, since this
+                    // doesn't always run inside that Row's scope.
                     @Composable
                     fun PaneContent(
                         dest: net.ericclark.studiare.PaneDestination,
@@ -1031,15 +1154,11 @@ fun DeckListScreen(
                         availableWidth: androidx.compose.ui.unit.Dp,
                         animateTileBounds: Boolean = true
                     ) {
-                        // clipToBounds(): availableWidth tracks targetPaneWidth (the pane's stable
-                        // end-of-transition width, not its live/animating one) for any pane still
-                        // wanted, and the real box is still mid-spring toward that same target for
-                        // most of the transition (see the call site's comment for why target and
-                        // not live) - so content here is routinely sized ahead of the box's actual
-                        // current size until the spring catches up. An exiting entry is similarly
-                        // frozen at its own settled/old width while it plays its exit animation.
-                        // Either way, this clip is what keeps that content cropped to this pane's
-                        // real, current bounds instead of bleeding into whatever's next to it.
+                        // clipToBounds(): column 1's width animates (animatedColumn1Width) while
+                        // this content is pinned to the *target* width via requiredWidth below, so
+                        // the grid reflows to its final column count immediately rather than
+                        // waiting for the box to finish resizing - this clip crops the difference
+                        // cleanly instead of letting it bleed into column 2.
                         Box(Modifier.fillMaxSize().clipToBounds()) {
                             when (dest) {
                                 is net.ericclark.studiare.PaneDestination.DeckList -> {
@@ -1048,28 +1167,6 @@ fun DeckListScreen(
                                     // top app bar's navigationIcon slot instead (see
                                     // the Scaffold's topBar above), so this is just
                                     // the grid/tree content itself.
-                                    //
-                                    // requiredWidth(availableWidth), not fillMaxSize(): for a pane
-                                    // that's still wanted, availableWidth is targetPaneWidth - the
-                                    // transition's stable end width, not the live/bouncing spring
-                                    // value - so the grid reflows to its final column count right
-                                    // away and animateBounds can start repositioning tiles
-                                    // immediately, throughout the whole time the box is resizing,
-                                    // instead of waiting for that resize to finish and reflowing all
-                                    // at once afterward (which read as "transition settles, then
-                                    // decks snap into place"). Using the live value instead of the
-                                    // target here once caused a different bug: the spring overshoots
-                                    // its target before settling back, and since column count is a
-                                    // plain width/deckTileWidth division with no hysteresis, that
-                                    // overshoot could cross a column boundary and back, reflowing
-                                    // the grid multiple times mid-transition (tiles visibly
-                                    // resizing/repositioning more than once). For an *exiting*
-                                    // entry, availableWidth is instead frozen at its last-settled
-                                    // value (see the call site) - either way, this content's width
-                                    // routinely doesn't match the real, live box underneath it;
-                                    // requiredWidth pins content to the width it's supposed to
-                                    // reflow for regardless, so the enclosing clipToBounds() above
-                                    // can crop the difference cleanly.
                                     Box(Modifier.fillMaxHeight().requiredWidth(availableWidth)) {
                                         // Was a bare if/else — an instant, unanimated cut between
                                         // two entirely different composables (confirmed via reading
@@ -1127,7 +1224,7 @@ fun DeckListScreen(
                                                     displaySetsUnderDecks,
                                                     onDeleteRequested = { showDeleteDialog = it },
                                                     selection = selection,
-                                                    useFlowLayout = shouldUseFlowLayout(gridLargeScreenLayout, windowWidthSizeClass, visiblePaneCount),
+                                                    useFlowLayout = shouldUseFlowLayout(gridLargeScreenLayout, windowWidthSizeClass),
                                                     // The *settled* pane width, not the live `paneWidth` this content actually
                                                     // sits inside (that one is still mid-spring right when a pane opens/closes).
                                                     // Column/flow math keyed off the live width forced a full relayout on every
@@ -1479,12 +1576,18 @@ fun DeckListScreen(
                                             sets = setsForDeck,
                                             viewModel = viewModel,
                                             isPane = true,
-                                            // Sets can nest arbitrarily deep, so on a narrow
-                                            // phone (exactly one pane visible) this is the one
-                                            // place a multi-level jump-back actually matters -
-                                            // the wide layout already shows every ancestor's
-                                            // own pane side by side instead.
-                                            showBreadcrumbsInPane = visiblePaneCount == 1,
+                                            // Sets can nest arbitrarily deep, so a multi-level
+                                            // jump-back matters whenever this pane's own ancestors
+                                            // aren't each visible as their own column: always true
+                                            // on a narrow phone (exactly one pane visible), and
+                                            // also true in the wide 2-column layout whenever this
+                                            // is column 2 and there's at least one hidden
+                                            // intermediate pane between it and column 1 (the
+                                            // Decks root) - paneStack.size > 2 means exactly that,
+                                            // since column 1/2 only ever show paneStack's first
+                                            // and last entries (paneStackSetManagerAncestors walks
+                                            // the full logical paneStack regardless).
+                                            showBreadcrumbsInPane = visiblePaneCount == 1 || paneStack.size > 2,
                                             onNavigateHomeInPane = { viewModel.popToPane("deckList") },
                                             onNavigateToDeckInPane = { deckId -> viewModel.popToPane("set:$deckId") },
                                             onChromeChanged = { chrome ->
@@ -1505,7 +1608,9 @@ fun DeckListScreen(
                                             viewModel = viewModel,
                                             autoOpen = dest.autoOpen,
                                             isPane = true,
-                                            showBreadcrumbsInPane = visiblePaneCount == 1,
+                                            // See the SetManager branch above for why this isn't
+                                            // just visiblePaneCount == 1.
+                                            showBreadcrumbsInPane = visiblePaneCount == 1 || paneStack.size > 2,
                                             onNavigateHomeInPane = { viewModel.popToPane("deckList") },
                                             onNavigateToDeckInPane = { deckId -> viewModel.popToPane("set:$deckId") },
                                             onChromeChanged = { chrome ->
@@ -1525,54 +1630,12 @@ fun DeckListScreen(
                         }
                     }
 
-                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val minPaneWidth = 320.dp // matches DeckGridContent's own GridCells.Adaptive minSize
-                        // Multiple panes only from the desktop width up; below it, one pane fills the screen.
-                        // Shared with MainActivity's own nav-rail-vs-bottom-bar decision, rather than
-                        // each recomputing the same DESKTOP_MIN_WIDTH_DP check independently.
-                        val maxVisiblePanes = if (net.ericclark.studiare.LocalIsDesktopWidth.current) (maxWidth / minPaneWidth).toInt().coerceIn(1, 3) else 1
-                        val visibleStack = paneStack.takeLast(maxVisiblePanes)
-
-                        // Explicit, animated widths instead of Modifier.weight(1f): weight changes
-                        // snap instantly, so opening/closing a pane used to make every *other*,
-                        // already-visible pane jump to its new width in one frame while only the
-                        // pane actually entering/exiting got a smooth transition. Same fix pattern
-                        // as the tree's Miller-column widths in NavigationDrawer.kt.
-                        val motionScheme = MaterialTheme.motionScheme
-                        val dividerCount = (visibleStack.size - 1).coerceAtLeast(0)
-                        val targetPaneWidth = (maxWidth - androidx.compose.material3.DividerDefaults.Thickness * dividerCount) / visibleStack.size.coerceAtLeast(1)
-                        // The width passed to pane *content* (availableWidth below) as "settled":
-                        // it only catches up to targetPaneWidth once paneWidth's own animation
-                        // actually finishes, instead of jumping there the instant the target
-                        // changes. Content that sizes itself off targetPaneWidth directly (e.g.
-                        // DeckGridContent's column count) would otherwise reflow for the pane's
-                        // *future* width while the pane's own box (sized by the still-animating
-                        // paneWidth below) hasn't grown/shrunk to match yet — overlapping and
-                        // wrapping content inside a box that's still the old size. Closing a pane
-                        // (e.g. 2 panes -> 1) was the most visible case: the surviving pane's grid
-                        // used to immediately re-flow for the full final width while its box was
-                        // still mid-animation at half that width.
-                        var settledPaneWidth by remember { mutableStateOf(targetPaneWidth) }
-                        // Same idea as settledPaneWidth, for visiblePaneCount: shouldUseFlowLayout()
-                        // (and anything else keyed off pane count) needs to keep seeing the OLD
-                        // count — and therefore the OLD layout mode — until the box has actually
-                        // finished resizing to match, not flip the instant a pane opens/closes.
-                        // Without this, DeckGridContent's own internal grid<->flow crossfade used
-                        // to start immediately while still being measured against the stale,
-                        // not-yet-settled availableWidth above, which is what the remaining
-                        // overlap/wrap glitch on pane-close turned out to be.
-                        var settledVisiblePaneCount by remember { mutableIntStateOf(visibleStack.size) }
-                        val paneWidth by androidx.compose.animation.core.animateDpAsState(
-                            targetValue = targetPaneWidth,
-                            animationSpec = motionScheme.defaultSpatialSpec(),
-                            label = "paneWidth",
-                            finishedListener = {
-                                settledPaneWidth = it
-                                settledVisiblePaneCount = visibleStack.size
-                            }
-                        )
-
-                        if (maxVisiblePanes == 1) {
+                    Box(Modifier.fillMaxSize()) {
+                        // isDesktopWidth/screenWidth/column1SnapWidths/showSplitColumns/
+                        // column1Width/animatedColumn1Width/column2Width/coroutineScope/density
+                        // are all hoisted above the Scaffold call (shared with the split top app
+                        // bar) - see that declaration block's own comment for why.
+                        if (!isDesktopWidth) {
                             // Narrow/phone layout: exactly one pane is ever on screen.
                             // AnimatedContent instead of the Row below — both the outgoing and
                             // incoming pane's content are composed in the SAME Box bounds during
@@ -1617,183 +1680,138 @@ fun DeckListScreen(
                                         dest = dest,
                                         isActivePane = dest.paneKey == currentTop?.paneKey,
                                         visiblePaneCount = 1,
-                                        availableWidth = maxWidth
+                                        availableWidth = screenWidth
                                     )
                                 }
                             }
                         } else {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                        // Panes still composed for this frame: everything visibleStack wants, plus
-                        // any pane that was just scrolled out of the visible window (closed, or
-                        // pushed past maxVisiblePanes) but hasn't finished its own exit animation
-                        // yet. Deriving this directly from visibleStack — as the code used to —
-                        // drops a closed pane from the Row the instant it's popped, which never
-                        // gives its AnimatedVisibility a chance to play; it just vanishes (this is
-                        // the "can't do that" limitation the narrow-layout comment above describes
-                        // for this exact Row approach). order is assigned once, when a pane first
-                        // appears, so an exiting pane keeps its original place in the Row instead
-                        // of jumping to the end.
-                        // A rendered pane's identity and animation state, keyed on its stable
-                        // paneKey rather than its (potentially shifting) index in visibleStack.
-                        class PaneRowEntry(val dest: net.ericclark.studiare.PaneDestination, val order: Int) {
-                            val visibleState = androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true }
-                        }
-
-                        val renderedPanes = remember { androidx.compose.runtime.mutableStateListOf<PaneRowEntry>() }
-                        val nextOrder = remember { intArrayOf(0) }
-                        LaunchedEffect(visibleStack) {
-                            val wantedKeys = visibleStack.map { it.paneKey }.toSet()
-                            for (dest in visibleStack) {
-                                if (renderedPanes.none { it.dest.paneKey == dest.paneKey }) {
-                                    renderedPanes.add(PaneRowEntry(dest, nextOrder[0]++))
-                                }
-                            }
-                            for (entry in renderedPanes) {
-                                // Also revives a pane that's reopened while still mid-exit (rapid
-                                // close-then-reopen) instead of leaving it stuck animating out.
-                                entry.visibleState.targetState = entry.dest.paneKey in wantedKeys
-                            }
-                        }
-                        // Prune panes once their exit animation has actually finished.
-                        LaunchedEffect(renderedPanes.size) {
-                            snapshotFlow {
-                                renderedPanes.filter { !it.visibleState.targetState && it.visibleState.isIdle }
-                            }.collect { done ->
-                                if (done.isNotEmpty()) renderedPanes.removeAll(done)
-                            }
-                        }
-
-                        // Deck tiles' own Modifier.animateBounds (inside DeckSetGrid's LookaheadScope)
-                        // must briefly stay off right when a NEW pane is inserted into this Row:
-                        // Compose's AnimatedVisibility forces a full subtree remeasure of the whole
-                        // Row — including an already-settled, otherwise-unchanged sibling pane's grid
-                        // — the moment a brand-new child's layout node is attached, and that forced
-                        // remeasure hits our nested LookaheadScope before it's captured a real
-                        // position for the new node, producing a momentarily negative width/height
-                        // ("width and height must be >= 0" crash in AnimateBoundsModifierKt).
-                        // Confirmed on-device: the crash fired on the very first frame after pushing
-                        // a second pane, before this grid's own availableWidth/columns had even
-                        // recomposed. Only a brand-new insertion needs this — closing a pane doesn't
-                        // attach any new node (the exiting pane was already measured before), which is
-                        // why close never crashed and doesn't need to be suppressed here. An earlier
-                        // attempt suppressed animateBounds for a whole pane's entire enter/exit
-                        // transition instead of just these couple of frames, which killed the smooth
-                        // reflow animation itself (reported as "decks jump to the wrong place, giant
-                        // gap, then snap") — same two-frame settle window DeckSetGrid's own first-mount
-                        // guard already uses, just re-triggered on every later pane insertion too.
-                        val previousRenderedPaneCount = remember { mutableIntStateOf(renderedPanes.size) }
-                        var suppressTileBoundsForNewPane by remember { mutableStateOf(false) }
-                        LaunchedEffect(renderedPanes.size) {
-                            if (renderedPanes.size > previousRenderedPaneCount.intValue) {
-                                suppressTileBoundsForNewPane = true
-                                withFrameNanos { }
-                                withFrameNanos { }
-                                suppressTileBoundsForNewPane = false
-                            }
-                            previousRenderedPaneCount.intValue = renderedPanes.size
-                        }
-                        renderedPanes.sortedBy { it.order }.forEachIndexed { index, entry ->
-                            val dest = entry.dest
-                            key(dest.paneKey) {
-                                if (index > 0) {
-                                    androidx.compose.material3.VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                }
-
-                                // Whether this is the root deckList pane reappearing — must be
-                                // checked against the pane's own *type*, not its position in
-                                // visibleStack (see the narrow-layout AnimatedContent branch above
-                                // for the phone-width equivalent of this same concern).
-                                val isRootDeckListPane = dest is net.ericclark.studiare.PaneDestination.DeckList
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visibleState = entry.visibleState,
-                                    // An exiting entry (targetState already false, still playing its
-                                    // exit transition) must NOT track the live, shared paneWidth: that
-                                    // value is already animating toward the *surviving* panes' new
-                                    // target the instant this entry is popped from visibleStack (e.g.
-                                    // closing pane 2-of-2 immediately retargets paneWidth to full
-                                    // width for the remaining pane too), so an exiting entry would
-                                    // snap to that same new width/position instead of shrinking away
-                                    // from its own old size - on-device this looked like the pane just
-                                    // vanishing with no visible transition at all, since it landed
-                                    // fully off-screen the moment the Row ran out of room for both
-                                    // panes at that shared width. settledPaneWidth is exactly this
-                                    // entry's own width from just before the transition started (it
-                                    // only updates once an animation finishes), so freezing an exiting
-                                    // entry at that value keeps its box the size it actually was,
-                                    // letting its fadeOut+slideOutHorizontally below do the visible
-                                    // work instead of a width snap hiding it.
-                                    modifier = Modifier.width(if (entry.visibleState.targetState) paneWidth else settledPaneWidth),
-                                    // Only the root deckList pane reappearing skips this — it
-                                    // re-triggers this same remember/targetState=true dance every
-                                    // time this whole composable is freshly recomposed, including
-                                    // when NavHost pops back to the deckList route from elsewhere,
-                                    // which was stacking a second entrance on top of (and visually
-                                    // overriding) NavHost's own popEnterTransition. The root pane's
-                                    // appearance is already fully owned by that outer page-level
-                                    // transition, so it gets none here. This wide-layout path keeps
-                                    // several simultaneous side-by-side panes, which is a genuinely
-                                    // different pattern from the narrow-layout single-pane replace
-                                    // above, so it isn't affected by that branch's exit-animation fix.
-                                    enter = if (isRootDeckListPane) {
-                                        androidx.compose.animation.EnterTransition.None
-                                    } else {
-                                        fadeIn(animationSpec = androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
-                                            slideInHorizontally(
-                                                animationSpec = androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                                                initialOffsetX = { fullWidth -> fullWidth / 4 }
-                                            )
-                                    },
-                                    exit = if (isRootDeckListPane) {
-                                        androidx.compose.animation.ExitTransition.None
-                                    } else {
-                                        fadeOut(animationSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) +
-                                            slideOutHorizontally(
-                                                animationSpec = androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing),
-                                                targetOffsetX = { fullWidth -> fullWidth / 4 }
-                                            )
-                                    }
-                                ) {
-                                    // targetPaneWidth (the pane's stable eventual width), not the
-                                    // live spring value paneWidth and not the fully-deferred
-                                    // settledPaneWidth, for any pane still wanted (targetState
-                                    // true). The deferred settled value held the grid at its
-                                    // pre-transition column count/layout for the box's *entire*
-                                    // width-spring duration, then flipped it all in one frame once
-                                    // the spring's finishedListener fired - a visible reflow landing
-                                    // right after the box's own resize had already finished ("settles,
-                                    // then snaps"). Switching straight to the live paneWidth instead
-                                    // fixed that, but introduced a different, newly-reported bug: the
-                                    // spring visibly overshoots its target before settling back down
-                                    // (confirmed via logging - e.g. 1769 -> 1839 -> 1843 -> 1842 ->
-                                    // ... -> 1830), and since columns = availableWidth / deckTileWidth
-                                    // is a plain division with no hysteresis, that overshoot could
-                                    // cross a column-count boundary and back, making the grid
-                                    // reflow/reposition tiles several times during a single
-                                    // transition - which reads as tiles resizing/jumping rather than
-                                    // a single smooth reflow. targetPaneWidth is the stable *end*
-                                    // value for the whole transition (it only changes when the pane
-                                    // count itself changes, never mid-spring), so using it instead
-                                    // still lets the grid start reflowing immediately rather than
-                                    // waiting for the box to finish animating, but with exactly one
-                                    // column-count change per transition instead of several.
-                                    //
-                                    // An exiting entry (targetState false) keeps the settled/frozen
-                                    // values, same reasoning as the width modifier above: it must
-                                    // not reflow for a pane count/width it's no longer part of
-                                    // while it plays its own exit animation (this is also what
-                                    // avoids StudyModeSelectionScreen's breadcrumb row popping in
-                                    // mid-exit when visiblePaneCount would otherwise instantly read
-                                    // as 1 before the exiting pane has actually finished leaving).
+                        // Desktop width: always exactly 2 columns, per Material 3's own
+                        // list-detail guidance (it caps at 2 panes, deeper navigation stays inside
+                        // the detail pane's own back-stack/breadcrumb trail rather than spawning a
+                        // 3rd+ column) - this is also what let the per-pane width/column-count jank
+                        // this session spent so long on just go away: column 1 is permanently
+                        // PaneDestination.DeckList and never enters/exits/resizes-due-to-a-sibling,
+                        // and column 2 is always paneStack.last() - a placeholder when that's still
+                        // just DeckList (nothing drilled into yet), real content otherwise - both
+                        // crossfading in place via a single AnimatedContent exactly like the
+                        // narrow-layout single-pane branch above. No more N simultaneous
+                        // side-by-side panes each needing to react to every other one's width
+                        // animation, and column 2 never disappears, so there's no layout this
+                        // screen can be in where a user sees only column 1 at desktop width.
+                        if (!showSplitColumns) {
+                            // Window's too narrow for a real 2-column split at this density -
+                            // Decks simply fills the width, same as the narrow layout.
+                            PaneContent(
+                                dest = net.ericclark.studiare.PaneDestination.DeckList,
+                                isActivePane = true,
+                                visiblePaneCount = 1,
+                                availableWidth = screenWidth
+                            )
+                        } else {
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                Box(Modifier.width(animatedColumn1Width).fillMaxHeight()) {
                                     PaneContent(
-                                        dest = dest,
-                                        isActivePane = dest == visibleStack.last(),
-                                        visiblePaneCount = if (entry.visibleState.targetState) visibleStack.size else settledVisiblePaneCount,
-                                        availableWidth = if (entry.visibleState.targetState) targetPaneWidth else settledPaneWidth,
-                                        animateTileBounds = !suppressTileBoundsForNewPane
+                                        dest = net.ericclark.studiare.PaneDestination.DeckList,
+                                        isActivePane = paneStack.last() is net.ericclark.studiare.PaneDestination.DeckList,
+                                        visiblePaneCount = 2,
+                                        availableWidth = column1Width
                                     )
                                 }
+
+                                // Draggable divider - same pattern as CrosswordMode's own side-sheet
+                                // drag handle (CrosswordMode.kt): a generous full-height hit target
+                                // for the gesture, but only a small centered pill is drawn, so it
+                                // reads as "drag from that spot" rather than "drag the whole
+                                // divider line." Drag previews a width anywhere between the first
+                                // and last snap stop; releasing snaps to whichever stop is nearest,
+                                // like Gmail's resizable list/reading-pane split.
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .width(24.dp)
+                                        .draggable(
+                                            orientation = Orientation.Horizontal,
+                                            state = rememberDraggableState { delta ->
+                                                column1Width = (column1Width + with(density) { delta.toDp() })
+                                                    .coerceIn(column1SnapWidths.first(), column1SnapWidths.last())
+                                            },
+                                            onDragStopped = {
+                                                val nearest = column1SnapWidths.minByOrNull { kotlin.math.abs((it - column1Width).value) }
+                                                    ?: column1SnapWidths.first()
+                                                column1Width = nearest
+                                                val idx = column1SnapWidths.indexOf(nearest)
+                                                coroutineScope.launch { viewModel.setDecksColumnSplitStop(idx) }
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    Box(
+                                        modifier = Modifier
+                                            .width(4.dp)
+                                            .height(48.dp)
+                                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp))
+                                    )
+                                }
+
+                                Box(Modifier.weight(1f).fillMaxHeight()) {
+                                    val lastDest = paneStack.last()
+                                    AnimatedContent(
+                                        targetState = lastDest,
+                                        transitionSpec = {
+                                            // Column 2 never shows DeckList's real grid/tree content
+                                            // (that's always column 1) - when lastDest is DeckList,
+                                            // the content lambda below renders the "nothing
+                                            // selected" placeholder instead, so every transition
+                                            // here is either into/out of that placeholder or a
+                                            // genuine drill-in/drill-out between two non-root panes.
+                                            val forward = targetState.paneKey != initialState.paneKey &&
+                                                paneStack.indexOfFirst { it.paneKey == targetState.paneKey } >
+                                                paneStack.indexOfFirst { it.paneKey == initialState.paneKey }
+                                            if (forward) {
+                                                (fadeIn(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                                                    slideInHorizontally(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { fullWidth -> fullWidth / 4 }) togetherWith
+                                                    (fadeOut(animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) +
+                                                        slideOutHorizontally(animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) { fullWidth -> -fullWidth / 4 })
+                                            } else {
+                                                (fadeIn(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
+                                                    slideInHorizontally(animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { fullWidth -> -fullWidth / 4 }) togetherWith
+                                                    (fadeOut(animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) +
+                                                        slideOutHorizontally(animationSpec = tween(200, easing = androidx.compose.animation.core.FastOutLinearInEasing)) { fullWidth -> fullWidth / 4 })
+                                            }
+                                        },
+                                        label = "column2Transition"
+                                    ) { dest ->
+                                        if (dest is net.ericclark.studiare.PaneDestination.DeckList) {
+                                            Column(
+                                                modifier = Modifier.fillMaxSize(),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.TouchApp,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(40.dp)
+                                                )
+                                                Spacer(Modifier.height(12.dp))
+                                                Text(
+                                                    text = getText(R.string.decks_column2_placeholder),
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        } else {
+                                            PaneContent(
+                                                dest = dest,
+                                                isActivePane = dest.paneKey == lastDest.paneKey,
+                                                visiblePaneCount = 2,
+                                                availableWidth = column2Width
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        }
                         }
                         }
                     }
@@ -1939,7 +1957,7 @@ fun DeckListScreen(
                 }
             }
         }
-        }
+    }
     }
 
     showDeleteDialog?.let { deckToDelete ->

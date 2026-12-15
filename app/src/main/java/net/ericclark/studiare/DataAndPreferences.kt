@@ -164,6 +164,11 @@ class PreferenceManager(context: Context) {
         val TAG_NORMALIZATION = stringPreferencesKey("tag_normalization")
         val SELECTED_COLLECTION_ID = stringPreferencesKey("selected_collection_id")
         val DECK_VIEW_MODE = intPreferencesKey("deck_view_mode")
+        // Desktop-width Decks grid's 2-column split: which snap stop (column-1 width expressed as
+        // a whole deck-tile-column count) the user last dragged to, or -1 for "collapsed to a
+        // single full-width column" — see DecksScreen.kt's wide-layout Row. Never a raw dp value,
+        // so the same relative stop re-applies if the window (and so the stop list) resizes later.
+        val DECKS_COLUMN_SPLIT_STOP = intPreferencesKey("decks_column_split_stop")
 
         // Study Hub active-session sort/grouping (global, same for every deck)
         val GROUP_BY_CATEGORY = booleanPreferencesKey("group_by_category")
@@ -296,6 +301,11 @@ class PreferenceManager(context: Context) {
     }.distinctUntilChanged()
     val deckViewModeFlow: Flow<Int> = dataStore.data.map { preferences ->
         preferences[DECK_VIEW_MODE] ?: 0 // 0 for GRID, 1 for TREE
+    }.distinctUntilChanged()
+    // Defaults to 1 (the second stop, i.e. 2 whole deck-tile columns in column 1) rather than 0 —
+    // a brand-new user's first 2-column split shouldn't be the narrowest possible one.
+    val decksColumnSplitStopFlow: Flow<Int> = dataStore.data.map { preferences ->
+        preferences[DECKS_COLUMN_SPLIT_STOP] ?: 1
     }.distinctUntilChanged()
 
     // Study Hub active-session sort/grouping (global, same for every deck)
@@ -434,6 +444,11 @@ class PreferenceManager(context: Context) {
     suspend fun setDeckViewMode(mode: Int) {
         dataStore.edit { settings ->
             settings[DECK_VIEW_MODE] = mode
+        }
+    }
+    suspend fun setDecksColumnSplitStop(stop: Int) {
+        dataStore.edit { settings ->
+            settings[DECKS_COLUMN_SPLIT_STOP] = stop
         }
     }
 
@@ -760,6 +775,7 @@ class PreferenceManager(context: Context) {
         HAS_PROMPTED_WHISPER_MODEL.name to "false",
         DECK_SORT_MODE.name to DeckSortMode.A_TO_Z.value.toString(),
         DECK_VIEW_MODE.name to "0",
+        DECKS_COLUMN_SPLIT_STOP.name to "1",
         GROUP_BY_CATEGORY.name to "true",
         GROUP_BY_MODE.name to "true",
         CATEGORY_SORT_MODE.name to GroupSortMode.MOST_RECENT.value.toString(),

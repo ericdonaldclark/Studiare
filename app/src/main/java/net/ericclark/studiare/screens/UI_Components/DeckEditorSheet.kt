@@ -182,7 +182,13 @@ private fun DeckEditorSheetModal(
                 sortContent = sortContent,
                 settingsContent = settingsContent,
                 title = title,
-                modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
+                // Same fix as ModalOptionsSheet/SessionSheetModal: this Dialog's own window isn't
+                // padded away from the status bar / desktop-windowing caption bar automatically.
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.captionBar)
+                    .padding(dimensions.paddingLarge)
             )
         }
     }

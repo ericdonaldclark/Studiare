@@ -429,6 +429,11 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     }
     val deckViewMode: StateFlow<Int> = preferenceManager.deckViewModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    val decksColumnSplitStop: StateFlow<Int> = preferenceManager.decksColumnSplitStopFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 1)
+    fun setDecksColumnSplitStop(stop: Int) {
+        viewModelScope.launch { preferenceManager.setDecksColumnSplitStop(stop) }
+    }
 
     // --- Study Hub active-session sort/grouping (global, same for every deck) ---
     val groupByCategory: StateFlow<Boolean> = preferenceManager.groupByCategoryFlow

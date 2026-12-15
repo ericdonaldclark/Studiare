@@ -41,6 +41,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import coil.compose.AsyncImage
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -287,6 +290,23 @@ fun AnimatedDialog(
         onDismissRequest = { visibleState.targetState = false },
         properties = properties
     ) {
+        val view = LocalView.current
+        val dialogWindow = remember(view) {
+            var current: Any? = view
+            while (current != null) {
+                if (current is DialogWindowProvider) {
+                    return@remember current.window
+                }
+                current = (current as? android.view.View)?.parent
+            }
+            null
+        }
+        SideEffect {
+            dialogWindow?.let { window ->
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+            }
+        }
+
         // A Compose Dialog opens its own Android Window, drawn above the activity's — so the
         // debug WindowSizeOverlay (normally placed once at the activity's top level) is invisible
         // behind any open dialog unless it's also drawn inside this window. Wrapping content in a
@@ -656,6 +676,23 @@ fun FullScreenCardViewerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false)
     ) {
+        val view = LocalView.current
+        val dialogWindow = remember(view) {
+            var current: Any? = view
+            while (current != null) {
+                if (current is DialogWindowProvider) {
+                    return@remember current.window
+                }
+                current = (current as? android.view.View)?.parent
+            }
+            null
+        }
+        SideEffect {
+            dialogWindow?.let { window ->
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+            }
+        }
+
         Box(modifier = Modifier.fillMaxSize().background(containerColor)) {
             Column(
                 modifier = Modifier

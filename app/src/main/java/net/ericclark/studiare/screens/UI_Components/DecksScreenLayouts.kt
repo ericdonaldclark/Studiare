@@ -63,16 +63,16 @@ internal fun fabBottomClearance(dimensions: StudiareDimensions): androidx.compos
     dimensions.paddingLarge + 80.dp + dimensions.paddingMedium
 
 /**
- * Only use the flowing layout (sets beside their deck) when the deck-list pane has the screen to
- * itself; once another pane opens and shares the width, fall back to the legacy grid (sets below
- * decks, in a scrollable row).
+ * Use the flowing layout (sets beside their deck) whenever it's enabled in settings and the
+ * window isn't compact-width - this no longer depends on whether column 2 is sharing the width
+ * (it used to fall back to the legacy grid whenever a second pane was open), per the user's own
+ * call: the setting alone should decide, not how many columns happen to be on screen.
  */
 internal fun shouldUseFlowLayout(
     gridLargeScreenLayout: Boolean,
-    windowWidthSizeClass: WindowWidthSizeClass,
-    visiblePaneCount: Int
+    windowWidthSizeClass: WindowWidthSizeClass
 ): Boolean =
-    gridLargeScreenLayout && windowWidthSizeClass != WindowWidthSizeClass.Compact && visiblePaneCount <= 1
+    gridLargeScreenLayout && windowWidthSizeClass != WindowWidthSizeClass.Compact
 
 @Composable
 fun DeckGridContent(

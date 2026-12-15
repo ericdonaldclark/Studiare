@@ -866,6 +866,11 @@
     <string name="open_template_editor">Open Template Editor</string>
     <string name="export_decks">All Decks</string>
     <string name="no_decks_yet">No decks yet.</string>
+    <string name="decks_column2_placeholder">Select a deck to see more</string>
+    <string name="options">Options</string>
+    <string name="home_sort_tab_label">Home Sort</string>
+    <string name="sets_sort_tab_label">Sets Sort</string>
+    <string name="sessions_sort_tab_label">Sessions Sort</string>
     <string name="create_or_import_to_start">Create one or import to start.</string>
     <string name="delete_deck_question">Delete Deck?</string>
     <string name="delete_deck_confirm">Are you sure you want to delete \"%1$s\"? This cannot be undone.</string>

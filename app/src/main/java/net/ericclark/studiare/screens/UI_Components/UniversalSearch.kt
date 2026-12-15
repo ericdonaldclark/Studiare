@@ -255,6 +255,10 @@ fun UniversalSearchOverlay(
         onDismiss()
     }
 
+    val isDesktop = net.ericclark.studiare.LocalIsDesktopWidth.current
+    val safeTopInset = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+    val topPadding = if (isDesktop) maxOf(safeTopInset, 40.dp) else safeTopInset
+
     AnimatedDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false)
@@ -273,8 +277,8 @@ fun UniversalSearchOverlay(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .windowInsetsPadding(WindowInsets.captionBar)
+                    .padding(top = topPadding)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

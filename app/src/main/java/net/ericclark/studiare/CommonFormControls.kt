@@ -438,7 +438,12 @@ data class PaneChrome(
     // Mirrors CustomTopAppBar's own sheetButton param - the pane's single side-sheet-opening icon,
     // moved here (out of [actions]) so CustomTopAppBar can place it on whichever edge
     // LocalSideSheetOnLeft picks.
-    val sheetButton: @Composable () -> Unit = {}
+    val sheetButton: @Composable () -> Unit = {},
+    // The pane's own Sort tab content, reported up so the owning Scaffold can merge it into one
+    // shared Options sheet instead of the pane drawing its own side sheet. Null means this pane
+    // has nothing to sort. [sortTabLabel] is the tab's display name (e.g. "Sets Sort").
+    val sortContent: (@Composable () -> Unit)? = null,
+    val sortTabLabel: String = ""
 )
 
 /**

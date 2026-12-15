@@ -191,7 +191,14 @@ private fun SessionSheetModal(
                 sheetTab = sheetTab,
                 onTabChange = onTabChange,
                 onClose = onDismiss,
-                modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
+                // Same fix as ModalOptionsSheet: this Dialog's own window doesn't get padded away
+                // from the status bar / desktop-windowing caption bar automatically, so without
+                // this the tab row and close button render under that chrome.
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.captionBar)
+                    .padding(dimensions.paddingLarge)
             )
         }
     }
