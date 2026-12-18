@@ -1,6 +1,7 @@
 package net.ericclark.studiare.screens.Dialogs
 
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import net.ericclark.studiare.DialogSection
 import net.ericclark.studiare.StudiareSwitch
 import androidx.compose.foundation.border
@@ -104,6 +105,12 @@ fun TutorialDialog(
         // otherwise.
         scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)
     ) {
+        // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Card capped at a
+        // fraction of the full window height can otherwise poke up under the desktop chrome.
+        Box(
+            modifier = Modifier.fillMaxSize().padding(top = rememberDesktopSafeDialogTopPadding()),
+            contentAlignment = Alignment.Center
+        ) {
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -162,6 +169,7 @@ fun TutorialDialog(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -2,6 +2,7 @@ package net.ericclark.studiare.screens.Dialogs
 
 import net.ericclark.studiare.TooltipFilledTonalIconButton
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import net.ericclark.studiare.ConfirmationDialog
 import net.ericclark.studiare.TooltipIconButton
 import androidx.compose.foundation.background
@@ -528,6 +529,12 @@ fun AdvancedDeckEditorDialog(
     }
 
     AnimatedDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Card capped at a
+        // fraction of the full window height can otherwise poke up under the desktop chrome.
+        Box(
+            modifier = Modifier.fillMaxSize().padding(top = rememberDesktopSafeDialogTopPadding()),
+            contentAlignment = Alignment.Center
+        ) {
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -814,6 +821,7 @@ fun AdvancedDeckEditorDialog(
                 }
             }
         }
+        }
     }
 
     if (showNameDialog) {
@@ -928,6 +936,12 @@ fun ApplyTemplateToDecksDialog(
     val dimensions = LocalStudiareDimensions.current
     val selected = remember { mutableStateOf<Set<String>>(emptySet()) }
     AnimatedDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Surface capped at a
+        // fraction of the full window height can otherwise poke up under the desktop chrome.
+        Box(
+            modifier = Modifier.fillMaxSize().padding(top = rememberDesktopSafeDialogTopPadding()),
+            contentAlignment = Alignment.Center
+        ) {
         Surface(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -980,6 +994,7 @@ fun ApplyTemplateToDecksDialog(
                     ) { Text(getText(R.string.apply)) }
                 }
             }
+        }
         }
     }
 }

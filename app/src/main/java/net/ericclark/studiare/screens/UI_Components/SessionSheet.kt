@@ -191,14 +191,19 @@ private fun SessionSheetModal(
                 sheetTab = sheetTab,
                 onTabChange = onTabChange,
                 onClose = onDismiss,
-                // Same fix as ModalOptionsSheet: this Dialog's own window doesn't get padded away
-                // from the status bar / desktop-windowing caption bar automatically, so without
-                // this the tab row and close button render under that chrome.
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .windowInsetsPadding(WindowInsets.captionBar)
-                    .padding(dimensions.paddingLarge)
+                // Same fix as ModalOptionsSheet/UniversalSearch: AnimatedDialog's own
+                // decorFitsSystemWindows(false) fix makes the real inset available, but some
+                // desktop/emulator environments still report captionBar as 0dp even then, so this
+                // also guarantees a minimum top offset rather than trusting the inset alone.
+                modifier = run {
+                    val isDesktopForInsets = net.ericclark.studiare.LocalIsDesktopWidth.current
+                    val safeTopInsetForSheet = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+                    val sheetTopPadding = if (isDesktopForInsets) maxOf(safeTopInsetForSheet, 40.dp) else safeTopInsetForSheet
+                    Modifier
+                        .fillMaxSize()
+                        .padding(top = sheetTopPadding)
+                        .padding(dimensions.paddingLarge)
+                }
             )
         }
     }

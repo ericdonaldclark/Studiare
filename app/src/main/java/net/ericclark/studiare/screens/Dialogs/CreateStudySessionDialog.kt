@@ -619,6 +619,19 @@ fun CreateStudySessionDialog(
     }
 
     AnimatedDialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        // This Card is centered and sized as a fraction (0.95f) of the *full* window height, not
+        // anchored to the top edge like the side sheets - so a bare percentage-based height isn't
+        // enough on its own in desktop-windowing mode: a 95%-tall card centered in the full window
+        // height can still have its top edge poke up under the window's caption bar, since the
+        // small leftover margin at the very top isn't guaranteed to be at least as tall as that
+        // chrome. Reserving real top space first (same guaranteed-minimum pattern as
+        // ModalOptionsSheet/UniversalSearch/etc.), then centering the Card within what's left,
+        // ensures the Card's own 0.95f is computed against space that already excludes the chrome,
+        // rather than against the full, unclipped window height.
+        Box(
+            modifier = Modifier.fillMaxSize().padding(top = rememberDesktopSafeDialogTopPadding()),
+            contentAlignment = Alignment.Center
+        ) {
         Card(
             modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.95f),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
@@ -766,6 +779,7 @@ fun CreateStudySessionDialog(
                     StartSessionButton(onStart = startSession, enabled = isButtonEnabled, dimensions = dimensions)
                 }
             }
+        }
         }
     }
 }

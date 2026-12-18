@@ -367,14 +367,17 @@ fun ModalOptionsSheet(
             // the whole screen height here), so unlike the main Activity content it doesn't
             // automatically get inset-padded away from the status bar or - in Android's
             // desktop-windowing/freeform mode - the window's own caption bar (the title bar with
-            // minimize/maximize/close). Same fix as UniversalSearch's overlay for the same reason:
-            // both insets need padding explicitly here, or the title/close button render under
-            // that chrome instead of below it.
+            // minimize/maximize/close). Same fix as UniversalSearch's overlay: AnimatedDialog's own
+            // decorFitsSystemWindows(false) fix makes the real inset value available, but some
+            // desktop/emulator environments still report captionBar as 0dp even then, so this also
+            // guarantees a minimum top offset on desktop width rather than trusting the inset alone.
+            val isDesktopForInsets = net.ericclark.studiare.LocalIsDesktopWidth.current
+            val safeTopInsetForSheet = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+            val sheetTopPadding = if (isDesktopForInsets) maxOf(safeTopInsetForSheet, 40.dp) else safeTopInsetForSheet
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .windowInsetsPadding(WindowInsets.captionBar)
+                    .padding(top = sheetTopPadding)
                     .padding(dimensions.paddingLarge)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {

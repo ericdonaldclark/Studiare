@@ -22,5 +22,6 @@ todo.json*
 /.kotlin/sessions/*
 /keystore.properties.example
 /CLAUDE.md
+/AGENTS.md
 /.claude/settings.json
 /.kotlin/errors/*

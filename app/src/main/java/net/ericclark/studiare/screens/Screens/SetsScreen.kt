@@ -15,10 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -32,13 +28,6 @@ import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ChecklistRtl
 import androidx.compose.material.icons.filled.FilterAlt
@@ -73,16 +62,12 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import net.ericclark.studiare.*
 import net.ericclark.studiare.R
-import net.ericclark.studiare.highlightFlash
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.*
 import net.ericclark.studiare.ui.theme.*
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -103,10 +88,7 @@ import androidx.activity.compose.BackHandler
 import net.ericclark.studiare.screens.Dialogs.ManualSetEditorDialog
 import net.ericclark.studiare.screens.Dialogs.SetCreationAction
 import net.ericclark.studiare.screens.Dialogs.SetCreationDialogHost
-import net.ericclark.studiare.screens.UI_Components.DeckListItem
-import net.ericclark.studiare.screens.UI_Components.SetListItem
 import net.ericclark.studiare.screens.UI_Components.StaggeredFabMenuItem
-import net.ericclark.studiare.screens.UI_Components.rememberDeckSessionActions
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -135,14 +117,13 @@ fun SetManagerScreen(
     var sortShortcutsSheetTab by remember { mutableStateOf<net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab?>(null) }
     var showBulkDeleteDialog by remember { mutableStateOf<List<DeckSummary>?>(null) }
     var showAdvancedSelectionDialog by remember { mutableStateOf(false) }
-    val sessionActions = rememberDeckSessionActions(viewModel, navController)
     val selection = net.ericclark.studiare.screens.UI_Components.rememberSelectionController()
     BackHandler(enabled = selection.inSelectionMode) { selection.exit() }
 
-    // Universal search's "jump to set" hand-off — same shape as the card one in
-    // DeckEditorScreen.kt/SimpleEditorScreen.kt, but against this grid's own LazyGridState.
-    val setsLazyGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-    var highlightedSetId by remember { mutableStateOf<String?>(null) }
+    // Universal search's "jump to set" hand-off is now handled inside the shared DeckGridContent
+    // component itself (keyed off highlightScreenId = "set:$parentId" below), the same way the
+    // Decks screen's own grid already does it - no separate scroll state/highlighted-id tracking
+    // needed here anymore.
 
     // Same global sort settings the Decks screen's own sort button/dialog use - already applied to
     // this same deck's sets when they're shown nested under it there (groupedAndSortedDecks), so
@@ -302,18 +283,6 @@ fun SetManagerScreen(
         val paneContent: @Composable (PaddingValues) -> Unit = { padding ->
             val sortedSets = remember(sets, deckSortMode, showPinnedFirst) {
                 sets.sortedWith(viewModel.getDeckComparator(deckSortMode, showPinnedFirst))
-            }
-            val setsScrollDensity = LocalDensity.current
-            LaunchedEffect(parentDeck.deck.id, sortedSets) {
-                val pendingHighlightSetId = viewModel.consumePendingHighlight("set:${parentDeck.deck.id}") ?: return@LaunchedEffect
-                val index = sortedSets.indexOfFirst { it.deck.id == pendingHighlightSetId }
-                if (index >= 0) {
-                    // Negative scrollOffset leaves a gap above the tile instead of scrolling it
-                    // flush against the very top of the screen/app bar.
-                    val marginPx = with(setsScrollDensity) { 32.dp.toPx() }.roundToInt()
-                    setsLazyGridState.animateScrollToItem(index, scrollOffset = -marginPx)
-                    highlightedSetId = pendingHighlightSetId
-                }
             }
             // Every id currently on screen — the top-level sets plus (when shown) each one's own
             // child sets — used for Select All's scope. Resolving a selected id back to a Deck for
@@ -502,158 +471,51 @@ fun SetManagerScreen(
                             }
                         }
                     } else {
-                        LazyVerticalGrid(
-                            state = setsLazyGridState,
-                            columns = GridCells.Adaptive(minSize = 320.dp),
-                            contentPadding = PaddingValues(
-                                start = dimensions.paddingLarge,
-                                end = dimensions.paddingLarge,
-                                top = dimensions.paddingLarge,
-                                bottom = dimensions.paddingLarge
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(dimensions.spacingLarge),
-                            horizontalArrangement = Arrangement.spacedBy(dimensions.spacingLarge)
-                        ) {
-                            itemsIndexed(sortedSets) { index, set ->
-                                val subSets =
-                                    allDecksWithCards.filter { it.deck.parentDeckId == set.deck.id }
-                                val childSetsCount = subSets.size
-
-                                Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                                    DeckListItem(
-                                        deck = set,
-                                        dimensions = dimensions,
-                                        modifier = Modifier.highlightFlash(highlightedSetId == set.deck.id, dimensions.cornerRadiusMedium),
-                                        setsCount = childSetsCount,
-                                        onStudy = { autoOpen ->
-                                            if (isPane) {
-                                                viewModel.pushPaneAfter("set:${parentDeck.deck.id}", net.ericclark.studiare.PaneDestination.StudyModeSelection(set.deck.id, autoOpen))
-                                            } else {
-                                                val route =
-                                                    if (autoOpen != null) "studyModeSelection/${set.deck.id}?autoOpen=$autoOpen" else "studyModeSelection/${set.deck.id}"
-                                                if (set.totalCards > 0) navController.navigate(route)
-                                            }
-                                        },
-                                        onEdit = { setToEdit = set },
-                                        onDelete = { showDeleteDialog = set },
-                                        onManageSets = {
-                                            if (isPane) {
-                                                viewModel.pushPaneAfter("set:${parentDeck.deck.id}", net.ericclark.studiare.PaneDestination.SetManager(set.deck.id))
-                                            } else {
-                                                navController.navigate("setManager/${set.deck.id}")
-                                            }
-                                        },
-                                        onTogglePin = { viewModel.toggleDeckPinned(set.deck) },
-                                        showManageSetsButton = true,
-                                        tapOpensStudy = true,
-                                        index = index,
-                                        activeSession = sessionActions.latestFor(set.deck.id),
-                                        onResumeSession = { sessionActions.resume(it) },
-                                        onRestartSession = { sessionActions.restart(it) },
-                                        onCreateSession = { sessionActions.startNewSession(set.deck.id) },
-                                        selected = selection.isSelected(set.deck.id),
-                                        selectionMode = selection.inSelectionMode,
-                                        onToggleSelect = { selection.toggle(set.deck.id) },
-                                        onLongClick = { selection.enterWith(set.deck.id) }
-                                    )
-
-                                    AnimatedVisibility(
-                                        visible = subSets.isNotEmpty() && displaySetsUnderDecks,
-                                        enter = slideInVertically() + fadeIn() + expandVertically(),
-                                        exit = slideOutVertically() + fadeOut() + shrinkVertically()
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = dimensions.paddingSmall)
-                                        ) {
-                                            val listState = rememberLazyListState()
-
-                                            LazyRow(
-                                                state = listState,
-                                                horizontalArrangement = Arrangement.spacedBy(
-                                                    dimensions.spacingSmall
-                                                )
-                                            ) {
-                                                items(subSets) { subset ->
-                                                    val subsetSummary = DeckSummary(subset.deck, subset.cards.size)
-                                                    SetListItem(
-                                                        deck = subsetSummary,
-                                                        dimensions = dimensions,
-                                                        onStudy = { autoOpen ->
-                                                            if (isPane) {
-                                                                viewModel.pushPaneAfter("set:${parentDeck.deck.id}", net.ericclark.studiare.PaneDestination.StudyModeSelection(subset.deck.id, autoOpen))
-                                                            } else {
-                                                                val route =
-                                                                    if (autoOpen != null) "studyModeSelection/${subset.deck.id}?autoOpen=$autoOpen" else "studyModeSelection/${subset.deck.id}"
-                                                                if (subset.cards.isNotEmpty()) navController.navigate(
-                                                                    route
-                                                                )
-                                                            }
-                                                        },
-                                                        onEdit = { setToEdit = subsetSummary },
-                                                        onDelete = { showDeleteDialog = subsetSummary },
-                                                        onTogglePin = { viewModel.toggleDeckPinned(subset.deck) },
-                                                        onManageSets = {
-                                                            if (isPane) {
-                                                                viewModel.pushPaneAfter("set:${parentDeck.deck.id}", net.ericclark.studiare.PaneDestination.SetManager(subset.deck.id))
-                                                            } else {
-                                                                navController.navigate("setManager/${subset.deck.id}")
-                                                            }
-                                                        },
-                                                        activeSession = sessionActions.latestFor(subset.deck.id),
-                                                        onResumeSession = { sessionActions.resume(it) },
-                                                        onRestartSession = { sessionActions.restart(it) },
-                                                        onCreateSession = { sessionActions.startNewSession(subset.deck.id) },
-                                                        selected = selection.isSelected(subset.deck.id),
-                                                        selectionMode = selection.inSelectionMode,
-                                                        onToggleSelect = { selection.toggle(subset.deck.id) },
-                                                        onLongClick = { selection.enterWith(subset.deck.id) }
-                                                    )
-                                                }
-                                            }
-
-                                            if (subSets.size > 1) {
-                                                val currentIndex by rememberCarouselIndicatorIndex(listState)
-
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth()
-                                                        .padding(top = dimensions.paddingSmall),
-                                                    horizontalArrangement = Arrangement.Center,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    subSets.indices.forEach { index ->
-                                                        val isSelected = index == currentIndex
-                                                        val width by animateDpAsState(
-                                                            targetValue = if (isSelected) 24.dp else 8.dp,
-                                                            animationSpec = spring(
-                                                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                                stiffness = Spring.StiffnessLow
-                                                            ),
-                                                            label = "dotWidth"
-                                                        )
-                                                        val color by animateColorAsState(
-                                                            targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                                                alpha = 0.3f
-                                                            ),
-                                                            label = "dotColor"
-                                                        )
-
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .padding(horizontal = 4.dp)
-                                                                .size(width = width, height = 8.dp)
-                                                                .clip(CircleShape)
-                                                                .background(color)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                        // Same grid component the Decks screen itself uses (DeckGridContent, in
+                        // DecksScreenLayouts.kt) - column count, tile width, and the "sub-sets in
+                        // a carousel below each tile" behavior all come from that one shared
+                        // implementation now, instead of a hand-maintained second copy here that
+                        // kept drifting out of sync with it (320.dp guess, then a stretching
+                        // GridCells.Adaptive, each a different mismatch). Navigation differs from
+                        // the Decks screen's own call (pane-stack anchored at "set:$parentId"
+                        // instead of "deckList", and top-level items are sets so "edit" opens
+                        // this screen's own ManualSetEditorDialog instead of the deck editor) -
+                        // that's exactly what onStudyTopLevel/onEditTopLevel/onManageSetsTopLevel
+                        // exist to let each caller say for itself.
+                        val setGroups = remember(sortedSets, allDecksWithCards) {
+                            sortedSets.map { set ->
+                                set to allDecksWithCards
+                                    .filter { it.deck.parentDeckId == set.deck.id }
+                                    .map { DeckSummary(it.deck, it.cards.size) }
                             }
                         }
+                        net.ericclark.studiare.screens.UI_Components.DeckGridContent(
+                            deckGroups = setGroups,
+                            dimensions = dimensions,
+                            navController = navController,
+                            viewModel = viewModel,
+                            displaySetsUnderDecks = displaySetsUnderDecks,
+                            onDeleteRequested = { showDeleteDialog = it },
+                            selection = selection,
+                            onStudyTopLevel = { set, autoOpen ->
+                                if (isPane) {
+                                    viewModel.pushPaneAfter("set:${parentDeck.deck.id}", net.ericclark.studiare.PaneDestination.StudyModeSelection(set.deck.id, autoOpen))
+                                } else {
+                                    val route =
+                                        if (autoOpen != null) "studyModeSelection/${set.deck.id}?autoOpen=$autoOpen" else "studyModeSelection/${set.deck.id}"
+                                    if (set.totalCards > 0) navController.navigate(route)
+                                }
+                            },
+                            onEditTopLevel = { set -> setToEdit = set },
+                            onManageSetsTopLevel = { set ->
+                                if (isPane) {
+                                    viewModel.pushPaneAfter("set:${parentDeck.deck.id}", net.ericclark.studiare.PaneDestination.SetManager(set.deck.id))
+                                } else {
+                                    navController.navigate("setManager/${set.deck.id}")
+                                }
+                            },
+                            highlightScreenId = "set:${parentDeck.deck.id}"
+                        )
                     }
                 }
 

@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -206,6 +208,12 @@ fun AutomaticSetCreatorDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Card capped at a
+        // fraction of the full window height can otherwise poke up under the desktop chrome.
+        Box(
+            modifier = Modifier.fillMaxSize().padding(top = rememberDesktopSafeDialogTopPadding()),
+            contentAlignment = Alignment.Center
+        ) {
         Card(
             modifier = Modifier.fillMaxHeight(0.9f).widthIn(min = 280.dp, max = 560.dp),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
@@ -353,6 +361,7 @@ fun AutomaticSetCreatorDialog(
             }
             }
         }
+        }
     }
 }
 
@@ -373,6 +382,12 @@ fun CardRangeSelectionDialog(
     var selectedStartCardId by rememberSaveable { mutableStateOf<String?>(null) }
 
     AnimatedDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Scaffold capped at a
+        // fraction of the full window height can otherwise poke up under the desktop chrome.
+        Box(
+            modifier = Modifier.fillMaxSize().padding(top = rememberDesktopSafeDialogTopPadding()),
+            contentAlignment = Alignment.Center
+        ) {
         Scaffold(
             modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.9f),
             topBar = {
@@ -461,6 +476,7 @@ fun CardRangeSelectionDialog(
                     }
                 }
             }
+        }
         }
     }
 }

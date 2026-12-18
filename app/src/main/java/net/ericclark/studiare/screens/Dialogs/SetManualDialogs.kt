@@ -1,5 +1,6 @@
 package net.ericclark.studiare.screens.Dialogs
 
+import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
@@ -72,6 +73,12 @@ fun ManualSetCreatorDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Card capped at a
+        // fraction of the full window height can otherwise poke up under the desktop chrome.
+        Box(
+            modifier = Modifier.fillMaxSize().padding(top = rememberDesktopSafeDialogTopPadding()),
+            contentAlignment = Alignment.Center
+        ) {
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -128,6 +135,7 @@ fun ManualSetCreatorDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -149,6 +157,12 @@ fun ManualSetEditorDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Card capped at a
+        // fraction of the full window height can otherwise poke up under the desktop chrome.
+        Box(
+            modifier = Modifier.fillMaxSize().padding(top = rememberDesktopSafeDialogTopPadding()),
+            contentAlignment = Alignment.Center
+        ) {
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -256,6 +270,7 @@ fun ManualSetEditorDialog(
                     }
                 }
             }
+        }
         }
     }
 }

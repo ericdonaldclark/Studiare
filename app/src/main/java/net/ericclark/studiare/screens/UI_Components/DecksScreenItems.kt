@@ -707,7 +707,7 @@ fun StudySplitButton(
                             modifier = Modifier.size(SplitButtonDefaults.LeadingIconSize)
                         )
                         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
-                        Text(getText(R.string.study), fontWeight = FontWeight.Bold)
+                        Text(getText(R.string.study), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     } else {
                         Box(
                             modifier = Modifier.fillMaxWidth(),

@@ -85,7 +85,20 @@ fun DeckGridContent(
     selection: SelectionController,
     useFlowLayout: Boolean = false,
     availableWidth: androidx.compose.ui.unit.Dp? = null,
-    animateTileBounds: Boolean = true
+    animateTileBounds: Boolean = true,
+    // No defaults: the Decks screen and Set Manager screen need genuinely different navigation
+    // here (different pane-stack anchor keys, and Set Manager's top-level items are sets, not
+    // decks, so "edit" means the lightweight set-editor dialog rather than the full deck editor)
+    // - every caller must say explicitly what a top-level card's own actions do. This is what
+    // lets both screens share this exact grid (column count, tile width, animateBounds) instead
+    // of Set Manager hand-maintaining a second copy that kept drifting out of sync with this one.
+    onStudyTopLevel: (DeckSummary, String?) -> Unit,
+    onEditTopLevel: (DeckSummary) -> Unit,
+    onManageSetsTopLevel: (DeckSummary) -> Unit,
+    // The key this grid's own universal-search "jump to item" hand-off consumes its pending
+    // highlight under - "deckList" for the main Decks screen, "set:$parentId" for Set Manager,
+    // matching whatever each screen already pushes a pending highlight under elsewhere.
+    highlightScreenId: String = "deckList"
 ) {
     val sessionActions = rememberDeckSessionActions(viewModel, navController)
 
@@ -102,7 +115,11 @@ fun DeckGridContent(
             selection = selection,
             useFlowLayout = useFlowLayout,
             availableWidth = resolvedWidth,
-            animateTileBounds = animateTileBounds
+            animateTileBounds = animateTileBounds,
+            onStudyTopLevel = onStudyTopLevel,
+            onEditTopLevel = onEditTopLevel,
+            onManageSetsTopLevel = onManageSetsTopLevel,
+            highlightScreenId = highlightScreenId
         )
     }
 
@@ -156,7 +173,11 @@ internal fun DeckSetGrid(
     selection: SelectionController,
     useFlowLayout: Boolean,
     availableWidth: androidx.compose.ui.unit.Dp,
-    animateTileBounds: Boolean = true
+    animateTileBounds: Boolean = true,
+    onStudyTopLevel: (DeckSummary, String?) -> Unit,
+    onEditTopLevel: (DeckSummary) -> Unit,
+    onManageSetsTopLevel: (DeckSummary) -> Unit,
+    highlightScreenId: String = "deckList"
 ) {
     val motionScheme = MaterialTheme.motionScheme
     val density = LocalDensity.current
@@ -177,7 +198,7 @@ internal fun DeckSetGrid(
     // first created, never a highlight requested afterward.
     val pendingHighlightVersion by viewModel.pendingHighlightVersion.collectAsState()
     LaunchedEffect(pendingHighlightVersion) {
-        viewModel.consumePendingHighlight("deckList")?.let { pendingHighlightDeckId = it }
+        viewModel.consumePendingHighlight(highlightScreenId)?.let { pendingHighlightDeckId = it }
     }
     val deckScrollMarginPx = with(density) { 32.dp.toPx() }.roundToInt()
     LaunchedEffect(pendingHighlightDeckId, deckTileOffsets[pendingHighlightDeckId], scrollContainerCoordinates) {
@@ -300,7 +321,10 @@ internal fun DeckSetGrid(
                 scrollState = scrollState,
                 highlightedDeckId = highlightedDeckId,
                 onScrollContainerPositioned = onScrollContainerPositioned,
-                onDeckTilePositioned = onDeckTilePositioned
+                onDeckTilePositioned = onDeckTilePositioned,
+                onStudyTopLevel = onStudyTopLevel,
+                onEditTopLevel = onEditTopLevel,
+                onManageSetsTopLevel = onManageSetsTopLevel
             )
         } else {
             LegacyArrangement(
@@ -321,7 +345,10 @@ internal fun DeckSetGrid(
                 scrollState = scrollState,
                 highlightedDeckId = highlightedDeckId,
                 onScrollContainerPositioned = onScrollContainerPositioned,
-                onDeckTilePositioned = onDeckTilePositioned
+                onDeckTilePositioned = onDeckTilePositioned,
+                onStudyTopLevel = onStudyTopLevel,
+                onEditTopLevel = onEditTopLevel,
+                onManageSetsTopLevel = onManageSetsTopLevel
             )
         }
     }
@@ -350,7 +377,10 @@ internal fun LegacyArrangement(
     scrollState: ScrollState,
     highlightedDeckId: String? = null,
     onScrollContainerPositioned: (LayoutCoordinates) -> Unit = {},
-    onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { _, _ -> }
+    onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { _, _ -> },
+    onStudyTopLevel: (DeckSummary, String?) -> Unit,
+    onEditTopLevel: (DeckSummary) -> Unit,
+    onManageSetsTopLevel: (DeckSummary) -> Unit
 ) {
     val reducedMotion = LocalReducedMotion.current
 
@@ -392,16 +422,11 @@ internal fun LegacyArrangement(
                                     dimensions = dimensions,
                                     modifier = Modifier.highlightFlash(highlightedDeckId == mainDeck.deck.id, dimensions.cornerRadiusMedium),
                                     setsCount = sets.size,
-                                    onStudy = { autoOpen ->
-                                        viewModel.pushPaneAfter("deckList", PaneDestination.StudyModeSelection(mainDeck.deck.id, autoOpen))
-                                    },
-                                    onEdit = { navController.navigate(viewModel.deckEditRoute(mainDeck.deck.id)) },
+                                    onStudy = { autoOpen -> onStudyTopLevel(mainDeck, autoOpen) },
+                                    onEdit = { onEditTopLevel(mainDeck) },
                                     onDelete = { onDeleteRequested(mainDeck) },
                                     onTogglePin = { viewModel.toggleDeckPinned(mainDeck.deck) },
-                                    onManageSets = {
-                                        viewModel.setCurrentDeckId(mainDeck.deck.id)
-                                        viewModel.setCurrentSetId(null)
-                                    },
+                                    onManageSets = { onManageSetsTopLevel(mainDeck) },
                                     index = index,
                                     activeSession = sessionActions.latestFor(mainDeck.deck.id),
                                     onResumeSession = { sessionActions.resume(it) },
@@ -556,7 +581,10 @@ internal fun FlowArrangement(
     scrollState: ScrollState,
     highlightedDeckId: String? = null,
     onScrollContainerPositioned: (LayoutCoordinates) -> Unit = {},
-    onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { _, _ -> }
+    onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { _, _ -> },
+    onStudyTopLevel: (DeckSummary, String?) -> Unit,
+    onEditTopLevel: (DeckSummary) -> Unit,
+    onManageSetsTopLevel: (DeckSummary) -> Unit
 ) {
     LookaheadScope {
         val lookaheadScope = this
@@ -595,16 +623,11 @@ internal fun FlowArrangement(
                                 dimensions = dimensions,
                                 modifier = Modifier.highlightFlash(highlightedDeckId == mainDeck.deck.id, dimensions.cornerRadiusMedium),
                                 setsCount = sets.size,
-                                onStudy = { autoOpen ->
-                                    viewModel.pushPaneAfter("deckList", PaneDestination.StudyModeSelection(mainDeck.deck.id, autoOpen))
-                                },
-                                onEdit = { navController.navigate(viewModel.deckEditRoute(mainDeck.deck.id)) },
+                                onStudy = { autoOpen -> onStudyTopLevel(mainDeck, autoOpen) },
+                                onEdit = { onEditTopLevel(mainDeck) },
                                 onDelete = { onDeleteRequested(mainDeck) },
                                 onTogglePin = { viewModel.toggleDeckPinned(mainDeck.deck) },
-                                onManageSets = {
-                                    viewModel.setCurrentDeckId(mainDeck.deck.id)
-                                    viewModel.setCurrentSetId(null)
-                                },
+                                onManageSets = { onManageSetsTopLevel(mainDeck) },
                                 activeSession = sessionActions.latestFor(mainDeck.deck.id),
                                 onResumeSession = { sessionActions.resume(it) },
                                 onRestartSession = { sessionActions.restart(it) },

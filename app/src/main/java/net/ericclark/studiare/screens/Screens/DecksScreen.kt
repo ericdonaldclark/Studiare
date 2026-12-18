@@ -7,13 +7,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.EaseInOut
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -30,9 +28,6 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -44,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
@@ -55,14 +49,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
-import java.text.SimpleDateFormat
 import java.util.*
 import net.ericclark.studiare.*
 import net.ericclark.studiare.R
@@ -72,22 +63,15 @@ import net.ericclark.studiare.data.*
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.TouchApp
-import androidx.compose.material3.MaterialTheme.shapes
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.focus.FocusRequester
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import androidx.compose.animation.core.MutableTransitionState
-import kotlinx.coroutines.delay
 import net.ericclark.studiare.screens.Dialogs.AnkiFieldMappingDialog
-import net.ericclark.studiare.screens.Dialogs.AnkiMappingConfig
 import net.ericclark.studiare.screens.Dialogs.DuplicateWarningDialog
-import net.ericclark.studiare.screens.Dialogs.ExportDecksDialog
 import net.ericclark.studiare.screens.Dialogs.ImportSelectionDialog
-import net.ericclark.studiare.screens.Dialogs.MapperDestination
-import net.ericclark.studiare.screens.Dialogs.MapperItem
 import net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup
 import net.ericclark.studiare.screens.UI_Components.DeckGridContent
 import net.ericclark.studiare.screens.UI_Components.DeckHierarchyTree
@@ -718,34 +702,45 @@ fun DeckListScreen(
                 }
             }
         }
-        // Desktop width, and wide enough for a real split - otherwise Decks just fills the
-        // screen, same as the narrow/phone layout.
-        val showSplitColumns = isDesktopWidth && column1SnapWidths.isNotEmpty()
         // Persisted as a stop *index* (not a raw width) so a later window resize re-snaps to the
         // same relative stop instead of landing on an oddball width - see
-        // decksColumnSplitStopFlow's own doc comment. -1 is reserved for a future explicit
-        // column-count toggle to collapse this split outright; dragging doesn't write it yet.
+        // decksColumnSplitStopFlow's own doc comment. -1 is the user's explicit choice, via the
+        // app bar's column-count toggle, to collapse the split to a single column outright.
         val savedStop by viewModel.decksColumnSplitStop.collectAsState()
+        // Desktop width, and wide enough for a real split - otherwise Decks just fills the
+        // screen, same as the narrow/phone layout. This is the toggle's own visibility gate too:
+        // there's no point offering a column-count choice when there isn't room for 2 anyway.
+        val canSplitColumns = isDesktopWidth && column1SnapWidths.isNotEmpty()
+        val showSplitColumns = canSplitColumns && savedStop != -1
+        // The column-count toggle's own checked-state shape/icon morph plays out first (its
+        // selected= binds to this local, immediate override), and only once that's settled does
+        // showSplitColumns (ViewModel-backed, below) actually move - same reasoning, and same
+        // pattern, as pendingDeckViewMode/displayedDeckViewMode above for the grid/tree toggle:
+        // the heavier layout transition this drives (see effectiveColumn1Width further down)
+        // shouldn't start competing with the button's own animation for frame budget.
+        var pendingShowSplitColumns by remember { mutableStateOf<Boolean?>(null) }
+        val displayedShowSplitColumns = pendingShowSplitColumns ?: showSplitColumns
+        LaunchedEffect(showSplitColumns) {
+            if (pendingShowSplitColumns == showSplitColumns) pendingShowSplitColumns = null
+        }
         var column1Width by remember(column1SnapWidths) {
             val clampedStop = savedStop.coerceIn(0, column1SnapWidths.lastIndex.coerceAtLeast(0))
             mutableStateOf(if (column1SnapWidths.isEmpty()) minPaneWidth else column1SnapWidths[clampedStop])
         }
-        // The REAL box width animates via animateDpAsState (animatedColumn1Width) - but content
-        // (availableWidth passed to PaneContent) is sized off the stable TARGET column1Width, not
-        // that live/animating value. This is deliberate, not an oversight: feeding a live spring
-        // value straight into grid/column math is exactly the bug this screen's transition jank
-        // came from before (the spring briefly overshoots its target, and since column count is a
+        // column1Width itself is only ever written by the drag handle below, so it survives a
+        // round trip through 1-column mode untouched - toggling the split back on returns to
+        // wherever it was left, not a reset. The REAL box width used on screen is a separate
+        // animated value (effectiveColumn1Width/animatedColumn1Width further down) - but content
+        // (availableWidth passed to PaneContent) is sized off this stable TARGET, not that live/
+        // animating value. This is deliberate, not an oversight: feeding a live spring value
+        // straight into grid/column math is exactly the bug this screen's transition jank came
+        // from before (the spring briefly overshoots its target, and since column count is a
         // plain width/deckTileWidth division with no hysteresis, that overshoot could cross a
         // column boundary and back, reflowing the grid several times instead of once). Sizing
         // content off the stable target instead still lets it reflow immediately rather than
         // waiting for the box to finish resizing, but with exactly one column-count change per
         // drag/resize instead of several - clipToBounds() in PaneContent crops whatever gap this
         // leaves between content and the real, still-animating box underneath it.
-        val animatedColumn1Width by androidx.compose.animation.core.animateDpAsState(
-            targetValue = column1Width,
-            animationSpec = motionScheme.defaultSpatialSpec(),
-            label = "column1Width"
-        )
         val column2Width = (screenWidth - dividerThickness - column1Width).coerceAtLeast(minPaneWidth)
         val density = androidx.compose.ui.platform.LocalDensity.current
 
@@ -760,6 +755,49 @@ fun DeckListScreen(
                     optionsSheetOpen = !optionsSheetOpen
                 }
             )
+        }
+
+        // The column-count toggle - same bar-agnostic treatment as OptionsSheetButton above, so
+        // it stays on screen whether DecksChromeBar or PaneChromeBar is currently showing (i.e.
+        // whether or not column 2 actually has a pane open), rather than only being reachable
+        // when column 2 is blank. Kept separate from the grid/tree toggle in DecksChromeBar's own
+        // navigationIcon: that one picks how deck-list *content* displays, this one picks the
+        // window's *layout*, so they're not read as one 3-way group.
+        @Composable
+        fun ColumnModeToggle() {
+            if (!viewModel.isLoading && expectDecks && canSplitColumns) {
+                ConnectedButtonGroup(
+                    items = listOf(false, true),
+                    selected = displayedShowSplitColumns,
+                    labelFor = null,
+                    alwaysShowIcon = true,
+                    onSelected = { wantsTwoColumns ->
+                        pendingShowSplitColumns = wantsTwoColumns
+                        coroutineScope.launch {
+                            // Give the button's own checked-state shape/icon morph time to finish
+                            // before the real (ViewModel-backed) value flips and the heavier
+                            // column-width transition starts - see pendingShowSplitColumns's own
+                            // comment above.
+                            kotlinx.coroutines.delay(300)
+                            viewModel.setDecksColumnSplitStop(if (wantsTwoColumns) 1 else -1)
+                        }
+                    },
+                    iconFor = { wantsTwoColumns, checked ->
+                        net.ericclark.studiare.components.MaterialSymbol(
+                            codepoint = if (wantsTwoColumns) net.ericclark.studiare.components.MaterialSymbols.VIEW_COLUMN
+                                else net.ericclark.studiare.components.MaterialSymbols.VIEW_AGENDA,
+                            contentDescription = if (wantsTwoColumns) getText(R.string.decks_two_columns) else getText(R.string.decks_one_column),
+                            fill = if (checked) 1f else 0f,
+                            size = ToggleButtonDefaults.IconSize
+                        )
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    uncheckedShape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                    modifier = Modifier
+                        .width(IntrinsicSize.Min)
+                        .padding(end = 4.dp)
+                )
+            }
         }
 
         // The Decks-screen chrome (grid/tree toggle, collection switcher, search, sort/shortcuts)
@@ -785,7 +823,7 @@ fun DeckListScreen(
                                     items = listOf(DeckViewMode.GRID, DeckViewMode.TREE),
                                     selected = displayedDeckViewMode,
                                     labelFor = if (showViewModeLabels) {
-                                        { mode -> if (mode == DeckViewMode.GRID) getText(R.string.grid_view_label) else getText(R.string.tree_view_label) }
+                                        { mode -> if (mode == DeckViewMode.GRID) getText(R.string.tiles_view_label) else getText(R.string.tree_view_label) }
                                     } else null,
                                     alwaysShowIcon = true,
                                     onSelected = { newMode ->
@@ -811,9 +849,9 @@ fun DeckListScreen(
                                         // variable font's own FILL axis actually morphs the glyph, so use
                                         // that instead to get a real outline/filled difference on toggle.
                                         net.ericclark.studiare.components.MaterialSymbol(
-                                            codepoint = if (isGrid) net.ericclark.studiare.components.MaterialSymbols.GRID_VIEW
+                                            codepoint = if (isGrid) net.ericclark.studiare.components.MaterialSymbols.CARDS_STACK
                                                 else net.ericclark.studiare.components.MaterialSymbols.ACCOUNT_TREE,
-                                            contentDescription = if (isGrid) getText(R.string.grid_view) else getText(R.string.tree_view),
+                                            contentDescription = if (isGrid) getText(R.string.tiles_view) else getText(R.string.tree_view),
                                             fill = if (checked) 1f else 0f,
                                             size = ToggleButtonDefaults.IconSize
                                         )
@@ -897,6 +935,7 @@ fun DeckListScreen(
                             if (windowWidthSizeClass == WindowWidthSizeClass.Compact) {
                                 net.ericclark.studiare.screens.UI_Components.UniversalSearchIcon(onClick = { showUniversalSearch = true })
                             }
+                            ColumnModeToggle()
                             OptionsSheetButton()
                         },
                         suppressShortcutsButton = true
@@ -925,6 +964,7 @@ fun DeckListScreen(
                 suppressShortcutsButton = activePaneChrome.suppressShortcutsButton,
                 sheetButton = {
                     activePaneChrome.sheetButton()
+                    ColumnModeToggle()
                     OptionsSheetButton()
                 }
             )
@@ -1234,7 +1274,21 @@ fun DeckListScreen(
                                                     // the stable target instead means only the outer AnimatedVisibility's width
                                                     // animates; the content underneath doesn't reflow mid-transition.
                                                     availableWidth = availableWidth,
-                                                    animateTileBounds = animateTileBounds
+                                                    animateTileBounds = animateTileBounds,
+                                                    // Preserves this screen's existing behavior exactly - these three used to be
+                                                    // hardcoded inside DeckGridContent/DeckSetGrid itself. They're now caller-
+                                                    // supplied so Set Manager's own screen can call this same grid with its own
+                                                    // (different) navigation, instead of maintaining a second, hand-copied grid
+                                                    // that kept drifting out of sync on column count/tile width.
+                                                    onStudyTopLevel = { deck, autoOpen ->
+                                                        viewModel.pushPaneAfter("deckList", net.ericclark.studiare.PaneDestination.StudyModeSelection(deck.deck.id, autoOpen))
+                                                    },
+                                                    onEditTopLevel = { deck -> navController.navigate(viewModel.deckEditRoute(deck.deck.id)) },
+                                                    onManageSetsTopLevel = { deck ->
+                                                        viewModel.setCurrentDeckId(deck.deck.id)
+                                                        viewModel.setCurrentSetId(null)
+                                                    },
+                                                    highlightScreenId = "deckList"
                                                 )
                                             } else {
                                                 DeckHierarchyTree(
@@ -1698,24 +1752,77 @@ fun DeckListScreen(
                         // side-by-side panes each needing to react to every other one's width
                         // animation, and column 2 never disappears, so there's no layout this
                         // screen can be in where a user sees only column 1 at desktop width.
-                        if (!showSplitColumns) {
+                        if (!canSplitColumns) {
                             // Window's too narrow for a real 2-column split at this density -
-                            // Decks simply fills the width, same as the narrow layout.
+                            // Decks fills the width with whatever's on top of the stack, same as
+                            // the narrow layout.
                             PaneContent(
-                                dest = net.ericclark.studiare.PaneDestination.DeckList,
+                                dest = paneStack.last(),
                                 isActivePane = true,
                                 visiblePaneCount = 1,
                                 availableWidth = screenWidth
                             )
                         } else {
+                            // Always the Row below, whether or not the column-count toggle is
+                            // currently on - 1-column mode is reached by animating column 1's
+                            // width to 0 (if column 2 already holds a real drilled-in pane, so
+                            // that pane is what's left on screen) or to the full width (if column
+                            // 2 is still just the "nothing selected" placeholder, so DeckList is
+                            // what's left), rather than swapping to a structurally different
+                            // single-pane composable. That gives the toggle (and a plain drill-
+                            // in/out while already collapsed, which crosses the same boundary) a
+                            // real width transition instead of an instant jump, and means
+                            // "leaving column mode" always lands on whatever was open in column 2
+                            // - never a reset back to the deck list.
+                            val column2IsBlank = paneStack.last() is net.ericclark.studiare.PaneDestination.DeckList
+                            val effectiveColumn1Width = when {
+                                showSplitColumns -> column1Width
+                                column2IsBlank -> screenWidth
+                                else -> 0.dp
+                            }
+                            val animatedColumn1Width by androidx.compose.animation.core.animateDpAsState(
+                                targetValue = effectiveColumn1Width,
+                                animationSpec = motionScheme.defaultSpatialSpec(),
+                                label = "column1Width"
+                            )
+                            val animatedDividerWidth by androidx.compose.animation.core.animateDpAsState(
+                                targetValue = if (showSplitColumns) 24.dp else 0.dp,
+                                animationSpec = motionScheme.defaultSpatialSpec(),
+                                label = "columnDividerWidth"
+                            )
+                            val clampedDividerWidth = animatedDividerWidth.coerceIn(0.dp, 24.dp)
+                            // The spring settling at 0.dp (collapsing while column 2 holds a real
+                            // pane) can overshoot slightly negative before it settles - Modifier.width
+                            // then passes that straight to Constraints.fixed, which throws rather than
+                            // clamping. coerceIn guards both ends; only the lower one is reachable in
+                            // practice; the upper one is a no-cost safety match for it.
+                            val clampedColumn1Width = animatedColumn1Width.coerceIn(0.dp, screenWidth)
+                            // DeckSetGrid's own math (DecksScreenLayouts.kt) subtracts padding from
+                            // availableWidth before computing tile positions fed to animateBounds/
+                            // LookaheadScope, which goes negative (and crashes) below this. Gating
+                            // on the STABLE effectiveColumn1Width (as everywhere else in this Row)
+                            // would flip content off at the very first frame of a collapse, while
+                            // the box itself - sized off the live, still-animating clampedColumn1Width
+                            // - is still visibly large, leaving an empty box for the whole shrink.
+                            // Only in this one case (shrinking toward a 0 target, i.e. column 2 holds
+                            // a real pane) is content gated on the live width instead, so it shrinks
+                            // away together with the box rather than vanishing out from under it;
+                            // the other two cases (split, or growing toward a blank column 2's full
+                            // width) keep the stable target like before - their targets are never
+                            // small enough to risk this.
+                            val minSafeDeckListWidth = dimensions.paddingLarge * 2
+                            val collapsingToPane = !showSplitColumns && !column2IsBlank
+                            val column1ContentWidth = if (collapsingToPane) clampedColumn1Width else effectiveColumn1Width
                             Row(modifier = Modifier.fillMaxSize()) {
-                                Box(Modifier.width(animatedColumn1Width).fillMaxHeight()) {
-                                    PaneContent(
-                                        dest = net.ericclark.studiare.PaneDestination.DeckList,
-                                        isActivePane = paneStack.last() is net.ericclark.studiare.PaneDestination.DeckList,
-                                        visiblePaneCount = 2,
-                                        availableWidth = column1Width
-                                    )
+                                Box(Modifier.width(clampedColumn1Width).fillMaxHeight()) {
+                                    if (!collapsingToPane || column1ContentWidth > minSafeDeckListWidth) {
+                                        PaneContent(
+                                            dest = net.ericclark.studiare.PaneDestination.DeckList,
+                                            isActivePane = paneStack.last() is net.ericclark.studiare.PaneDestination.DeckList,
+                                            visiblePaneCount = if (showSplitColumns) 2 else 1,
+                                            availableWidth = column1ContentWidth
+                                        )
+                                    }
                                 }
 
                                 // Draggable divider - same pattern as CrosswordMode's own side-sheet
@@ -1724,34 +1831,45 @@ fun DeckListScreen(
                                 // reads as "drag from that spot" rather than "drag the whole
                                 // divider line." Drag previews a width anywhere between the first
                                 // and last snap stop; releasing snaps to whichever stop is nearest,
-                                // like Gmail's resizable list/reading-pane split.
+                                // like Gmail's resizable list/reading-pane split. The hit box itself
+                                // also animates away (24dp <-> 0) while collapsing - an earlier
+                                // version kept it a constant 24dp to keep the Row's width math
+                                // simpler, but a constant-width, empty Box with nothing drawn inside
+                                // it is exactly a permanent blank gap next to column 2's content,
+                                // which is the bug this was meant to avoid in the first place.
                                 Box(
                                     modifier = Modifier
                                         .fillMaxHeight()
-                                        .width(24.dp)
-                                        .draggable(
-                                            orientation = Orientation.Horizontal,
-                                            state = rememberDraggableState { delta ->
-                                                column1Width = (column1Width + with(density) { delta.toDp() })
-                                                    .coerceIn(column1SnapWidths.first(), column1SnapWidths.last())
-                                            },
-                                            onDragStopped = {
-                                                val nearest = column1SnapWidths.minByOrNull { kotlin.math.abs((it - column1Width).value) }
-                                                    ?: column1SnapWidths.first()
-                                                column1Width = nearest
-                                                val idx = column1SnapWidths.indexOf(nearest)
-                                                coroutineScope.launch { viewModel.setDecksColumnSplitStop(idx) }
-                                            }
+                                        .width(clampedDividerWidth)
+                                        .then(
+                                            if (showSplitColumns) {
+                                                Modifier.draggable(
+                                                    orientation = Orientation.Horizontal,
+                                                    state = rememberDraggableState { delta ->
+                                                        column1Width = (column1Width + with(density) { delta.toDp() })
+                                                            .coerceIn(column1SnapWidths.first(), column1SnapWidths.last())
+                                                    },
+                                                    onDragStopped = {
+                                                        val nearest = column1SnapWidths.minByOrNull { kotlin.math.abs((it - column1Width).value) }
+                                                            ?: column1SnapWidths.first()
+                                                        column1Width = nearest
+                                                        val idx = column1SnapWidths.indexOf(nearest)
+                                                        coroutineScope.launch { viewModel.setDecksColumnSplitStop(idx) }
+                                                    }
+                                                )
+                                            } else Modifier
                                         ),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                    Box(
-                                        modifier = Modifier
-                                            .width(4.dp)
-                                            .height(48.dp)
-                                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp))
-                                    )
+                                    if (showSplitColumns) {
+                                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                        Box(
+                                            modifier = Modifier
+                                                .width(4.dp)
+                                                .height(48.dp)
+                                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp))
+                                        )
+                                    }
                                 }
 
                                 Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -1805,8 +1923,8 @@ fun DeckListScreen(
                                             PaneContent(
                                                 dest = dest,
                                                 isActivePane = dest.paneKey == lastDest.paneKey,
-                                                visiblePaneCount = 2,
-                                                availableWidth = column2Width
+                                                visiblePaneCount = if (showSplitColumns) 2 else 1,
+                                                availableWidth = if (showSplitColumns) column2Width else screenWidth
                                             )
                                         }
                                     }

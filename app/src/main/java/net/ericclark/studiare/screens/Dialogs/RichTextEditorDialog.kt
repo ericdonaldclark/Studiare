@@ -3,6 +3,7 @@ package net.ericclark.studiare.screens.Dialogs
 import androidx.activity.compose.BackHandler
 import net.ericclark.studiare.TooltipFilledTonalIconButton
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import net.ericclark.studiare.TooltipIconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -311,6 +312,13 @@ fun RichTextEditorDialog(
             dismissOnClickOutside = false
         )
     ) {
+        // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Card/Surface capped at
+        // a fraction of the full window height can otherwise have its top edge poke up under the
+        // desktop window's own chrome.
+        Box(
+            modifier = Modifier.fillMaxSize().padding(top = rememberDesktopSafeDialogTopPadding()),
+            contentAlignment = Alignment.Center
+        ) {
         Surface(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -676,6 +684,7 @@ fun RichTextEditorDialog(
                     }
                 }
             }
+        }
         }
     }
 }
