@@ -3,8 +3,12 @@ import net.ericclark.studiare.*
 import net.ericclark.studiare.R
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,13 +23,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.material3.ripple
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -71,7 +84,9 @@ private enum class PlaygroundExperiment(val label: String) {
     DECK_TILE_REDESIGN("Deck Tile Redesign"),
     SCROLL_FIELD("Scroll Field"),
     ABOUT_REDESIGN("About Redesign"),
-    PICK_AND_CHOOSE_REDESIGN("Pick & Choose Redesign")
+    PICK_AND_CHOOSE_REDESIGN("Pick & Choose Redesign"),
+    COLUMN_LAYOUT("Column Layout"),
+    HORIZONTAL_TREE("Horizontal Tree")
 }
 
 @Composable
@@ -114,6 +129,8 @@ fun UiPlaygroundScreen(navController: NavController, viewModel: FlashcardViewMod
                 PlaygroundExperiment.SCROLL_FIELD -> ScrollFieldPlayground()
                 PlaygroundExperiment.ABOUT_REDESIGN -> AboutRedesignPlayground(viewModel)
                 PlaygroundExperiment.PICK_AND_CHOOSE_REDESIGN -> PickAndChooseRedesignPlayground()
+                PlaygroundExperiment.COLUMN_LAYOUT -> ColumnLayoutPlayground()
+                PlaygroundExperiment.HORIZONTAL_TREE -> HorizontalTreePlayground()
             }
         }
     }
@@ -1852,6 +1869,517 @@ private fun PickChooseColumn(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Sandbox for the Windows 11 Snap Layouts / ChromeOS Multitask-style column layout picker,
+ * shown in Column 2's empty placeholder state (below the placeholder icon and text) with a plain
+ * divider and no drag handle.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ColumnLayoutPlayground() {
+    val dimensions = LocalStudiareDimensions.current
+    val motionScheme = MaterialTheme.motionScheme
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val screenWidth = maxWidth
+        val dividerThickness = DividerDefaults.Thickness
+        val minPaneWidth = 320.dp
+
+        val snapStops = remember(screenWidth, dimensions.deckTileWidth, dimensions.spacingLarge, dimensions.paddingLarge) {
+            val realStops = buildList {
+                var k = 1
+                while (true) {
+                    val width = dimensions.deckTileWidth * k + dimensions.spacingLarge * (k - 1) + dimensions.paddingLarge * 2
+                    if (screenWidth - dividerThickness - width < minPaneWidth) break
+                    add(width)
+                    k++
+                }
+            }
+            if (realStops.size >= 2) {
+                realStops
+            } else {
+                // Fallback stops for narrower windows so the picker remains interactive.
+                val maxLeft = (screenWidth - dividerThickness - 140.dp).coerceAtLeast(140.dp)
+                val minLeft = (screenWidth * 0.28f).coerceIn(120.dp, maxLeft)
+                val midLeft = ((minLeft + maxLeft) / 2f).coerceIn(minLeft, maxLeft)
+                listOf(minLeft, midLeft, maxLeft).distinct()
+            }
+        }
+
+        // Fixed tile width matching real DecksScreen (cards never stretch/shrink across column counts).
+        val mockTileWidth = minOf(
+            dimensions.deckTileWidth,
+            (snapStops.first() - dimensions.paddingLarge * 2).coerceAtLeast(100.dp)
+        )
+
+        var selectedStopIndex by remember(snapStops) { mutableIntStateOf(0) }
+        val safeStopIndex = selectedStopIndex.coerceIn(0, snapStops.lastIndex)
+        val targetColumn1Width = snapStops[safeStopIndex]
+
+        val animatedColumn1Width by animateDpAsState(
+            targetValue = targetColumn1Width,
+            animationSpec = motionScheme.defaultSpatialSpec(),
+            label = "playgroundColumn1Width"
+        )
+        val clampedColumn1Width = animatedColumn1Width.coerceIn(snapStops.first(), snapStops.last())
+
+        val sampleDecks = remember {
+            listOf(
+                "Spanish Vocabulary" to "50 cards",
+                "Feature Showcase" to "14 cards",
+                "Irregular Verbs" to "32 cards",
+                "Idioms & Phrases" to "28 cards",
+                "Medical Terms" to "64 cards",
+                "World Capitals" to "45 cards"
+            )
+        }
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            // Column 1: Mock deck tiles with fixed tile width
+            val displayCols = (safeStopIndex + 1).coerceAtLeast(1)
+            Box(
+                modifier = Modifier
+                    .width(clampedColumn1Width)
+                    .fillMaxHeight()
+                    .clipToBounds()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(dimensions.paddingLarge),
+                    verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
+                ) {
+                    Text(
+                        text = "Decks ($displayCols ${if (displayCols == 1) "col" else "cols"})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    sampleDecks.chunked(displayCols).forEach { rowDecks ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(dimensions.spacingLarge)) {
+                            rowDecks.forEach { (title, subtitle) ->
+                                Card(
+                                    shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                                    modifier = Modifier.width(mockTileWidth).height(128.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize().padding(dimensions.paddingMedium),
+                                        verticalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column {
+                                            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                            color = MaterialTheme.colorScheme.primaryContainer
+                                        ) {
+                                            Text(
+                                                "Study",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Plain divider — no drag handle
+            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Column 2: Empty placeholder state with the Snap-Layouts-style column picker below it
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(dimensions.paddingLarge),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.TouchApp,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(40.dp)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = getText(R.string.decks_column2_placeholder),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(28.dp))
+                    ColumnLayoutSnapPicker(
+                        snapStops = snapStops,
+                        screenWidth = screenWidth,
+                        selectedStopIndex = safeStopIndex,
+                        onSelectStop = { selectedStopIndex = it }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class MockHorizontalTreeNode(
+    val id: String,
+    val actionCount: Int = 4,
+    val sessionCount: Int = 0,
+    val children: List<MockHorizontalTreeNode> = emptyList()
+)
+
+private fun collectAllMockTreeIds(nodes: List<MockHorizontalTreeNode>): Set<String> = buildSet {
+    fun visit(node: MockHorizontalTreeNode) {
+        add(node.id)
+        node.children.forEach(::visit)
+    }
+    nodes.forEach(::visit)
+}
+
+/**
+ * Sandbox transforming the vertical accordion tree (`DrawerDeckHierarchyNode`) directly into a
+ * left-to-right branching horizontal tree inside a 2D scrollable canvas (scrolling left/right as
+ * branches expand deeper), using simplified blank cards and buttons.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun HorizontalTreePlayground() {
+    val dimensions = LocalStudiareDimensions.current
+    val roots = remember {
+        listOf(
+            MockHorizontalTreeNode(
+                id = "r1",
+                actionCount = 4,
+                sessionCount = 2,
+                children = listOf(
+                    MockHorizontalTreeNode(
+                        id = "r1_s1",
+                        actionCount = 4,
+                        sessionCount = 1,
+                        children = listOf(
+                            MockHorizontalTreeNode(
+                                id = "r1_s1_a",
+                                actionCount = 4,
+                                sessionCount = 2,
+                                children = listOf(
+                                    MockHorizontalTreeNode(id = "r1_s1_a_i", actionCount = 4, sessionCount = 1)
+                                )
+                            ),
+                            MockHorizontalTreeNode(id = "r1_s1_b", actionCount = 4, sessionCount = 1)
+                        )
+                    ),
+                    MockHorizontalTreeNode(id = "r1_s2", actionCount = 4, sessionCount = 2)
+                )
+            ),
+            MockHorizontalTreeNode(
+                id = "r2",
+                actionCount = 4,
+                sessionCount = 1,
+                children = listOf(
+                    MockHorizontalTreeNode(
+                        id = "r2_s1",
+                        actionCount = 4,
+                        sessionCount = 1,
+                        children = listOf(
+                            MockHorizontalTreeNode(id = "r2_s1_a", actionCount = 4, sessionCount = 1)
+                        )
+                    )
+                )
+            ),
+            MockHorizontalTreeNode(id = "r3", actionCount = 4, sessionCount = 2),
+            MockHorizontalTreeNode(
+                id = "r4",
+                actionCount = 4,
+                sessionCount = 0,
+                children = listOf(
+                    MockHorizontalTreeNode(id = "r4_s1", actionCount = 4, sessionCount = 1)
+                )
+            )
+        )
+    }
+    val allIds = remember(roots) { collectAllMockTreeIds(roots) }
+    val expandedIds = remember { mutableStateListOf("r1", "r1_s1") }
+    val horizontalScrollState = rememberScrollState()
+    val verticalScrollState = rememberScrollState()
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = dimensions.paddingLarge, vertical = dimensions.paddingSmall),
+            horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilledTonalButton(
+                onClick = {
+                    expandedIds.clear()
+                    expandedIds.addAll(allIds)
+                },
+                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+            ) {
+                Text(getText(R.string.expand))
+            }
+            OutlinedButton(
+                onClick = { expandedIds.clear() },
+                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+            ) {
+                Text(getText(R.string.collapse))
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .horizontalScroll(horizontalScrollState)
+                .verticalScroll(verticalScrollState)
+                .padding(dimensions.paddingLarge)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                roots.forEach { root ->
+                    MockHorizontalTreeBranchNode(
+                        node = root,
+                        expandedIds = expandedIds
+                    )
+                }
+            }
+        }
+    }
+}
+
+private class BranchAnchorHolder {
+    var anchorYs: List<Float> = emptyList()
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MockHorizontalTreeBranchNode(
+    node: MockHorizontalTreeNode,
+    expandedIds: MutableList<String>
+) {
+    val dimensions = LocalStudiareDimensions.current
+    val motionScheme = MaterialTheme.motionScheme
+    val outlineColor = MaterialTheme.colorScheme.outlineVariant
+    val expanded = node.id in expandedIds
+    val hasContent = node.actionCount > 0 || node.sessionCount > 0 || node.children.isNotEmpty()
+
+    val nodeCardWidth = 180.dp
+    val nodeCardHeight = 56.dp
+    val actionRowHeight = 36.dp
+    val sessionRowHeight = 44.dp
+
+    Row(verticalAlignment = Alignment.Top) {
+        ElevatedCard(
+            onClick = {
+                if (hasContent) {
+                    if (expanded) expandedIds.remove(node.id) else expandedIds.add(node.id)
+                }
+            },
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            modifier = Modifier.size(width = nodeCardWidth, height = nodeCardHeight)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End
+            ) {
+                if (hasContent) {
+                    val rotation by animateFloatAsState(
+                        targetValue = if (expanded) 180f else 0f,
+                        label = "horizontalTreeChevron"
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = getText(if (expanded) R.string.collapse else R.string.expand),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.graphicsLayer { rotationZ = rotation }
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = expanded && hasContent,
+            enter = expandHorizontally(
+                animationSpec = motionScheme.defaultSpatialSpec(),
+                expandFrom = Alignment.Start
+            ) + fadeIn(animationSpec = motionScheme.defaultEffectsSpec()),
+            exit = shrinkHorizontally(
+                animationSpec = motionScheme.defaultSpatialSpec(),
+                shrinkTowards = Alignment.Start
+            ) + fadeOut(animationSpec = motionScheme.fastEffectsSpec())
+        ) {
+            val childAnchorOffsets = buildList {
+                if (node.actionCount > 0) add(actionRowHeight / 2)
+                if (node.sessionCount > 0) add(sessionRowHeight / 2)
+                repeat(node.children.size) { add(nodeCardHeight / 2) }
+            }
+            HorizontalTreeBranchLayout(
+                parentAnchorY = nodeCardHeight / 2,
+                stemWidth = 18.dp,
+                branchWidth = 18.dp,
+                verticalSpacing = 8.dp,
+                lineColor = outlineColor,
+                childAnchorOffsets = childAnchorOffsets
+            ) {
+                if (node.actionCount > 0) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.height(actionRowHeight)
+                    ) {
+                        repeat(node.actionCount) {
+                            FilledTonalButton(
+                                onClick = {},
+                                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.size(width = 56.dp, height = actionRowHeight)
+                            ) {}
+                        }
+                    }
+                }
+
+                if (node.sessionCount > 0) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.height(sessionRowHeight)
+                    ) {
+                        repeat(node.sessionCount) {
+                            ElevatedCard(
+                                onClick = {},
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                                modifier = Modifier.size(width = 116.dp, height = sessionRowHeight)
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .fillMaxWidth()
+                                            .height(3.dp)
+                                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                node.children.forEach { child ->
+                    MockHorizontalTreeBranchNode(
+                        node = child,
+                        expandedIds = expandedIds
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Places child branches stacked vertically to the right of a parent node and draws a pixel-exact
+ * horizontal stem, vertical spine, and horizontal branch ticks connecting the parent's center to
+ * every child's anchor offset.
+ */
+@Composable
+private fun HorizontalTreeBranchLayout(
+    parentAnchorY: androidx.compose.ui.unit.Dp,
+    stemWidth: androidx.compose.ui.unit.Dp,
+    branchWidth: androidx.compose.ui.unit.Dp,
+    verticalSpacing: androidx.compose.ui.unit.Dp,
+    lineColor: Color,
+    childAnchorOffsets: List<androidx.compose.ui.unit.Dp>,
+    content: @Composable () -> Unit
+) {
+    val anchorHolder = remember { BranchAnchorHolder() }
+
+    Layout(
+        content = content,
+        modifier = Modifier.drawBehind {
+            val anchors = anchorHolder.anchorYs
+            if (anchors.isEmpty()) return@drawBehind
+            val strokePx = 2.dp.toPx()
+            val stemX = stemWidth.toPx()
+            val branchEndX = (stemWidth + branchWidth).toPx()
+            val parentY = parentAnchorY.toPx()
+
+            // Horizontal stem leaving parent card center
+            drawLine(
+                color = lineColor,
+                start = Offset(0f, parentY),
+                end = Offset(stemX, parentY),
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round
+            )
+            // Vertical spine spanning from parent stem to all child anchors
+            val spineTop = minOf(parentY, anchors.first())
+            val spineBottom = maxOf(parentY, anchors.last())
+            if (spineBottom > spineTop) {
+                drawLine(
+                    color = lineColor,
+                    start = Offset(stemX, spineTop),
+                    end = Offset(stemX, spineBottom),
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round
+                )
+            }
+            // Horizontal branch ticks into each child's vertical anchor
+            anchors.forEach { ay ->
+                drawLine(
+                    color = lineColor,
+                    start = Offset(stemX, ay),
+                    end = Offset(branchEndX, ay),
+                    strokeWidth = strokePx,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    ) { measurables, constraints ->
+        val stemPx = stemWidth.roundToPx()
+        val branchPx = branchWidth.roundToPx()
+        val spacingPx = verticalSpacing.roundToPx()
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeables = measurables.map { it.measure(childConstraints) }
+
+        val childYs = IntArray(placeables.size)
+        val anchors = ArrayList<Float>(placeables.size)
+        var currentY = 0
+        placeables.forEachIndexed { index, placeable ->
+            childYs[index] = currentY
+            val offsetPx = childAnchorOffsets.getOrElse(index) { 28.dp }.toPx()
+            anchors.add(currentY + offsetPx)
+            currentY += placeable.height
+            if (index < placeables.lastIndex) currentY += spacingPx
+        }
+        anchorHolder.anchorYs = anchors
+
+        val maxChildWidth = placeables.maxOfOrNull { it.width } ?: 0
+        val totalWidth = stemPx + branchPx + maxChildWidth
+        val totalHeight = maxOf(currentY, (parentAnchorY * 2).roundToPx())
+
+        layout(totalWidth, totalHeight) {
+            val childX = stemPx + branchPx
+            placeables.forEachIndexed { index, placeable ->
+                placeable.placeRelative(x = childX, y = childYs[index])
             }
         }
     }

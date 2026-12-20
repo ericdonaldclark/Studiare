@@ -221,10 +221,15 @@ fun StudyCompletionScreen(navController: NavController, viewModel: FlashcardView
     // (it's instantly covered), which is the one piece this approach doesn't fully match the
     // catalog's two-sided "lateral slide" description, but it's self-contained to this one file
     // instead of 14, and still replaces a zero-animation cut with real motion.
+    val maxSlideOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        net.ericclark.studiare.ui.theme.MaxHorizontalSlideOffset.roundToPx()
+    }
     val entranceState = remember { MutableTransitionState(false) }.apply { targetState = true }
     AnimatedVisibility(
         visibleState = entranceState,
-        enter = slideInHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { fullWidth -> fullWidth / 4 },
+        enter = slideInHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { fullWidth ->
+            net.ericclark.studiare.ui.theme.cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx)
+        },
         exit = ExitTransition.None
     ) {
     Scaffold(

@@ -429,8 +429,11 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     }
     val deckViewMode: StateFlow<Int> = preferenceManager.deckViewModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
-    val decksColumnSplitStop: StateFlow<Int> = preferenceManager.decksColumnSplitStopFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 1)
+    // Nullable (not seeded to 1) + Eagerly so the persisted stop loads during splash and
+    // DecksScreen can distinguish "DataStore hasn't emitted yet" from "saved value is 1" —
+    // avoiding a brief flash of the multi-column button selected on startup when left in 1-col.
+    val decksColumnSplitStop: StateFlow<Int?> = preferenceManager.decksColumnSplitStopFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     fun setDecksColumnSplitStop(stop: Int) {
         viewModelScope.launch { preferenceManager.setDecksColumnSplitStop(stop) }
     }

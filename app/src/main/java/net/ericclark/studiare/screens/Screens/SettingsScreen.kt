@@ -1006,15 +1006,14 @@ fun SettingsScreen(
                     // covers that otherwise-abrupt appearance. Pulled into its own function (rather
                     // than inlined here) because AnimatedVisibility's plain overload is otherwise
                     // ambiguous with RowScope.AnimatedVisibility while still lexically inside Row.
-                    val selectedCategory = categories.getOrNull(selectedWideCategoryIndex)
-                    if (selectedCategory != null) {
+                    if (selectedWideCategoryIndex in categories.indices) {
                         SettingsWideRightPane(
                             modifier = Modifier.weight(2.5f),
                             visible = mainContentReady,
                             motionScheme = motionScheme,
                             dimensions = dimensions,
                             categoryIndex = selectedWideCategoryIndex,
-                            content = selectedCategory.content
+                            contentForIndex = { idx -> categories.getOrNull(idx)?.content?.invoke() }
                         )
                     }
                 }
@@ -1029,6 +1028,9 @@ fun SettingsScreen(
                 // too fast to reliably perceive. Needs its own reducedMotion branch again since
                 // it no longer rides motionScheme's automatic substitution.
                 val categoryReducedMotion = LocalReducedMotion.current
+                val maxSlideOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+                    MaxHorizontalSlideOffset.roundToPx()
+                }
                 AnimatedContent(
                     targetState = openCategoryId,
                     transitionSpec = {
@@ -1040,14 +1042,14 @@ fun SettingsScreen(
                             fadeIn(tween(100)) togetherWith fadeOut(tween(100))
                         } else if (enteringCategory) {
                             (fadeIn(animationSpec = tween(300, easing = FastOutSlowInEasing)) +
-                                slideInHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { fullWidth -> fullWidth / 4 }) togetherWith
+                                slideInHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { fullWidth -> cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx) }) togetherWith
                                 (fadeOut(animationSpec = tween(200, easing = FastOutLinearInEasing)) +
-                                    slideOutHorizontally(animationSpec = tween(200, easing = FastOutLinearInEasing)) { fullWidth -> -fullWidth / 4 })
+                                    slideOutHorizontally(animationSpec = tween(200, easing = FastOutLinearInEasing)) { fullWidth -> -cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx) })
                         } else {
                             (fadeIn(animationSpec = tween(300, easing = FastOutSlowInEasing)) +
-                                slideInHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { fullWidth -> -fullWidth / 4 }) togetherWith
+                                slideInHorizontally(animationSpec = tween(300, easing = FastOutSlowInEasing)) { fullWidth -> -cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx) }) togetherWith
                                 (fadeOut(animationSpec = tween(200, easing = FastOutLinearInEasing)) +
-                                    slideOutHorizontally(animationSpec = tween(200, easing = FastOutLinearInEasing)) { fullWidth -> fullWidth / 4 })
+                                    slideOutHorizontally(animationSpec = tween(200, easing = FastOutLinearInEasing)) { fullWidth -> cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx) })
                         }
                     },
                     label = "settingsCategoryTransition"
@@ -1144,7 +1146,7 @@ private fun SettingsWideRightPane(
     motionScheme: MotionScheme,
     dimensions: StudiareDimensions,
     categoryIndex: Int,
-    content: @Composable () -> Unit
+    contentForIndex: @Composable (Int) -> Unit
 ) {
     Box(modifier = modifier) {
         AnimatedVisibility(
@@ -1175,9 +1177,8 @@ private fun SettingsWideRightPane(
                 },
                 label = "settingsWideCategoryTransition"
             ) { targetCategoryIndex ->
-                // Keyed on the target index (not just relying on `content`'s own closure) so the
-                // IDE's AnimatedContent inspection sees the target state actually used, and so
-                // each category's scroll/composition state is correctly distinct per index.
+                // Resolves the category from targetCategoryIndex (not a single outer lambda) so
+                // the fading-out slot keeps rendering the previous category during the exit fade.
                 key(targetCategoryIndex) {
                     Column(
                         modifier = Modifier
@@ -1188,7 +1189,7 @@ private fun SettingsWideRightPane(
                         // So the category's first section title isn't flush against the top of
                         // the pane, matching the phone layout's own top spacer.
                         Spacer(Modifier.height(dimensions.spacingMedium))
-                        content()
+                        contentForIndex(targetCategoryIndex)
                     }
                 }
             }

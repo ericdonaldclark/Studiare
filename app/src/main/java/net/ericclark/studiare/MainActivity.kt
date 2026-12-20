@@ -1022,6 +1022,9 @@ fun StudiareNavGraph(
             val topLevelFadeEnterSpec = androidx.compose.animation.core.tween<Float>(300, delayMillis = 200, easing = enterEasing)
             val slideEnterSpec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(300, easing = enterEasing)
             val slideExitSpec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(200, easing = exitEasing)
+            val maxSlideOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+                net.ericclark.studiare.ui.theme.MaxHorizontalSlideOffset.roundToPx()
+            }
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
@@ -1034,7 +1037,9 @@ fun StudiareNavGraph(
                         androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(100))
                     } else if (replaceDir != null) {
                         // Lateral replace (see bulkSimpleReplaceDirection) — slide only, no fade.
-                        androidx.compose.animation.slideInHorizontally(animationSpec = slideEnterSpec) { fullWidth -> replaceDir * fullWidth / 4 }
+                        androidx.compose.animation.slideInHorizontally(animationSpec = slideEnterSpec) { fullWidth ->
+                            replaceDir * net.ericclark.studiare.ui.theme.cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx)
+                        }
                     } else if (isTopLevelSwitch()) {
                         androidx.compose.animation.fadeIn(animationSpec = topLevelFadeEnterSpec)
                     } else {
@@ -1042,7 +1047,9 @@ fun StudiareNavGraph(
                         // confirmed against Google's own GM3 transition-pattern reference video).
                         // Enters from the right.
                         androidx.compose.animation.fadeIn(animationSpec = fadeEnterSpec) +
-                            androidx.compose.animation.slideInHorizontally(animationSpec = slideEnterSpec) { fullWidth -> fullWidth / 4 }
+                            androidx.compose.animation.slideInHorizontally(animationSpec = slideEnterSpec) { fullWidth ->
+                                net.ericclark.studiare.ui.theme.cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx)
+                            }
                     }
                 },
                 exitTransition = {
@@ -1058,16 +1065,20 @@ fun StudiareNavGraph(
                         // Opposite sign from the entering screen's offset — both screens still
                         // move the *same* visual direction together (entering screen's offset
                         // decreasing toward 0 from the right == exiting screen's offset
-                        // decreasing toward the left), exactly like the mirrored +1/4 / -1/4
+                        // decreasing toward the left), exactly like the mirrored + / -
                         // convention the hierarchy-nav branch below already uses. Neither fades,
                         // so it reads as a pure sideways replace, not a stack.
-                        androidx.compose.animation.slideOutHorizontally(animationSpec = slideExitSpec) { fullWidth -> -replaceDir * fullWidth / 4 }
+                        androidx.compose.animation.slideOutHorizontally(animationSpec = slideExitSpec) { fullWidth ->
+                            -replaceDir * net.ericclark.studiare.ui.theme.cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx)
+                        }
                     } else if (isTopLevelSwitch()) {
                         androidx.compose.animation.fadeOut(animationSpec = fadeExitSpec)
                     } else {
                         // Outgoing screen slides further left while fading, mirroring the entrance.
                         androidx.compose.animation.fadeOut(animationSpec = fadeExitSpec) +
-                            androidx.compose.animation.slideOutHorizontally(animationSpec = slideExitSpec) { fullWidth -> -fullWidth / 4 }
+                            androidx.compose.animation.slideOutHorizontally(animationSpec = slideExitSpec) { fullWidth ->
+                                -net.ericclark.studiare.ui.theme.cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx)
+                            }
                     }
                 },
                 popEnterTransition = {
@@ -1078,7 +1089,9 @@ fun StudiareNavGraph(
                     } else {
                         // Reverse of the forward entrance: enters from the left.
                         androidx.compose.animation.fadeIn(animationSpec = fadeEnterSpec) +
-                            androidx.compose.animation.slideInHorizontally(animationSpec = slideEnterSpec) { fullWidth -> -fullWidth / 4 }
+                            androidx.compose.animation.slideInHorizontally(animationSpec = slideEnterSpec) { fullWidth ->
+                                -net.ericclark.studiare.ui.theme.cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx)
+                            }
                     }
                 },
                 popExitTransition = {
@@ -1089,7 +1102,9 @@ fun StudiareNavGraph(
                     } else {
                         // Reverse of the forward exit: slides out further right while fading.
                         androidx.compose.animation.fadeOut(animationSpec = fadeExitSpec) +
-                            androidx.compose.animation.slideOutHorizontally(animationSpec = slideExitSpec) { fullWidth -> fullWidth / 4 }
+                            androidx.compose.animation.slideOutHorizontally(animationSpec = slideExitSpec) { fullWidth ->
+                                net.ericclark.studiare.ui.theme.cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx)
+                            }
                     }
                 }
             ) {

@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.unit.dp
 
 // Not staticCompositionLocalOf: this can change live (system setting toggled while the app is
 // open, or the in-app preference flipped), and everything reading it needs to recompose.
@@ -84,3 +85,14 @@ object ReducedMotionScheme : MotionScheme {
     override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = snap()
     override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = snap()
 }
+
+/**
+ * Upper bound on horizontal screen/pane slide offsets. Using `fullWidth / 4` directly works well
+ * on compact phones (~100dp), but on wide desktop windows (1200-1600dp) it slides 300-400dp in
+ * the same 200-300ms — ~3-4x faster travel across a much larger pixel area. Capping at 112.dp
+ * keeps phone transitions unchanged while keeping desktop slides at a consistent, smooth cadence.
+ */
+val MaxHorizontalSlideOffset = 112.dp
+
+fun cappedSlideOffsetPx(fullWidth: Int, maxOffsetPx: Int): Int =
+    minOf(fullWidth / 4, maxOffsetPx)
