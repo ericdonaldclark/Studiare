@@ -714,6 +714,9 @@ fun SettingsScreen(
         )
     )
 
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var settingsHostWidth by remember { mutableStateOf(0.dp) }
+
     // --- Data-Driven Category Definitions ---
     val categories = listOfNotNull(
         SettingCategoryData(
@@ -723,7 +726,12 @@ fun SettingsScreen(
                 getText(R.string.theme), getText(R.string.spacing), getText(R.string.layout_header),
                 getText(R.string.motion_header), getText(R.string.editor_header)
             ),
-            content = { CustomizationCategoryContent(viewModel) { showCustomThemeDialog = true } }
+            content = {
+                CustomizationCategoryContent(
+                    viewModel = viewModel,
+                    screenContentWidth = settingsHostWidth
+                ) { showCustomThemeDialog = true }
+            }
         ),
         if (hasHardwareKeyboard) {
             SettingCategoryData(
@@ -837,6 +845,7 @@ fun SettingsScreen(
 
     // --- Main UI Scaffold ---
     Scaffold(
+        modifier = Modifier.onSizeChanged { settingsHostWidth = with(density) { it.width.toDp() } },
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         topBar = {
             CustomTopAppBar(
@@ -2198,6 +2207,7 @@ private fun AudioVoiceCategoryContent(
 @Composable
 private fun CustomizationCategoryContent(
     viewModel: FlashcardViewModel,
+    screenContentWidth: androidx.compose.ui.unit.Dp,
     onShowCustomThemeDialog: () -> Unit
 ) {
     val dimensions = LocalStudiareDimensions.current
@@ -2206,10 +2216,18 @@ private fun CustomizationCategoryContent(
     val themeMode by viewModel.themeMode.collectAsState()
     val useSystemTheme by viewModel.useSystemTheme.collectAsState()
     val spacingMode by viewModel.spacingMode.collectAsState()
+    val currentViewModeInt by viewModel.deckViewMode.collectAsState()
+    val currentViewMode = if (currentViewModeInt == 1) DeckViewMode.TREE else DeckViewMode.GRID
     val storedDeckSetsDisplayMode by viewModel.deckSetsDisplayMode.collectAsState()
-    val storedTreeLargeScreenLayout by viewModel.treeLargeScreenLayout.collectAsState()
     val deckSetsDisplayMode = DeckSetsDisplayMode.resolve(storedDeckSetsDisplayMode, windowWidthSizeClass, windowHeightSizeClass)
-    val treeLargeScreenLayout = DeckSetsDisplayMode.resolveTreeDirection(storedTreeLargeScreenLayout, windowWidthSizeClass, windowHeightSizeClass)
+    val treeLayoutPrefState by viewModel.treeLayoutModeState.collectAsState()
+    val storedTreeLayoutMode = (treeLayoutPrefState as? FlashcardViewModel.TreeLayoutPrefState.Loaded)?.mode
+    val resolvedTreeLayoutMode = net.ericclark.studiare.data.TreeLayoutMode.resolve(
+        storedTreeLayoutMode,
+        windowWidthSizeClass,
+        windowHeightSizeClass
+    )
+    val savedColumnSplitStop by viewModel.decksColumnSplitStop.collectAsState()
     val reduceMotion by viewModel.reduceMotion.collectAsState()
     val disableCardFlipAnimations by viewModel.disableCardFlipAnimations.collectAsState()
     val alwaysOpenBulkEditor by viewModel.alwaysOpenBulkEditor.collectAsState()
@@ -2219,7 +2237,26 @@ private fun CustomizationCategoryContent(
     // DataStore-persisted value arrives, matching DataAndPreferences' own real default.
     val stopwatchDisplayUpdateSeconds by viewModel.stopwatchDisplayUpdateSeconds.collectAsState()
     val stopwatchDisplayUpdateSecondsOrDefault = stopwatchDisplayUpdateSeconds ?: 1
-    val isDesktopWidthForStopwatchSetting = LocalIsDesktopWidth.current
+    val isDesktopWidth = LocalIsDesktopWidth.current
+    val effectiveDecksWidth = if (screenContentWidth > 0.dp) {
+        screenContentWidth
+    } else {
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+    }
+    val column1SnapWidths = remember(
+        effectiveDecksWidth,
+        dimensions.deckTileWidth,
+        dimensions.spacingLarge,
+        dimensions.paddingLarge
+    ) {
+        net.ericclark.studiare.screens.UI_Components.computeDecksColumnSnapWidths(
+            screenWidth = effectiveDecksWidth,
+            dimensions = dimensions
+        )
+    }
+    val canSplitColumns = isDesktopWidth && column1SnapWidths.isNotEmpty()
+    val activeColumnStopIndex = if (column1SnapWidths.isEmpty()) 0
+        else (savedColumnSplitStop?.takeIf { it >= 0 } ?: 1).coerceIn(0, column1SnapWidths.lastIndex)
 
     // Wide/two-pane settings layout only — the single-column phone accordion below
     // keeps its original stacked (label above, control below) rows unchanged.
@@ -2308,23 +2345,156 @@ private fun CustomizationCategoryContent(
 
         HorizontalDivider(modifier = Modifier.padding(vertical = dimensions.spacingMedium))
 
-        // --- Layout Header --- (merged: deck-sets display + large-screen layout toggles)
+        // --- Layout Header --- (Home view + gated view-specific layout controls + app-wide layout)
         Text(getText(R.string.layout_header), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = dimensions.paddingSmall))
 
+        // Home View: Tiles vs Tree — gates Display Sets / Column Layout vs Tree Layout below,
+        // mirrored with the Home side sheet's Layout tab.
         SettingsSegmentedSetting(
             isWideScreen = isWideSettingsLayout,
-            description = getText(R.string.display_sets_desc),
-            modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.display_sets, dimensions.cornerRadiusMedium),
-            title = { Text(getText(R.string.display_sets), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
+            description = getText(R.string.home_view_desc),
+            modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.home_view, dimensions.cornerRadiusMedium),
+            title = { Text(getText(R.string.home_view), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
         ) { segmentedModifier ->
             ConnectedButtonGroup(
-                items = listOf(DeckSetsDisplayMode.OFF, DeckSetsDisplayMode.UNDER_DECKS, DeckSetsDisplayMode.BESIDE_DECKS),
-                selected = deckSetsDisplayMode,
-                onSelected = { viewModel.setDeckSetsDisplayMode(it) },
-                labelFor = { it.asString() },
+                items = listOf(DeckViewMode.GRID, DeckViewMode.TREE),
+                selected = currentViewMode,
+                onSelected = { newMode ->
+                    viewModel.setDeckViewMode(if (newMode == DeckViewMode.GRID) 0 else 1)
+                },
+                labelFor = { mode ->
+                    if (mode == DeckViewMode.GRID) getText(R.string.tiles_view_label)
+                    else getText(R.string.tree_view_label)
+                },
+                alwaysShowIcon = true,
+                iconFor = { mode, checked ->
+                    val isGrid = mode == DeckViewMode.GRID
+                    net.ericclark.studiare.components.MaterialSymbol(
+                        codepoint = if (isGrid) net.ericclark.studiare.components.MaterialSymbols.CARDS_STACK
+                        else net.ericclark.studiare.components.MaterialSymbols.ACCOUNT_TREE,
+                        contentDescription = null,
+                        fill = if (checked) 1f else 0f,
+                        size = ToggleButtonDefaults.IconSize
+                    )
+                },
                 modifier = segmentedModifier,
                 equalWidth = false
             )
+        }
+
+        Spacer(Modifier.height(dimensions.spacingMedium))
+        AnimatedContent(
+            targetState = currentViewMode,
+            transitionSpec = {
+                fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(150))
+            },
+            label = "settingsHomeLayoutGatedControls"
+        ) { selectedViewMode ->
+            if (selectedViewMode == DeckViewMode.GRID) {
+                Column {
+                    SettingsSegmentedSetting(
+                        isWideScreen = isWideSettingsLayout,
+                        description = getText(R.string.display_sets_desc),
+                        modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.display_sets, dimensions.cornerRadiusMedium),
+                        title = { Text(getText(R.string.display_sets), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
+                    ) { segmentedModifier ->
+                        ConnectedButtonGroup(
+                            items = listOf(DeckSetsDisplayMode.OFF, DeckSetsDisplayMode.UNDER_DECKS, DeckSetsDisplayMode.BESIDE_DECKS),
+                            selected = deckSetsDisplayMode,
+                            onSelected = { viewModel.setDeckSetsDisplayMode(it) },
+                            labelFor = { it.asString() },
+                            modifier = segmentedModifier,
+                            equalWidth = false
+                        )
+                    }
+
+                    if (canSplitColumns && savedColumnSplitStop != null) {
+                        Spacer(Modifier.height(dimensions.spacingMedium))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    rememberSettingsRowHighlight(
+                                        viewModel,
+                                        "customization",
+                                        null,
+                                        R.string.decks_column_layout_title,
+                                        dimensions.cornerRadiusMedium
+                                    )
+                                )
+                                .padding(vertical = dimensions.paddingSmall),
+                            verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+                        ) {
+                            Text(getText(R.string.decks_column_layout_title), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                getText(R.string.decks_column_layout_desc),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            net.ericclark.studiare.screens.UI_Components.ColumnLayoutSnapPicker(
+                                snapStops = column1SnapWidths,
+                                screenWidth = effectiveDecksWidth,
+                                selectedStopIndex = if (savedColumnSplitStop == -1) -1 else activeColumnStopIndex,
+                                onSelectStop = { idx -> viewModel.setDecksColumnSplitStop(idx) },
+                                showContainer = false,
+                                includeSingleOption = true,
+                                showTitle = false,
+                                wrapFlow = true,
+                                horizontalAlignment = Alignment.Start
+                            )
+                        }
+                    }
+                }
+            } else {
+                val canUseHorizontalTree = windowWidthSizeClass >= WindowWidthSizeClass.Expanded
+                val treeOptions = if (canUseHorizontalTree) {
+                    listOf(
+                        net.ericclark.studiare.data.TreeLayoutMode.VERTICAL,
+                        net.ericclark.studiare.data.TreeLayoutMode.HORIZONTAL,
+                        net.ericclark.studiare.data.TreeLayoutMode.PANES
+                    )
+                } else {
+                    listOf(
+                        net.ericclark.studiare.data.TreeLayoutMode.VERTICAL,
+                        net.ericclark.studiare.data.TreeLayoutMode.PANES
+                    )
+                }
+                SettingsSegmentedSetting(
+                    isWideScreen = isWideSettingsLayout,
+                    description = getText(R.string.tree_layout_desc),
+                    modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.tree_layout, dimensions.cornerRadiusMedium),
+                    title = { Text(getText(R.string.tree_layout), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
+                ) { segmentedModifier ->
+                    ConnectedButtonGroup(
+                        items = treeOptions,
+                        selected = resolvedTreeLayoutMode,
+                        onSelected = { mode -> viewModel.setTreeLayoutMode(mode) },
+                        labelFor = { mode ->
+                            when (mode) {
+                                net.ericclark.studiare.data.TreeLayoutMode.VERTICAL -> getText(R.string.tree_layout_vertical)
+                                net.ericclark.studiare.data.TreeLayoutMode.HORIZONTAL -> getText(R.string.tree_layout_horizontal)
+                                net.ericclark.studiare.data.TreeLayoutMode.PANES -> getText(R.string.tree_layout_panes)
+                            }
+                        },
+                        alwaysShowIcon = true,
+                        iconFor = { mode, checked ->
+                            val codepoint = when (mode) {
+                                net.ericclark.studiare.data.TreeLayoutMode.VERTICAL -> net.ericclark.studiare.components.MaterialSymbols.LAN
+                                net.ericclark.studiare.data.TreeLayoutMode.HORIZONTAL -> net.ericclark.studiare.components.MaterialSymbols.ACCOUNT_TREE
+                                net.ericclark.studiare.data.TreeLayoutMode.PANES -> net.ericclark.studiare.components.MaterialSymbols.VIEW_WEEK
+                            }
+                            net.ericclark.studiare.components.MaterialSymbol(
+                                codepoint = codepoint,
+                                contentDescription = null,
+                                fill = if (checked) 1f else 0f,
+                                size = ToggleButtonDefaults.IconSize
+                            )
+                        },
+                        modifier = segmentedModifier,
+                        equalWidth = false
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(dimensions.spacingMedium))
@@ -2364,7 +2534,7 @@ private fun CustomizationCategoryContent(
         // Only meaningful once the side sheet is actually docked (standard, not modal) - a modal
         // sheet is only ever open while being actively looked at, so there's no "distracting
         // ticking number in the background" problem for this to solve there.
-        if (isDesktopWidthForStopwatchSetting) {
+        if (isDesktopWidth) {
             var showStopwatchFrequencyDialog by remember { mutableStateOf(false) }
             Spacer(Modifier.height(dimensions.spacingMedium))
             Row(
@@ -2393,26 +2563,6 @@ private fun CustomizationCategoryContent(
                         showStopwatchFrequencyDialog = false
                     },
                     onDismiss = { showStopwatchFrequencyDialog = false }
-                )
-            }
-        }
-
-        // The tree's large-screen layout only exists on larger windows, so only offer it there.
-        if (windowWidthSizeClass != WindowWidthSizeClass.Compact) {
-            Spacer(Modifier.height(dimensions.spacingMedium))
-            SettingsSegmentedSetting(
-                isWideScreen = isWideSettingsLayout,
-                description = getText(R.string.tree_view_direction_desc),
-                modifier = rememberSettingsRowHighlight(viewModel, "customization", null, R.string.tree_view_direction, dimensions.cornerRadiusMedium),
-                title = { Text(getText(R.string.tree_view_direction), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 4.dp)) }
-            ) { segmentedModifier ->
-                ConnectedButtonGroup(
-                    items = listOf(false, true),
-                    selected = treeLargeScreenLayout,
-                    onSelected = { viewModel.setTreeLargeScreenLayout(it) },
-                    labelFor = { if (it) getText(R.string.horizontal) else getText(R.string.vertical) },
-                    modifier = segmentedModifier,
-                    equalWidth = false
                 )
             }
         }

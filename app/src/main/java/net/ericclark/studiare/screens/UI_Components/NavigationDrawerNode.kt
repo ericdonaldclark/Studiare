@@ -430,7 +430,7 @@ fun DrawerDeckHierarchyNode(
                     ) {
                         Icon(
                             Icons.Default.ExpandMore,
-                            contentDescription = if (expanded) "Collapse" else "Expand",
+                            contentDescription = getText(if (expanded) R.string.collapse else R.string.expand),
                             modifier = Modifier.graphicsLayer { rotationZ = rotation }
                         )
                     }
@@ -500,7 +500,7 @@ fun DrawerDeckHierarchyNode(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            ReversedActionButton(Icons.Default.Edit, "Edit") {
+                            ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
                                 if (isDeck) navController.navigate(viewModel.deckEditRoute(deckWithCards.deck.id)) else showSetEditor = true
                             }
 

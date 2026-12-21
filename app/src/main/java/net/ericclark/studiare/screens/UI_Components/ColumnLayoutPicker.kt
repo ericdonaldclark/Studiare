@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -57,10 +58,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import net.ericclark.studiare.R
@@ -69,7 +72,30 @@ import net.ericclark.studiare.components.MaterialSymbols
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.onRightClick
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
+import net.ericclark.studiare.ui.theme.StudiareDimensions
 import net.ericclark.studiare.ui.theme.pressSquish
+
+/**
+ * Computes the column-1 snap widths for the desktop Tiles split view: stop `k` (0-indexed `k - 1`)
+ * shows exactly `k` full deck-tile columns while leaving at least [minPaneWidth] for column 2.
+ * Shared between DecksScreen and Settings so both surfaces present identical column choices.
+ */
+internal fun computeDecksColumnSnapWidths(
+    screenWidth: Dp,
+    dimensions: StudiareDimensions,
+    minPaneWidth: Dp = 320.dp,
+    dividerThickness: Dp = DividerDefaults.Thickness
+): List<Dp> = buildList {
+    var k = 1
+    while (true) {
+        val width = dimensions.deckTileWidth * k +
+            dimensions.spacingLarge * (k - 1) +
+            dimensions.paddingLarge * 2
+        if (screenWidth - dividerThickness - width < minPaneWidth) break
+        add(width)
+        k++
+    }
+}
 
 /**
  * Windows 11 Snap Layouts / ChromeOS Multitask-inspired column-count selector. Dynamically renders
@@ -89,28 +115,91 @@ fun ColumnLayoutSnapPicker(
     selectedStopIndex: Int,
     onSelectStop: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    showContainer: Boolean = true
+    showContainer: Boolean = true,
+    includeSingleOption: Boolean = false,
+    showTitle: Boolean = true,
+    wrapFlow: Boolean = showContainer,
+    horizontalAlignment: Alignment.Horizontal = Alignment.CenterHorizontally,
+    fillWidthColumns: Int? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     val safeScreenWidth = screenWidth.coerceAtLeast(1.dp)
+    val allItems = buildList {
+        if (includeSingleOption) add(-1)
+        snapStops.indices.forEach { add(it) }
+    }
 
     val innerContent: @Composable () -> Unit = {
         Column(
-            modifier = Modifier.padding(dimensions.paddingMedium),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = if (showContainer || (!wrapFlow && fillWidthColumns == null)) {
+                Modifier.padding(dimensions.paddingMedium)
+            } else {
+                Modifier.fillMaxWidth()
+            },
+            horizontalAlignment = horizontalAlignment,
             verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
         ) {
-            Text(
-                text = getText(R.string.decks_column_layout_title),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (showContainer) {
-                androidx.compose.foundation.layout.FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            if (showTitle) {
+                Text(
+                    text = getText(R.string.decks_column_layout_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (fillWidthColumns != null) {
+                val cols = fillWidthColumns.coerceAtLeast(1)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    allItems.chunked(cols).forEach { rowIndices ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            rowIndices.forEach { idx ->
+                                if (idx == -1) {
+                                    ColumnLayoutSingleTile(
+                                        selected = selectedStopIndex == -1,
+                                        onClick = { onSelectStop(-1) },
+                                        schematicHeight = 56.dp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                } else {
+                                    val leftFraction = (snapStops[idx] / safeScreenWidth).coerceIn(0.22f, 0.78f)
+                                    ColumnLayoutSplitTile(
+                                        deckColumns = idx + 1,
+                                        leftFraction = leftFraction,
+                                        selected = idx == selectedStopIndex,
+                                        onClick = { onSelectStop(idx) },
+                                        schematicHeight = 56.dp,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                            repeat(cols - rowIndices.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            } else if (wrapFlow) {
+                val flowArrangement = when (horizontalAlignment) {
+                    Alignment.Start -> Arrangement.spacedBy(12.dp, Alignment.Start)
+                    Alignment.End -> Arrangement.spacedBy(12.dp, Alignment.End)
+                    else -> Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
+                }
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = flowArrangement,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (includeSingleOption) {
+                        ColumnLayoutSingleTile(
+                            selected = selectedStopIndex == -1,
+                            onClick = { onSelectStop(-1) }
+                        )
+                    }
                     snapStops.forEachIndexed { idx, stopWidth ->
                         val leftFraction = (stopWidth / safeScreenWidth).coerceIn(0.22f, 0.78f)
                         ColumnLayoutSplitTile(
@@ -123,24 +212,31 @@ fun ColumnLayoutSnapPicker(
                 }
             } else {
                 val columnsPerRow = when {
-                    snapStops.size <= 3 -> snapStops.size.coerceAtLeast(1)
-                    snapStops.size == 4 -> 2
+                    allItems.size <= 3 -> allItems.size.coerceAtLeast(1)
+                    allItems.size == 4 -> 2
                     else -> 3
                 }
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = horizontalAlignment
                 ) {
-                    snapStops.indices.chunked(columnsPerRow).forEach { rowIndices ->
+                    allItems.chunked(columnsPerRow).forEach { rowIndices ->
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             rowIndices.forEach { idx ->
-                                val leftFraction = (snapStops[idx] / safeScreenWidth).coerceIn(0.22f, 0.78f)
-                                ColumnLayoutSplitTile(
-                                    deckColumns = idx + 1,
-                                    leftFraction = leftFraction,
-                                    selected = idx == selectedStopIndex,
-                                    onClick = { onSelectStop(idx) }
-                                )
+                                if (idx == -1) {
+                                    ColumnLayoutSingleTile(
+                                        selected = selectedStopIndex == -1,
+                                        onClick = { onSelectStop(-1) }
+                                    )
+                                } else {
+                                    val leftFraction = (snapStops[idx] / safeScreenWidth).coerceIn(0.22f, 0.78f)
+                                    ColumnLayoutSplitTile(
+                                        deckColumns = idx + 1,
+                                        leftFraction = leftFraction,
+                                        selected = idx == selectedStopIndex,
+                                        onClick = { onSelectStop(idx) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -346,16 +442,72 @@ fun ColumnLayoutSplitButton(
 }
 
 @Composable
+private fun ColumnLayoutSingleTile(
+    selected: Boolean,
+    onClick: () -> Unit,
+    schematicHeight: Dp = 48.dp,
+    modifier: Modifier = Modifier.width(124.dp)
+) {
+    ColumnLayoutTileFrame(
+        label = getText(R.string.decks_column_layout_single),
+        selected = selected,
+        onClick = onClick,
+        schematicHeight = schematicHeight,
+        modifier = modifier
+    ) { leftPaneFill, leftPaneBorder, miniCardColor, _, _ ->
+        Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = leftPaneFill,
+            border = BorderStroke(1.dp, leftPaneBorder),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                repeat(4) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .background(miniCardColor, RoundedCornerShape(2.dp))
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .background(miniCardColor, RoundedCornerShape(2.dp))
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ColumnLayoutSplitTile(
     deckColumns: Int,
     leftFraction: Float,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    schematicHeight: Dp = 48.dp,
+    modifier: Modifier = Modifier.width(124.dp)
 ) {
     ColumnLayoutTileFrame(
-        label = "$deckColumns ${if (deckColumns == 1) getText(R.string.column_label) else getText(R.string.columns_label)}",
+        label = pluralStringResource(R.plurals.deck_columns_count, deckColumns, deckColumns),
         selected = selected,
-        onClick = onClick
+        onClick = onClick,
+        schematicHeight = schematicHeight,
+        modifier = modifier
     ) { leftPaneFill, leftPaneBorder, miniCardColor, rightPaneFill, rightPaneBorder ->
         Row(
             modifier = Modifier.fillMaxSize(),
@@ -438,6 +590,8 @@ private fun ColumnLayoutTileFrame(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
+    schematicHeight: Dp = 48.dp,
+    modifier: Modifier = Modifier.width(124.dp),
     schematic: @Composable (
         leftPaneFill: androidx.compose.ui.graphics.Color,
         leftPaneBorder: androidx.compose.ui.graphics.Color,
@@ -498,8 +652,7 @@ private fun ColumnLayoutTileFrame(
         shape = RoundedCornerShape(dimensions.cornerRadiusSmall),
         color = containerColor,
         border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
-        modifier = Modifier
-            .width(108.dp)
+        modifier = modifier
             .hoverable(interactionSource)
             .pressSquish(interactionSource)
     ) {
@@ -511,7 +664,7 @@ private fun ColumnLayoutTileFrame(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(schematicHeight)
             ) {
                 schematic(leftPaneFill, leftPaneBorder, miniCardColor, rightPaneFill, rightPaneBorder)
             }
@@ -519,7 +672,9 @@ private fun ColumnLayoutTileFrame(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

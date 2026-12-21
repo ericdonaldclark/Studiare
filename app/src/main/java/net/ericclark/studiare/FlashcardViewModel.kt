@@ -933,6 +933,21 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
 
     val treeLargeScreenLayout: StateFlow<Boolean?> = preferenceManager.treeLargeScreenLayoutFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    // Wraps the nullable TreeLayoutMode preference so DecksScreen can tell "DataStore hasn't
+    // emitted yet" (Loading) apart from "loaded, and genuinely unset" (Loaded(null) -> use
+    // window-size default), preventing a startup toggle flash without hiding the toggle on a
+    // fresh install.
+    sealed class TreeLayoutPrefState {
+        data object Loading : TreeLayoutPrefState()
+        data class Loaded(val mode: TreeLayoutMode?) : TreeLayoutPrefState()
+    }
+    val treeLayoutModeState: StateFlow<TreeLayoutPrefState> = preferenceManager.treeLayoutModeFlow
+        .map { TreeLayoutPrefState.Loaded(it?.let(TreeLayoutMode::fromInt)) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TreeLayoutPrefState.Loading)
+    fun setTreeLayoutMode(mode: TreeLayoutMode) {
+        viewModelScope.launch { preferenceManager.setTreeLayoutMode(mode.value) }
+    }
     val reduceMotion: StateFlow<Boolean> = preferenceManager.reduceMotionFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val disableCardFlipAnimations: StateFlow<Boolean> = preferenceManager.disableCardFlipAnimationsFlow

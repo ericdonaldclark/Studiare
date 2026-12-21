@@ -106,6 +106,7 @@ class PreferenceManager(context: Context) {
         val GRID_LARGE_SCREEN_LAYOUT = booleanPreferencesKey("grid_large_screen_layout")
         val DECK_SETS_DISPLAY_MODE = intPreferencesKey("deck_sets_display_mode")
         val TREE_LARGE_SCREEN_LAYOUT = booleanPreferencesKey("tree_large_screen_layout")
+        val TREE_LAYOUT_MODE = intPreferencesKey("tree_layout_mode")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val DISABLE_CARD_FLIP_ANIMATIONS = booleanPreferencesKey("disable_card_flip_animations")
         val ALWAYS_OPEN_BULK_EDITOR = booleanPreferencesKey("always_open_bulk_editor")
@@ -244,6 +245,21 @@ class PreferenceManager(context: Context) {
     // Null means "never explicitly chosen" — resolved against the current window size instead
     // of a fixed default; see DeckSetsDisplayMode.resolveTreeDirection().
     val treeLargeScreenLayoutFlow: Flow<Boolean?> = dataStore.data.map { it[TREE_LARGE_SCREEN_LAYOUT] }.distinctUntilChanged()
+    // 3-state Tree layout preference (Vertical / Horizontal / Panes). Falls back on first read to
+    // the legacy TREE_LARGE_SCREEN_LAYOUT boolean if TREE_LAYOUT_MODE has never been written yet;
+    // null means neither has ever been set and resolves via TreeLayoutMode.resolve().
+    val treeLayoutModeFlow: Flow<Int?> = dataStore.data.map { preferences ->
+        val explicit = preferences[TREE_LAYOUT_MODE]
+        if (explicit != null) {
+            explicit
+        } else {
+            when (preferences[TREE_LARGE_SCREEN_LAYOUT]) {
+                true -> TreeLayoutMode.PANES.value
+                false -> TreeLayoutMode.VERTICAL.value
+                null -> null
+            }
+        }
+    }.distinctUntilChanged()
     val reduceMotionFlow: Flow<Boolean> = dataStore.data.map { it[REDUCE_MOTION] ?: false }.distinctUntilChanged()
     val disableCardFlipAnimationsFlow: Flow<Boolean> = dataStore.data.map { it[DISABLE_CARD_FLIP_ANIMATIONS] ?: false }.distinctUntilChanged()
     val alwaysOpenBulkEditorFlow: Flow<Boolean> = dataStore.data.map { it[ALWAYS_OPEN_BULK_EDITOR] ?: false }.distinctUntilChanged()
@@ -637,6 +653,7 @@ class PreferenceManager(context: Context) {
 
     suspend fun setDeckSetsDisplayMode(mode: Int) { dataStore.edit { it[DECK_SETS_DISPLAY_MODE] = mode } }
     suspend fun setTreeLargeScreenLayout(enabled: Boolean) { dataStore.edit { it[TREE_LARGE_SCREEN_LAYOUT] = enabled } }
+    suspend fun setTreeLayoutMode(mode: Int) { dataStore.edit { it[TREE_LAYOUT_MODE] = mode } }
     suspend fun setReduceMotion(enabled: Boolean) { dataStore.edit { it[REDUCE_MOTION] = enabled } }
     suspend fun setDisableCardFlipAnimations(enabled: Boolean) { dataStore.edit { it[DISABLE_CARD_FLIP_ANIMATIONS] = enabled } }
     suspend fun setAlwaysOpenBulkEditor(enabled: Boolean) { dataStore.edit { it[ALWAYS_OPEN_BULK_EDITOR] = enabled } }

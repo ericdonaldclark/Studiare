@@ -1,13 +1,25 @@
 package net.ericclark.studiare.screens.UI_Components
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import net.ericclark.studiare.BreadcrumbsBar
 import net.ericclark.studiare.screens.UI_Components.SessionInfoDialog
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.onRightClick
 import net.ericclark.studiare.highlightFlash
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.text.style.TextAlign
@@ -38,11 +50,15 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import net.ericclark.studiare.R
 import net.ericclark.studiare.components.getText
+import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
+import net.ericclark.studiare.ui.theme.MaxHorizontalSlideOffset
+import net.ericclark.studiare.ui.theme.cappedSlideOffsetPx
 import androidx.compose.foundation.combinedClickable
 import net.ericclark.studiare.ConfirmationDialog
 import net.ericclark.studiare.data.ActiveSession
 import net.ericclark.studiare.data.DeckWithCards
+import net.ericclark.studiare.data.TreeLayoutMode
 import net.ericclark.studiare.data.asString
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import net.ericclark.studiare.LocalWindowWidthSizeClass
@@ -63,8 +79,8 @@ fun DeckHierarchyTree(
     // Deck ids in the order (and with the collection filter) the grid view uses.
     orderedRootIds: List<String>? = null,
     orderedSetIds: Map<String, List<String>> = emptyMap(),
-    // Setting: the desktop column browser (off = original accordion).
-    useLargeScreenLayout: Boolean = true,
+    layoutMode: TreeLayoutMode = TreeLayoutMode.VERTICAL,
+    userInitiatedLayoutChange: Boolean = false,
     selection: SelectionController,
     snackbarHostState: SnackbarHostState,
     onBackupData: () -> Unit
@@ -72,6 +88,7 @@ fun DeckHierarchyTree(
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val motionScheme = MaterialTheme.motionScheme
     val dimensions = LocalStudiareDimensions.current
+    val reducedMotion = LocalReducedMotion.current
 
     val rootDecks = if (orderedRootIds != null) {
         val byId = decks.associateBy { it.deck.id }
@@ -84,12 +101,11 @@ fun DeckHierarchyTree(
     val lazyListState = rememberLazyListState()
     var highlightedId by remember { mutableStateOf<String?>(null) }
     val pendingHighlightVersion by viewModel.pendingHighlightVersion.collectAsState()
-    val useColumns = useLargeScreenLayout && windowWidthSizeClass != WindowWidthSizeClass.Compact
-    LaunchedEffect(pendingHighlightVersion, useColumns) {
+    LaunchedEffect(pendingHighlightVersion, layoutMode) {
         val targetId = viewModel.consumePendingHighlight("deckList") ?: return@LaunchedEffect
         // Root-to-target chain (inclusive), walked up via parentDeckId — needed either way: the
-        // desktop column browser needs every ancestor selected to open the chain of columns down
-        // to the target; the mobile accordion needs every ancestor *expanded* for the same reason.
+        // panes browser needs every ancestor selected to open the path down to the target; the
+        // vertical/horizontal tree needs every ancestor *expanded* for the same reason.
         val byId = decks.associateBy { it.deck.id }
         val chain = buildList {
             var current: String? = targetId
@@ -99,64 +115,108 @@ fun DeckHierarchyTree(
             }
         }
         if (chain.isEmpty()) return@LaunchedEffect
-        if (useColumns) {
-            viewModel.treeSelectedPath.clear()
-            viewModel.treeSelectedPath.addAll(chain)
-        } else {
-            chain.dropLast(1).forEach { viewModel.treeExpandedNodeIds.add(it) }
-            val rootIndex = rootDecks.indexOfFirst { it.deck.id == chain.first() }
-            if (rootIndex >= 0) lazyListState.animateScrollToItem(rootIndex)
-            highlightedId = targetId
+        when (layoutMode) {
+            TreeLayoutMode.PANES -> {
+                viewModel.treeSelectedPath.clear()
+                viewModel.treeSelectedPath.addAll(chain)
+            }
+            TreeLayoutMode.VERTICAL -> {
+                chain.dropLast(1).forEach { viewModel.treeExpandedNodeIds.add(it) }
+                val rootIndex = rootDecks.indexOfFirst { it.deck.id == chain.first() }
+                if (rootIndex >= 0) lazyListState.animateScrollToItem(rootIndex)
+                highlightedId = targetId
+            }
+            TreeLayoutMode.HORIZONTAL -> {
+                chain.dropLast(1).forEach { viewModel.treeExpandedNodeIds.add(it) }
+                highlightedId = targetId
+            }
         }
     }
 
-    // Same gap to the app bar the grid view gets from its own content padding — this used to
-    // come for free from a toggle row that sat above both views; now that it's moved into the
-    // app bar itself, each view needs to supply its own top gap.
-    Box(Modifier.fillMaxSize().padding(top = dimensions.paddingLarge)) {
+    Box(Modifier.fillMaxSize()) {
     if (isLoading) {
         net.ericclark.studiare.DelayedLoadingIndicator(isLoading = isLoading)
-    } else if (useColumns) {
-        // Desktop: expanding a deck or set opens its content in a new column to the right
-        // (a Miller-column browser) instead of accordion-expanding below it.
-        DeckHierarchyColumns(
-            rootDecks = rootDecks,
-            allDecks = decks,
-            allSessions = sessions,
-            navController = navController,
-            viewModel = viewModel,
-            orderedSetIds = orderedSetIds,
-            selection = selection,
-            snackbarHostState = snackbarHostState,
-            onBackupData = onBackupData
-        )
     } else {
-        // Cap the width and center it so the tree doesn't stretch across wide screens.
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(state = lazyListState, modifier = Modifier.widthIn(max = 960.dp).fillMaxWidth()) {
-            itemsIndexed(rootDecks, key = { _, d -> d.deck.id }) { index, rootDeck ->
-                DrawerDeckHierarchyNode(
-                    deckWithCards = rootDeck,
+        AnimatedContent(
+            targetState = layoutMode,
+            transitionSpec = {
+                if (!userInitiatedLayoutChange) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else if (reducedMotion) {
+                    fadeIn(tween(100)) togetherWith fadeOut(tween(100))
+                } else {
+                    fadeIn(tween(300, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(200, easing = FastOutLinearInEasing))
+                }
+            },
+            label = "treeLayoutModeTransition"
+        ) { activeLayoutMode ->
+        when (activeLayoutMode) {
+            TreeLayoutMode.PANES -> {
+                // Panes (Miller-column browser), available on all widths (single-pane + breadcrumbs
+                // on Compact, width-driven pinned-root columns + breadcrumbs on Medium/Expanded).
+                DeckHierarchyColumns(
+                    rootDecks = rootDecks,
                     allDecks = decks,
                     allSessions = sessions,
                     navController = navController,
                     viewModel = viewModel,
-                    windowWidthSizeClass = windowWidthSizeClass,
-                    onNavigateAction = onNavigateAction,
-                    depth = 0,
                     orderedSetIds = orderedSetIds,
-                    // 1-9 open root decks, matching the grid's own numbered shortcuts.
-                    shortcutIndex = index,
+                    selection = selection,
+                    snackbarHostState = snackbarHostState,
+                    onBackupData = onBackupData
+                )
+            }
+            TreeLayoutMode.HORIZONTAL -> {
+                // Left-to-right branching tree canvas (Expanded widths only, resolved by caller).
+                HorizontalDeckTree(
+                    rootDecks = rootDecks,
+                    allDecks = decks,
+                    allSessions = sessions,
+                    navController = navController,
+                    viewModel = viewModel,
+                    orderedSetIds = orderedSetIds,
                     selection = selection,
                     highlightedDeckId = highlightedId,
                     snackbarHostState = snackbarHostState,
-                    onBackupData = onBackupData,
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = motionScheme.defaultEffectsSpec(),
-                        fadeOutSpec = motionScheme.defaultEffectsSpec(),
-                        placementSpec = motionScheme.defaultSpatialSpec()
-                    )
+                    onBackupData = onBackupData
                 )
+            }
+            TreeLayoutMode.VERTICAL -> {
+                // Cap the width and center it so the tree doesn't stretch across wide screens.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = dimensions.paddingLarge),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    LazyColumn(state = lazyListState, modifier = Modifier.widthIn(max = 960.dp).fillMaxWidth()) {
+                        itemsIndexed(rootDecks, key = { _, d -> d.deck.id }) { index, rootDeck ->
+                            DrawerDeckHierarchyNode(
+                                deckWithCards = rootDeck,
+                                allDecks = decks,
+                                allSessions = sessions,
+                                navController = navController,
+                                viewModel = viewModel,
+                                windowWidthSizeClass = windowWidthSizeClass,
+                                onNavigateAction = onNavigateAction,
+                                depth = 0,
+                                orderedSetIds = orderedSetIds,
+                                // 1-9 open root decks, matching the grid's own numbered shortcuts.
+                                shortcutIndex = index,
+                                selection = selection,
+                                highlightedDeckId = highlightedId,
+                                snackbarHostState = snackbarHostState,
+                                onBackupData = onBackupData,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = motionScheme.defaultEffectsSpec(),
+                                    fadeOutSpec = motionScheme.defaultEffectsSpec(),
+                                    placementSpec = motionScheme.defaultSpatialSpec()
+                                )
+                            )
+                        }
+                    }
+                }
             }
         }
         }
@@ -165,10 +225,48 @@ fun DeckHierarchyTree(
 }
 
 /**
- * Desktop tree layout: a Miller-column browser. Column 0 lists root decks; selecting one opens a
- * new column to its right showing that deck's actions, saved sessions and child sets; selecting a
- * child does the same one level deeper, and so on. Clicking the already-selected row again closes
- * it (and anything deeper).
+ * Determines how many panes can be displayed simultaneously in Panes mode:
+ * - Strictly `1` on `WindowWidthSizeClass.Compact` (<600dp).
+ * - Mirrors Tiles view's [computeColumns] (`availableWidth / deckTileWidth`) on Medium and
+ *   Expanded widths, with a floor of `2` so non-Compact screens always support multi-pane browsing.
+ */
+internal fun computeMaxVisibleTreePanes(
+    availableWidth: androidx.compose.ui.unit.Dp,
+    deckTileWidth: androidx.compose.ui.unit.Dp,
+    isCompactWidth: Boolean
+): Int = if (isCompactWidth) 1 else computeColumns(availableWidth, deckTileWidth).coerceAtLeast(2)
+
+/**
+ * Selects which 0-based logical levels (`0` = root deck list, `d >= 1` = `selectedPath[d - 1]`)
+ * are currently visible given [totalLevels] and [maxVisiblePanes]:
+ * - `maxVisiblePanes == 1` (Compact): only the deepest active level (`[totalLevels - 1]`).
+ * - `totalLevels <= maxVisiblePanes`: all levels (`0 until totalLevels`).
+ * - Otherwise: locks Level 1 (`0`) on the left and shows the last `maxVisiblePanes - 1` levels
+ *   on the right (e.g., 3 panes at depth 4 -> `[0, 2, 3]`, hiding level 1).
+ */
+internal fun computeVisibleTreePaneLevels(
+    totalLevels: Int,
+    maxVisiblePanes: Int
+): List<Int> {
+    val safeTotal = totalLevels.coerceAtLeast(1)
+    val safeMax = maxVisiblePanes.coerceAtLeast(1)
+    if (safeMax == 1) return listOf(safeTotal - 1)
+    if (safeTotal <= safeMax) return (0 until safeTotal).toList()
+    val rightStart = safeTotal - (safeMax - 1)
+    return buildList(safeMax) {
+        add(0)
+        for (level in rightStart until safeTotal) add(level)
+    }
+}
+
+/**
+ * Panes (Miller-column) tree browser, available on all window widths:
+ * - Shows [BreadcrumbsBar] across all screen sizes whenever drilled into a deck/set.
+ * - On `WindowWidthSizeClass.Compact`, renders a single full-width pane at a time with
+ *   directional slide+fade transitions.
+ * - On `Medium`/`Expanded`, computes visible pane capacity via [computeMaxVisibleTreePanes],
+ *   locks Level 1 (root) in the leftmost pane, and displays the most recently accessed levels on
+ *   the right via [computeVisibleTreePaneLevels].
  */
 @Composable
 internal fun DeckHierarchyColumns(
@@ -182,9 +280,31 @@ internal fun DeckHierarchyColumns(
     snackbarHostState: SnackbarHostState,
     onBackupData: () -> Unit
 ) {
-    // selectedPath[d] = the id selected in column d; column d+1 (if present) shows its content.
+    val windowWidthSizeClass = LocalWindowWidthSizeClass.current
+    val dimensions = LocalStudiareDimensions.current
+    val motionScheme = MaterialTheme.motionScheme
+    val reducedMotion = LocalReducedMotion.current
+    val maxSlideOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        MaxHorizontalSlideOffset.roundToPx()
+    }
+
+    // selectedPath[d] = the id selected at level d (0-based); level d + 1 displays its content.
     // Lives on the ViewModel (not remember) so it survives navigating to another screen and back.
     val selectedPath = viewModel.treeSelectedPath
+    val deckById = remember(allDecks) { allDecks.associateBy { it.deck.id } }
+
+    // Prune stale ids if a deck or set on the active path was deleted.
+    LaunchedEffect(deckById) {
+        val firstMissing = selectedPath.indexOfFirst { it !in deckById }
+        if (firstMissing >= 0) {
+            while (selectedPath.size > firstMissing) selectedPath.removeAt(selectedPath.lastIndex)
+        }
+    }
+
+    // Step back one pane on system Back (matches BreadcrumbsBar across all screen sizes).
+    BackHandler(enabled = selectedPath.isNotEmpty()) {
+        selectedPath.removeAt(selectedPath.lastIndex)
+    }
 
     fun childrenOf(parentId: String?): List<DeckWithCards> {
         val children = if (parentId == null) rootDecks else allDecks.filter { it.deck.parentDeckId == parentId }
@@ -195,140 +315,186 @@ internal fun DeckHierarchyColumns(
         }
     }
 
-    val scrollState = rememberScrollState()
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(selectedPath.size) {
-        scope.launch { scrollState.animateScrollTo(scrollState.maxValue) }
-    }
+    val pathDecks = selectedPath.mapNotNull { deckById[it]?.deck }
 
-    // Column width: with just the root list open, it's half the screen, centered. Opening a
-    // deck splits the available 2/3 of the screen into two 1/3-wide columns, still centered.
-    // A third column fills the rest of the screen (three 1/3-wide columns). Beyond that, columns
-    // stay 1/3-wide and the row scrolls horizontally instead of shrinking further.
-    androidx.compose.foundation.layout.BoxWithConstraints(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        val totalColumns = 1 + selectedPath.size
-        val targetColumnWidth = maxWidth / minOf(totalColumns + 1, 3)
-        val targetBlockWidth = targetColumnWidth * totalColumns
-        val targetViewportWidth = targetBlockWidth.coerceAtMost(maxWidth)
-
-        // M3 Expressive fluid motion: existing columns resize smoothly (rather than snapping)
-        // whenever a column opens or closes elsewhere in the row.
-        val motionScheme = MaterialTheme.motionScheme
-        val columnWidth by androidx.compose.animation.core.animateDpAsState(
-            targetValue = targetColumnWidth,
-            animationSpec = motionScheme.defaultSpatialSpec(),
-            label = "treeColumnWidth"
-        )
-        val viewportWidth by androidx.compose.animation.core.animateDpAsState(
-            targetValue = targetViewportWidth,
-            animationSpec = motionScheme.defaultSpatialSpec(),
-            label = "treeViewportWidth"
-        )
-
-        Box(
-            modifier = Modifier
-                .width(viewportWidth)
-                .fillMaxHeight()
-                .horizontalScroll(scrollState)
-        ) {
-            Row(modifier = Modifier.fillMaxHeight()) {
-                TreeColumn(
-                    node = null,
-                    children = childrenOf(null),
-                    selectedChildId = selectedPath.getOrNull(0),
-                    width = columnWidth,
-                    allDecks = allDecks,
-                    allSessions = allSessions,
-                    navController = navController,
-                    viewModel = viewModel,
-                    onSelectChild = { id ->
-                        if (selectedPath.getOrNull(0) == id) selectedPath.clear()
-                        else { selectedPath.clear(); selectedPath.add(id) }
-                    },
-                    selection = selection,
-                    snackbarHostState = snackbarHostState,
-                    onBackupData = onBackupData
-                )
-                // Columns still composed for this frame: everything selectedPath wants, plus any
-                // column that was just removed (closed, or replaced by a sibling at the same
-                // depth) but hasn't finished its own exit animation yet. Deriving the rendered
-                // list directly from selectedPath would drop a closed column from composition the
-                // instant it's deselected, which never gives its AnimatedVisibility a chance to
-                // play — it would just vanish. depthKey ties each entry to its position so a
-                // sibling swap at the same depth is treated as "close this one, open that one"
-                // rather than reusing the old column's exit state for the new id.
-                val renderedColumns = remember { androidx.compose.runtime.mutableStateListOf<TreeColumnEntry>() }
-                LaunchedEffect(selectedPath.toList()) {
-                    val wanted = selectedPath.withIndex().map { (i, id) -> i to id }
-                    for ((i, id) in wanted) {
-                        if (renderedColumns.none { it.depthKey == i && it.deckId == id }) {
-                            renderedColumns.add(TreeColumnEntry(deckId = id, depthKey = i))
+    Column(modifier = Modifier.fillMaxSize()) {
+        // BreadcrumbsBar shown across all widths whenever drilled into any deck/set so hidden
+        // intermediate levels (and root) remain directly reachable.
+        AnimatedVisibility(visible = pathDecks.isNotEmpty()) {
+            if (pathDecks.isNotEmpty()) {
+                BreadcrumbsBar(
+                    currentDeck = pathDecks.last(),
+                    ancestorDecks = pathDecks.dropLast(1),
+                    onNavigateHome = { selectedPath.clear() },
+                    onNavigateToDeck = { deckId ->
+                        val idx = selectedPath.indexOf(deckId)
+                        if (idx >= 0) {
+                            while (selectedPath.size > idx + 1) selectedPath.removeAt(selectedPath.lastIndex)
                         }
                     }
-                    val wantedSet = wanted.toSet()
-                    for (entry in renderedColumns) {
-                        // Also revives an entry that's reselected while still mid-exit (rapid
-                        // close-then-reopen of the same column) instead of leaving it stuck
-                        // animating out forever.
-                        entry.visibleState.targetState = (entry.depthKey to entry.deckId) in wantedSet
-                    }
-                }
-                // Prune columns once their exit animation has actually finished.
-                LaunchedEffect(renderedColumns.size) {
-                    snapshotFlow {
-                        renderedColumns.filter { !it.visibleState.targetState && it.visibleState.isIdle }
-                    }.collect { done ->
-                        if (done.isNotEmpty()) renderedColumns.removeAll(done)
-                    }
-                }
+                )
+            }
+        }
 
-                for (entry in renderedColumns.sortedBy { it.depthKey }) {
-                    val node = allDecks.find { it.deck.id == entry.deckId }
-                    if (node == null) continue
-                    val atDepth = entry.depthKey
-                    key(entry.deckId, atDepth) {
-                        // Newly opened columns fade and slide in from the right, alongside their
-                        // divider; closed ones fade and slide back out the same way, instead of
-                        // popping in or out abruptly.
-                        androidx.compose.animation.AnimatedVisibility(
-                            visibleState = entry.visibleState,
-                            enter = androidx.compose.animation.fadeIn(animationSpec = motionScheme.defaultEffectsSpec()) +
-                                    androidx.compose.animation.slideInHorizontally(
-                                        animationSpec = motionScheme.defaultSpatialSpec(),
-                                        initialOffsetX = { fullWidth -> fullWidth / 3 }
-                                    ),
-                            exit = androidx.compose.animation.fadeOut(animationSpec = motionScheme.defaultEffectsSpec()) +
-                                    androidx.compose.animation.slideOutHorizontally(
-                                        animationSpec = motionScheme.defaultSpatialSpec(),
-                                        targetOffsetX = { fullWidth -> fullWidth / 3 }
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(top = if (pathDecks.isEmpty()) dimensions.paddingLarge else 0.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            val maxVisiblePanes = computeMaxVisibleTreePanes(
+                availableWidth = maxWidth,
+                deckTileWidth = dimensions.deckTileWidth,
+                isCompactWidth = windowWidthSizeClass == WindowWidthSizeClass.Compact
+            )
+
+            if (maxVisiblePanes == 1) {
+                // Compact: single pane at full width with directional slide+fade transitions.
+                AnimatedContent(
+                    targetState = selectedPath.toList(),
+                    contentKey = { it.lastOrNull() },
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            fadeIn(tween(100)) togetherWith fadeOut(tween(100))
+                        } else if (targetState.size > initialState.size) {
+                            (fadeIn(tween(300, easing = FastOutSlowInEasing)) +
+                                slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { w -> cappedSlideOffsetPx(w, maxSlideOffsetPx) }) togetherWith
+                                (fadeOut(tween(200, easing = FastOutLinearInEasing)) +
+                                    slideOutHorizontally(tween(200, easing = FastOutLinearInEasing)) { w -> -cappedSlideOffsetPx(w, maxSlideOffsetPx) })
+                        } else if (targetState.size < initialState.size) {
+                            (fadeIn(tween(300, easing = FastOutSlowInEasing)) +
+                                slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { w -> -cappedSlideOffsetPx(w, maxSlideOffsetPx) }) togetherWith
+                                (fadeOut(tween(200, easing = FastOutLinearInEasing)) +
+                                    slideOutHorizontally(tween(200, easing = FastOutLinearInEasing)) { w -> cappedSlideOffsetPx(w, maxSlideOffsetPx) })
+                        } else {
+                            fadeIn(tween(300, easing = FastOutSlowInEasing)) togetherWith
+                                fadeOut(tween(200, easing = FastOutLinearInEasing))
+                        }
+                    },
+                    label = "compactTreePanesTransition"
+                ) { pathSnapshot ->
+                    val activeId = pathSnapshot.lastOrNull()
+                    val activeNode = activeId?.let { deckById[it] }
+                    TreeColumn(
+                        node = activeNode,
+                        children = childrenOf(activeNode?.deck?.id),
+                        selectedChildId = null,
+                        width = maxWidth,
+                        allDecks = allDecks,
+                        allSessions = allSessions,
+                        navController = navController,
+                        viewModel = viewModel,
+                        onSelectChild = { id -> selectedPath.add(id) },
+                        selection = selection,
+                        snackbarHostState = snackbarHostState,
+                        onBackupData = onBackupData
+                    )
+                }
+            } else {
+                // Medium/Expanded: Level 1 pinned on the left + trailing (maxVisiblePanes - 1)
+                // accessed levels on the right.
+                val totalLevels = 1 + selectedPath.size
+                val visibleLevels = computeVisibleTreePaneLevels(totalLevels, maxVisiblePanes)
+                val rightSlots = visibleLevels.drop(1).mapNotNull { level ->
+                    selectedPath.getOrNull(level - 1)?.let { deckId -> level to deckId }
+                }
+                val visibleCount = 1 + rightSlots.size
+                val targetColumnWidth = if (visibleCount < maxVisiblePanes) {
+                    maxWidth / minOf(visibleCount + 1, maxVisiblePanes)
+                } else {
+                    maxWidth / maxVisiblePanes
+                }
+                val targetViewportWidth = (targetColumnWidth * visibleCount).coerceAtMost(maxWidth)
+
+                val columnWidth by androidx.compose.animation.core.animateDpAsState(
+                    targetValue = targetColumnWidth,
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                    label = "treeColumnWidth"
+                )
+                val viewportWidth by androidx.compose.animation.core.animateDpAsState(
+                    targetValue = targetViewportWidth,
+                    animationSpec = motionScheme.defaultSpatialSpec(),
+                    label = "treeViewportWidth"
+                )
+
+                Row(
+                    modifier = Modifier
+                        .width(viewportWidth)
+                        .fillMaxHeight()
+                ) {
+                    // Pinned Level 1 (root deck list)
+                    TreeColumn(
+                        node = null,
+                        children = childrenOf(null),
+                        selectedChildId = selectedPath.getOrNull(0),
+                        width = columnWidth,
+                        allDecks = allDecks,
+                        allSessions = allSessions,
+                        navController = navController,
+                        viewModel = viewModel,
+                        onSelectChild = { id ->
+                            if (selectedPath.getOrNull(0) == id) selectedPath.clear()
+                            else { selectedPath.clear(); selectedPath.add(id) }
+                        },
+                        selection = selection,
+                        snackbarHostState = snackbarHostState,
+                        onBackupData = onBackupData
+                    )
+
+                    // Right-side trailing levels (up to maxVisiblePanes - 1)
+                    AnimatedContent(
+                        targetState = rightSlots,
+                        contentKey = { slots -> slots.joinToString("|") { "${it.first}:${it.second}" } },
+                        transitionSpec = {
+                            val prevDepth = initialState.lastOrNull()?.first ?: 0
+                            val nextDepth = targetState.lastOrNull()?.first ?: 0
+                            if (reducedMotion) {
+                                fadeIn(tween(100)) togetherWith fadeOut(tween(100))
+                            } else if (nextDepth > prevDepth) {
+                                (fadeIn(tween(300, easing = FastOutSlowInEasing)) +
+                                    slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { w -> cappedSlideOffsetPx(w, maxSlideOffsetPx) }) togetherWith
+                                    (fadeOut(tween(200, easing = FastOutLinearInEasing)) +
+                                        slideOutHorizontally(tween(200, easing = FastOutLinearInEasing)) { w -> -cappedSlideOffsetPx(w, maxSlideOffsetPx) })
+                            } else if (nextDepth < prevDepth) {
+                                (fadeIn(tween(300, easing = FastOutSlowInEasing)) +
+                                    slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { w -> -cappedSlideOffsetPx(w, maxSlideOffsetPx) }) togetherWith
+                                    (fadeOut(tween(200, easing = FastOutLinearInEasing)) +
+                                        slideOutHorizontally(tween(200, easing = FastOutLinearInEasing)) { w -> cappedSlideOffsetPx(w, maxSlideOffsetPx) })
+                            } else {
+                                fadeIn(tween(300, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween(200, easing = FastOutLinearInEasing))
+                            }
+                        },
+                        label = "wideTreeRightPanesTransition"
+                    ) { slots ->
+                        Row(modifier = Modifier.fillMaxHeight()) {
+                            slots.forEach { (level, deckId) ->
+                                val node = deckById[deckId]
+                                if (node != null) {
+                                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    TreeColumn(
+                                        node = node,
+                                        children = childrenOf(node.deck.id),
+                                        selectedChildId = selectedPath.getOrNull(level),
+                                        width = columnWidth,
+                                        allDecks = allDecks,
+                                        allSessions = allSessions,
+                                        navController = navController,
+                                        viewModel = viewModel,
+                                        onSelectChild = { id ->
+                                            if (selectedPath.getOrNull(level) == id) {
+                                                while (selectedPath.size > level) selectedPath.removeAt(selectedPath.lastIndex)
+                                            } else {
+                                                while (selectedPath.size > level) selectedPath.removeAt(selectedPath.lastIndex)
+                                                selectedPath.add(id)
+                                            }
+                                        },
+                                        selection = selection,
+                                        snackbarHostState = snackbarHostState,
+                                        onBackupData = onBackupData
                                     )
-                        ) {
-                            Row {
-                                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                TreeColumn(
-                                    node = node,
-                                    children = childrenOf(node.deck.id),
-                                    selectedChildId = selectedPath.getOrNull(atDepth + 1),
-                                    width = columnWidth,
-                                    allDecks = allDecks,
-                                    allSessions = allSessions,
-                                    navController = navController,
-                                    viewModel = viewModel,
-                                    onSelectChild = { id ->
-                                        if (selectedPath.getOrNull(atDepth + 1) == id) {
-                                            while (selectedPath.size > atDepth + 1) selectedPath.removeAt(selectedPath.size - 1)
-                                        } else {
-                                            while (selectedPath.size > atDepth + 1) selectedPath.removeAt(selectedPath.size - 1)
-                                            selectedPath.add(id)
-                                        }
-                                    },
-                                    selection = selection,
-                                    snackbarHostState = snackbarHostState,
-                                    onBackupData = onBackupData
-                                )
+                                }
                             }
                         }
                     }
@@ -336,16 +502,6 @@ internal fun DeckHierarchyColumns(
             }
         }
     }
-}
-
-/**
- * One rendered tree column's identity and animation state. [depthKey] is its position in
- * selectedPath (not [TreeColumn]'s own node depth concept) so a sibling swap at the same depth
- * is recognized as closing the old entry and opening a new one, each animating independently,
- * rather than one entry silently changing which deck it points at mid-animation.
- */
-private class TreeColumnEntry(val deckId: String, val depthKey: Int) {
-    val visibleState = androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true }
 }
 
 /**
@@ -520,7 +676,7 @@ internal fun TreeNodeDetail(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ReversedActionButton(Icons.Default.Edit, "Edit") {
+            ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
                 if (isDeck) navController.navigate(viewModel.deckEditRoute(node.deck.id)) else showSetEditor = true
             }
             val latestSession = deckSessions.firstOrNull()

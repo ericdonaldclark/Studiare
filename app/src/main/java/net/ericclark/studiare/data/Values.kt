@@ -903,6 +903,35 @@ enum class DeckSetsDisplayMode(val value: Int, override val labelResId: Int) : S
     }
 }
 
+/**
+ * Layout mode for the Decks screen's Tree view:
+ * - [VERTICAL]: vertical accordion tree (available on all widths)
+ * - [HORIZONTAL]: left-to-right branching tree (available only on `WindowWidthSizeClass.Expanded`)
+ * - [PANES]: width-driven Miller-column panes with breadcrumbs (available on all widths)
+ */
+enum class TreeLayoutMode(val value: Int) {
+    VERTICAL(0),
+    HORIZONTAL(1),
+    PANES(2);
+
+    companion object {
+        fun fromInt(value: Int): TreeLayoutMode =
+            entries.firstOrNull { it.value == value } ?: VERTICAL
+
+        fun resolve(
+            stored: TreeLayoutMode?,
+            widthSizeClass: androidx.compose.material3.windowsizeclass.WindowWidthSizeClass,
+            heightSizeClass: androidx.compose.material3.windowsizeclass.WindowHeightSizeClass
+        ): TreeLayoutMode {
+            val isExpanded = widthSizeClass >= androidx.compose.material3.windowsizeclass.WindowWidthSizeClass.Expanded
+            val base = stored ?: if (
+                isExpanded && heightSizeClass >= androidx.compose.material3.windowsizeclass.WindowHeightSizeClass.Expanded
+            ) PANES else VERTICAL
+            return if (base == HORIZONTAL && !isExpanded) VERTICAL else base
+        }
+    }
+}
+
 enum class DeckSortMode(val value: Int, override val labelResId: Int) : StringResourceEnum {
     A_TO_Z(4, R.string.alphabetical_a_to_z),
     Z_TO_A(5, R.string.alphabetical_z_to_a),

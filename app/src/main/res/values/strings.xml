@@ -101,6 +101,15 @@
     <string name="decks_two_columns">Two Columns</string>
     <string name="decks_column_layout_title">Column Layout</string>
     <string name="decks_column_layout_options">Column Layout Options</string>
+    <string name="decks_column_layout_single">Single</string>
+    <string name="decks_column_layout_desc">Choose single-column or side-by-side layout and how many deck columns appear on the left.</string>
+    <string name="home_view">Home View</string>
+    <string name="home_view_desc">Choose how your decks are displayed on the Home screen.</string>
+    <string name="tree_layout">Tree Layout</string>
+    <string name="tree_layout_desc">Choose how decks and sets expand in Tree view.</string>
+    <string name="tree_layout_vertical">Vertical</string>
+    <string name="tree_layout_horizontal">Horizontal</string>
+    <string name="tree_layout_panes">Panes</string>
     <string name="edit_name">Edit Name</string>
     <string name="full_editor">Full Editor</string>
     <string name="add_custom_text">Add Custom Text</string>
@@ -873,6 +882,10 @@
     <string name="decks_column2_placeholder">Select a deck to see more</string>
     <string name="column_label">column</string>
     <string name="columns_label">columns</string>
+    <plurals name="deck_columns_count">
+        <item quantity="one">%d deck column</item>
+        <item quantity="other">%d deck columns</item>
+    </plurals>
     <string name="options">Options</string>
     <string name="home_sort_tab_label">Home Sort</string>
     <string name="sets_sort_tab_label">Sets Sort</string>

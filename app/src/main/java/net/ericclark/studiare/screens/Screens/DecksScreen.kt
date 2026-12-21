@@ -123,29 +123,12 @@ fun DeckListScreen(
 
     val currentViewModeInt by viewModel.deckViewMode.collectAsState()
     val currentViewMode = if (currentViewModeInt == 1) DeckViewMode.TREE else DeckViewMode.GRID
-    // The grid/tree toggle button's own connected-group shape/icon morph and the content area's
-    // AnimatedContent crossfade (driven by the same currentViewMode) used to both start the instant
-    // the button was tapped, competing for frame budget right as the button's own transition was
-    // trying to run - both lost frames. Letting the button's local, immediate state drive its own
-    // display, and only pushing that into the real (ViewModel-backed) currentViewMode once the
-    // button's transition has had time to finish, means the content swap's own heavier recomposition
-    // doesn't start until the button is done animating.
-    var pendingDeckViewMode by remember { mutableStateOf<DeckViewMode?>(null) }
-    val displayedDeckViewMode = pendingDeckViewMode ?: currentViewMode
-    // Clears the override once the real (DataStore-backed) state has actually caught up to it -
-    // not right after dispatching the change, which raced the DataStore write/flow re-emission and
-    // very briefly fell back to displaying the stale currentViewMode in between.
-    LaunchedEffect(currentViewMode) {
-        if (pendingDeckViewMode == currentViewMode) pendingDeckViewMode = null
-    }
     // currentViewMode's own collectAsState seeds from the DataStore flow's default before the
     // real persisted value has loaded, so on a cold start where that persisted value is Tree,
     // currentViewMode genuinely flips Grid->Tree moments after first composition - with nothing
-    // to otherwise tell that apart from an actual tap, the content area's shared-axis transition
-    // below played for it too. Set true only inside the toggle's own onSelected (the sole writer
-    // of this state), so the transition only plays for a real tap; cleared again once that one
-    // transition has been read, so a later non-tap change (if one ever existed) wouldn't wrongly
-    // inherit a stale true from an earlier tap.
+    // to otherwise tell that apart from an actual tap, the content area's transition below would
+    // play for it too. Set true only when changed interactively (e.g. from the side sheet Layout
+    // tab), and cleared again once observed.
     var userInitiatedDeckViewModeChange by remember { mutableStateOf(false) }
     LaunchedEffect(currentViewMode) { userInitiatedDeckViewModeChange = false }
 
@@ -239,8 +222,11 @@ fun DeckListScreen(
     val deckSetsDisplayMode = DeckSetsDisplayMode.resolve(storedDeckSetsDisplayMode, windowWidthSizeClass, windowHeightSizeClass)
     val displaySetsUnderDecks = deckSetsDisplayMode != DeckSetsDisplayMode.OFF
     val gridLargeScreenLayout = deckSetsDisplayMode == DeckSetsDisplayMode.BESIDE_DECKS
-    val storedTreeLargeScreenLayout by viewModel.treeLargeScreenLayout.collectAsState()
-    val treeLargeScreenLayout = DeckSetsDisplayMode.resolveTreeDirection(storedTreeLargeScreenLayout, windowWidthSizeClass, windowHeightSizeClass)
+    val treeLayoutPrefState by viewModel.treeLayoutModeState.collectAsState()
+    val storedTreeLayoutMode = (treeLayoutPrefState as? FlashcardViewModel.TreeLayoutPrefState.Loaded)?.mode
+    val resolvedTreeLayoutMode = TreeLayoutMode.resolve(storedTreeLayoutMode, windowWidthSizeClass, windowHeightSizeClass)
+    var userInitiatedTreeLayoutChange by remember { mutableStateOf(false) }
+    LaunchedEffect(resolvedTreeLayoutMode) { userInitiatedTreeLayoutChange = false }
     val deckSetCountsSnapshot by viewModel.deckSetCountsSnapshot.collectAsState()
 
     // Map spacing mode to Dimensions
@@ -691,45 +677,30 @@ fun DeckListScreen(
         // reverse), generated only while column 2 still keeps at least minPaneWidth - "the other
         // side has at least one column of content" per the user's own framing of the requirement.
         val column1SnapWidths = remember(screenWidth, dimensions.deckTileWidth, dimensions.spacingLarge, dimensions.paddingLarge) {
-            buildList {
-                var k = 1
-                while (true) {
-                    val width = dimensions.deckTileWidth * k + dimensions.spacingLarge * (k - 1) + dimensions.paddingLarge * 2
-                    if (screenWidth - dividerThickness - width < minPaneWidth) break
-                    add(width)
-                    k++
-                }
-            }
+            net.ericclark.studiare.screens.UI_Components.computeDecksColumnSnapWidths(
+                screenWidth = screenWidth,
+                dimensions = dimensions,
+                minPaneWidth = minPaneWidth,
+                dividerThickness = dividerThickness
+            )
         }
         // Persisted as a stop *index* (not a raw width) so a later window resize re-snaps to the
         // same relative stop instead of landing on an oddball width - see
-        // decksColumnSplitStopFlow's own doc comment. -1 is the user's explicit choice, via the
-        // app bar's column-count toggle, to collapse the split to a single column outright.
+        // decksColumnSplitStopFlow's own doc comment. -1 collapses the split to a single column.
         val savedStop by viewModel.decksColumnSplitStop.collectAsState()
         // Desktop width, and wide enough for a real split - otherwise Decks just fills the
-        // screen, same as the narrow/phone layout. This is the toggle's own visibility gate too:
-        // there's no point offering a column-count choice when there isn't room for 2 anyway.
+        // screen, same as the narrow/phone layout.
         val canSplitColumns = isDesktopWidth && column1SnapWidths.isNotEmpty()
-        val showSplitColumns = canSplitColumns && savedStop != null && savedStop != -1
-        // Tracks the last chosen 2-column stop index so toggling 2-col -> 1-col -> 2-col restores
-        // that exact split instead of resetting to stop 1.
-        var lastTwoColumnStop by rememberSaveable { mutableIntStateOf(savedStop?.takeIf { it >= 0 } ?: 1) }
-        LaunchedEffect(savedStop) {
-            val resolved = savedStop
-            if (resolved != null && resolved >= 0) lastTwoColumnStop = resolved
-        }
-        // Drives the button group's immediate checked-state + chevron transition first, then
-        // applies the ViewModel-backed column-mode change 300ms later so the heavier body crossfade
-        // doesn't compete with the app bar button animation for frame budget.
-        var pendingShowSplitColumns by remember { mutableStateOf<Boolean?>(null) }
-        val displayedShowSplitColumns = pendingShowSplitColumns ?: showSplitColumns
+        // Multi-column split applies exclusively to Tiles view — Tree view always gets the full
+        // window width (its own Vertical / Horizontal / Panes setting manages Tree layout).
+        val showSplitColumns = currentViewMode == DeckViewMode.GRID &&
+            canSplitColumns && savedStop != null && savedStop != -1
         var userInitiatedColumnModeChange by remember { mutableStateOf(false) }
         LaunchedEffect(showSplitColumns) {
-            if (pendingShowSplitColumns == showSplitColumns) pendingShowSplitColumns = null
             userInitiatedColumnModeChange = false
         }
         val activeStopIndex = if (column1SnapWidths.isEmpty()) 0
-            else (savedStop?.takeIf { it >= 0 } ?: lastTwoColumnStop).coerceIn(0, column1SnapWidths.lastIndex)
+            else (savedStop?.takeIf { it >= 0 } ?: 1).coerceIn(0, column1SnapWidths.lastIndex)
         val column1Width = if (column1SnapWidths.isEmpty()) minPaneWidth else column1SnapWidths[activeStopIndex]
         // The REAL box width used on screen is a separate animated value (animatedColumn1Width
         // further down) - content (availableWidth passed to PaneContent) is sized off this stable
@@ -753,42 +724,7 @@ fun DeckListScreen(
             )
         }
 
-        // The column-count toggle - same bar-agnostic treatment as OptionsSheetButton above, so
-        // it stays on screen whether DecksChromeBar or PaneChromeBar is currently showing (i.e.
-        // whether or not column 2 actually has a pane open), rather than only being reachable
-        // when column 2 is blank. Kept separate from the grid/tree toggle in DecksChromeBar's own
-        // navigationIcon: that one picks how deck-list *content* displays, this one picks the
-        // window's *layout*, so they're not read as one 3-way group.
-        @Composable
-        fun ColumnModeToggle() {
-            if (!viewModel.isLoading && expectDecks && canSplitColumns && savedStop != null) {
-                net.ericclark.studiare.screens.UI_Components.ColumnLayoutSplitButton(
-                    isTwoColumns = displayedShowSplitColumns,
-                    snapStops = column1SnapWidths,
-                    screenWidth = screenWidth,
-                    selectedStopIndex = activeStopIndex,
-                    onToggleSplitColumns = { wantsTwoColumns ->
-                        pendingShowSplitColumns = wantsTwoColumns
-                        userInitiatedColumnModeChange = true
-                        coroutineScope.launch {
-                            kotlinx.coroutines.delay(300)
-                            val targetStop = if (wantsTwoColumns) {
-                                lastTwoColumnStop.coerceIn(0, column1SnapWidths.lastIndex)
-                            } else {
-                                -1
-                            }
-                            viewModel.setDecksColumnSplitStop(targetStop)
-                        }
-                    },
-                    onSelectStop = { idx ->
-                        viewModel.setDecksColumnSplitStop(idx)
-                    },
-                    modifier = Modifier.padding(end = 4.dp)
-                )
-            }
-        }
-
-        // The Decks-screen chrome (grid/tree toggle, collection switcher, search, sort/shortcuts)
+        // The Decks-screen chrome (collection switcher, search, sort/layout/shortcuts)
         // - this is the single, full-width top app bar shown whenever no pane is open (swapped
         // for PaneChromeBar below via AnimatedContent when one is - there is only ever one bar).
         @Composable
@@ -796,73 +732,6 @@ fun DeckListScreen(
                     CustomTopAppBar(
                         viewModel = viewModel,
                         screenId = ShortcutScreen.DECKS,
-                        navigationIcon = {
-                            // Grid/Tree view toggle — moved here from above the deck grid so it reads as
-                            // a persistent app-bar control rather than screen content. Kept compact (a
-                            // tight contentPadding override, not the group's normal full-size default)
-                            // so it fits the app bar's existing height and stays narrow enough to leave
-                            // the title room on any screen width.
-                            if (!viewModel.isLoading && expectDecks) {
-                                // Desktop and Expanded widths have enough room in this slot for the
-                                // toggle to carry its own text instead of relying on the icon alone.
-                                val showViewModeLabels = windowWidthSizeClass == WindowWidthSizeClass.Expanded ||
-                                    net.ericclark.studiare.LocalIsDesktopWidth.current
-                                ConnectedButtonGroup(
-                                    items = listOf(DeckViewMode.GRID, DeckViewMode.TREE),
-                                    selected = displayedDeckViewMode,
-                                    labelFor = if (showViewModeLabels) {
-                                        { mode -> if (mode == DeckViewMode.GRID) getText(R.string.tiles_view_label) else getText(R.string.tree_view_label) }
-                                    } else null,
-                                    alwaysShowIcon = true,
-                                    onSelected = { newMode ->
-                                        pendingDeckViewMode = newMode
-                                        userInitiatedDeckViewModeChange = true
-                                        coroutineScope.launch {
-                                            // Approximates how long the connected group's own
-                                            // checked-state shape/icon morph takes to settle - see
-                                            // pendingDeckViewMode's own comment above.
-                                            kotlinx.coroutines.delay(300)
-                                            viewModel.setDeckViewMode(if (newMode == DeckViewMode.GRID) 0 else 1)
-                                            // pendingDeckViewMode itself is cleared below, once
-                                            // currentViewMode (DataStore-backed, so this dispatch
-                                            // above doesn't land synchronously) actually catches up
-                                            // to it - not here, which raced the DataStore write and
-                                            // very briefly flipped the toggle back to the old value.
-                                        }
-                                    },
-                                    iconFor = { mode, checked ->
-                                        val isGrid = mode == DeckViewMode.GRID
-                                        // Icons.Filled.GridView renders identically to its outlined
-                                        // counterpart (no distinct filled glyph) - the Material Symbols
-                                        // variable font's own FILL axis actually morphs the glyph, so use
-                                        // that instead to get a real outline/filled difference on toggle.
-                                        net.ericclark.studiare.components.MaterialSymbol(
-                                            codepoint = if (isGrid) net.ericclark.studiare.components.MaterialSymbols.CARDS_STACK
-                                                else net.ericclark.studiare.components.MaterialSymbols.ACCOUNT_TREE,
-                                            contentDescription = if (isGrid) getText(R.string.tiles_view) else getText(R.string.tree_view),
-                                            fill = if (checked) 1f else 0f,
-                                            size = ToggleButtonDefaults.IconSize
-                                        )
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                    // The unselected button otherwise gets the connected group's default
-                                    // asymmetric leading/trailing shape (one rounded corner, one square
-                                    // corner) meant for a longer row of buttons - looks like a mismatched
-                                    // pill/rectangle pairing with only two buttons, so use one uniform
-                                    // rounded rectangle for whichever button isn't selected instead.
-                                    uncheckedShape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                                    // CenterAlignedTopAppBar gives the navigationIcon slot a surprisingly
-                                    // wide constraint (to keep the title symmetrically centered against
-                                    // the actions on the other side) — ConnectedButtonGroup's ToggleButtons
-                                    // use weight(1f) internally, so without this they stretched to fill
-                                    // that whole slot instead of their own compact size. IntrinsicSize.Min
-                                    // caps the width to what the content actually needs.
-                                    modifier = Modifier
-                                        .width(IntrinsicSize.Min)
-                                        .padding(start = 4.dp)
-                                )
-                            }
-                        },
                         title = {
                             // Tappable collection switcher, used at every width class (the
                             // per-pane collection header was removed).
@@ -923,7 +792,6 @@ fun DeckListScreen(
                             if (windowWidthSizeClass == WindowWidthSizeClass.Compact) {
                                 net.ericclark.studiare.screens.UI_Components.UniversalSearchIcon(onClick = { showUniversalSearch = true })
                             }
-                            ColumnModeToggle()
                             OptionsSheetButton()
                         },
                         suppressShortcutsButton = true
@@ -952,7 +820,6 @@ fun DeckListScreen(
                 suppressShortcutsButton = activePaneChrome.suppressShortcutsButton,
                 sheetButton = {
                     activePaneChrome.sheetButton()
-                    ColumnModeToggle()
                     OptionsSheetButton()
                 }
             )
@@ -1029,6 +896,195 @@ fun DeckListScreen(
                     content = paneSortContent
                 )
             } else null
+            val layoutTab = net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
+                id = "layout",
+                icon = Icons.Default.ViewQuilt,
+                label = getText(R.string.layout_header),
+                content = {
+                    val canUseHorizontalTree = windowWidthSizeClass >= WindowWidthSizeClass.Expanded
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
+                    ) {
+                        // Home View picker: Tiles vs Tree — gates the controls below.
+                        Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
+                            Text(
+                                text = getText(R.string.home_view),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = getText(R.string.home_view_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            ConnectedButtonGroup(
+                                items = listOf(DeckViewMode.GRID, DeckViewMode.TREE),
+                                selected = currentViewMode,
+                                onSelected = { newMode ->
+                                    if (newMode != currentViewMode) {
+                                        userInitiatedDeckViewModeChange = true
+                                        viewModel.setDeckViewMode(if (newMode == DeckViewMode.GRID) 0 else 1)
+                                    }
+                                },
+                                labelFor = { mode ->
+                                    if (mode == DeckViewMode.GRID) getText(R.string.tiles_view_label)
+                                    else getText(R.string.tree_view_label)
+                                },
+                                alwaysShowIcon = true,
+                                iconFor = { mode, checked ->
+                                    val isGrid = mode == DeckViewMode.GRID
+                                    net.ericclark.studiare.components.MaterialSymbol(
+                                        codepoint = if (isGrid) net.ericclark.studiare.components.MaterialSymbols.CARDS_STACK
+                                        else net.ericclark.studiare.components.MaterialSymbols.ACCOUNT_TREE,
+                                        contentDescription = null,
+                                        fill = if (checked) 1f else 0f,
+                                        size = ToggleButtonDefaults.IconSize
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        HorizontalDivider()
+
+                        AnimatedContent(
+                            targetState = currentViewMode,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(150))
+                            },
+                            label = "homeSideSheetLayoutGatedControls"
+                        ) { selectedViewMode ->
+                            if (selectedViewMode == DeckViewMode.GRID) {
+                                Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)) {
+                                    // Display Sets (Tiles-only)
+                                    Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
+                                        Text(
+                                            text = getText(R.string.display_sets),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = getText(R.string.display_sets_desc),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        ConnectedButtonGroup(
+                                            items = listOf(
+                                                DeckSetsDisplayMode.OFF,
+                                                DeckSetsDisplayMode.UNDER_DECKS,
+                                                DeckSetsDisplayMode.BESIDE_DECKS
+                                            ),
+                                            selected = deckSetsDisplayMode,
+                                            onSelected = { viewModel.setDeckSetsDisplayMode(it) },
+                                            labelFor = { it.asString() },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                            equalWidth = false,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    // Column Layout (Tiles-only, desktop widths where a split fits)
+                                    if (canSplitColumns && savedStop != null) {
+                                        HorizontalDivider()
+                                        Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
+                                            Text(
+                                                text = getText(R.string.decks_column_layout_title),
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = getText(R.string.decks_column_layout_desc),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            net.ericclark.studiare.screens.UI_Components.ColumnLayoutSnapPicker(
+                                                snapStops = column1SnapWidths,
+                                                screenWidth = screenWidth,
+                                                selectedStopIndex = if (savedStop == -1) -1 else activeStopIndex,
+                                                onSelectStop = { idx ->
+                                                    val wantsSplit = idx >= 0
+                                                    if (wantsSplit != showSplitColumns) {
+                                                        userInitiatedColumnModeChange = true
+                                                    }
+                                                    viewModel.setDecksColumnSplitStop(idx)
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                showContainer = false,
+                                                includeSingleOption = true,
+                                                showTitle = false,
+                                                wrapFlow = false,
+                                                horizontalAlignment = Alignment.Start,
+                                                fillWidthColumns = 2
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                // Tree Layout (Tree-only; Horizontal offered on Expanded widths only)
+                                val treeOptions = if (canUseHorizontalTree) {
+                                    listOf(TreeLayoutMode.VERTICAL, TreeLayoutMode.HORIZONTAL, TreeLayoutMode.PANES)
+                                } else {
+                                    listOf(TreeLayoutMode.VERTICAL, TreeLayoutMode.PANES)
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
+                                    Text(
+                                        text = getText(R.string.tree_layout),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = getText(R.string.tree_layout_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    ConnectedButtonGroup(
+                                        items = treeOptions,
+                                        selected = resolvedTreeLayoutMode,
+                                        onSelected = { mode ->
+                                            if (mode != resolvedTreeLayoutMode) {
+                                                userInitiatedTreeLayoutChange = true
+                                                viewModel.setTreeLayoutMode(mode)
+                                            }
+                                        },
+                                        labelFor = { mode ->
+                                            when (mode) {
+                                                TreeLayoutMode.VERTICAL -> getText(R.string.tree_layout_vertical)
+                                                TreeLayoutMode.HORIZONTAL -> getText(R.string.tree_layout_horizontal)
+                                                TreeLayoutMode.PANES -> getText(R.string.tree_layout_panes)
+                                            }
+                                        },
+                                        alwaysShowIcon = true,
+                                        stackIconAboveLabel = true,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                        equalWidth = false,
+                                        iconFor = { mode, checked ->
+                                            val codepoint = when (mode) {
+                                                TreeLayoutMode.VERTICAL -> net.ericclark.studiare.components.MaterialSymbols.LAN
+                                                TreeLayoutMode.HORIZONTAL -> net.ericclark.studiare.components.MaterialSymbols.ACCOUNT_TREE
+                                                TreeLayoutMode.PANES -> net.ericclark.studiare.components.MaterialSymbols.VIEW_WEEK
+                                            }
+                                            net.ericclark.studiare.components.MaterialSymbol(
+                                                codepoint = codepoint,
+                                                contentDescription = null,
+                                                fill = if (checked) 1f else 0f,
+                                                size = ToggleButtonDefaults.IconSize
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
             val shortcutsTab = net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
                 id = "shortcuts",
                 icon = Icons.Default.Keyboard,
@@ -1045,7 +1101,7 @@ fun DeckListScreen(
             net.ericclark.studiare.screens.UI_Components.ModalOptionsSheet(
                 isOpen = optionsSheetOpen,
                 onDismiss = { optionsSheetOpen = false },
-                tabs = listOfNotNull(homeTab, paneTab, shortcutsTab)
+                tabs = listOfNotNull(layoutTab, homeTab, paneTab, shortcutsTab)
             )
         }
 
@@ -1291,7 +1347,8 @@ fun DeckListScreen(
                                                     onNavigateAction = { },
                                                     orderedRootIds = deckGroups.map { it.first.deck.id },
                                                     orderedSetIds = deckGroups.associate { (main, sets) -> main.deck.id to sets.map { it.deck.id } },
-                                                    useLargeScreenLayout = treeLargeScreenLayout,
+                                                    layoutMode = resolvedTreeLayoutMode,
+                                                    userInitiatedLayoutChange = userInitiatedTreeLayoutChange,
                                                     selection = selection,
                                                     snackbarHostState = snackbarHostState,
                                                     onBackupData = { showExportDialog = true }
@@ -1725,7 +1782,7 @@ fun DeckListScreen(
                         AnimatedContent(
                             targetState = showSplitColumns,
                             transitionSpec = {
-                                if (!userInitiatedColumnModeChange) {
+                                if (!userInitiatedColumnModeChange && !userInitiatedDeckViewModeChange) {
                                     EnterTransition.None togetherWith ExitTransition.None
                                 } else if (reducedMotion) {
                                     fadeIn(animationSpec = tween(100)) togetherWith fadeOut(animationSpec = tween(100))

@@ -567,6 +567,7 @@ internal fun <T> ConnectedButtonGroup(
     enabled: Boolean = true,
     uncheckedShape: Shape? = null,
     alwaysShowIcon: Boolean = false,
+    stackIconAboveLabel: Boolean = false,
 ) {
     @Composable
     fun ButtonContent(index: Int, item: T, checked: Boolean, buttonModifier: Modifier) {
@@ -582,22 +583,32 @@ internal fun <T> ConnectedButtonGroup(
             },
             contentPadding = contentPadding ?: ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight)
         ) {
-            when {
-                // Only reserve the icon slot while checked — an unchecked button has no icon
-                // at all here (same as the default-checkmark branch below), so its label sits
-                // alone and centers correctly, matching every other ConnectedButtonGroup.
-                (checked || alwaysShowIcon) && iconFor != null && labelFor != null -> {
+            if (stackIconAboveLabel && (checked || alwaysShowIcon) && iconFor != null && labelFor != null) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Box(Modifier.size(ToggleButtonDefaults.IconSize)) { iconFor(item, checked) }
-                    Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                    Text(labelFor(item), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                iconFor != null -> iconFor(item, checked)
-                checked -> {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(ToggleButtonDefaults.IconSize))
-                    Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+            } else {
+                when {
+                    // Only reserve the icon slot while checked — an unchecked button has no icon
+                    // at all here (same as the default-checkmark branch below), so its label sits
+                    // alone and centers correctly, matching every other ConnectedButtonGroup.
+                    (checked || alwaysShowIcon) && iconFor != null && labelFor != null -> {
+                        Box(Modifier.size(ToggleButtonDefaults.IconSize)) { iconFor(item, checked) }
+                        Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                    }
+                    iconFor != null -> iconFor(item, checked)
+                    checked -> {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(ToggleButtonDefaults.IconSize))
+                        Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                    }
                 }
-            }
-            if (labelFor != null) {
-                Text(labelFor(item), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (labelFor != null) {
+                    Text(labelFor(item), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

@@ -640,6 +640,8 @@ fun AppNavigation(
     }
 
     val goHomeKey = resolveShortcutKey(LocalShortcutRemaps.current, "global.go_home", Key.H)
+    val currentWindowWidthSizeClass = LocalWindowWidthSizeClass.current
+    val currentWindowHeightSizeClass = LocalWindowHeightSizeClass.current
 
     Box(
         modifier = Modifier
@@ -660,6 +662,24 @@ fun AppNavigation(
                         // Panes live inside the deck list route, so close the deepest one first.
                         if ((currentRoute == "deckList" || currentRoute == null) && paneStack.size > 1) {
                             viewModel.popPane()
+                            return@onPreviewKeyEvent true
+                        }
+                        // In Tree Panes mode at the root deckList pane, step back one level along
+                        // the breadcrumb path before letting Escape fall through.
+                        val resolvedTreeLayout = (viewModel.treeLayoutModeState.value as? FlashcardViewModel.TreeLayoutPrefState.Loaded)?.let { loaded ->
+                            net.ericclark.studiare.data.TreeLayoutMode.resolve(
+                                stored = loaded.mode,
+                                widthSizeClass = currentWindowWidthSizeClass,
+                                heightSizeClass = currentWindowHeightSizeClass
+                            )
+                        }
+                        if ((currentRoute == "deckList" || currentRoute == null) &&
+                            paneStack.size == 1 &&
+                            viewModel.deckViewMode.value == 1 &&
+                            resolvedTreeLayout == net.ericclark.studiare.data.TreeLayoutMode.PANES &&
+                            viewModel.treeSelectedPath.isNotEmpty()
+                        ) {
+                            viewModel.treeSelectedPath.removeAt(viewModel.treeSelectedPath.lastIndex)
                             return@onPreviewKeyEvent true
                         }
                         // Gated the same way the back arrow/dock taps are (see openDockRoute's
