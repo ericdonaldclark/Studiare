@@ -995,6 +995,21 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         _showTutorial.value = false
         markTutorialSeen()
     }
+    // Temporary testing flag: forces the first-time setup dialog to appear on every fresh app
+    // launch. Flip to false once testing is finished so only first-time users see it.
+    private val forceFirstTimeSetupForTesting = true
+    val hasSeenFirstTimeSetup: StateFlow<Boolean?> = preferenceManager.hasSeenFirstTimeSetupFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    private val _showFirstTimeSetup = MutableStateFlow(forceFirstTimeSetupForTesting)
+    val showFirstTimeSetup: StateFlow<Boolean> = _showFirstTimeSetup
+    var hasDismissedFirstTimeSetupThisLaunch: Boolean = false
+        private set
+    fun requestShowFirstTimeSetup() { _showFirstTimeSetup.value = true }
+    fun dismissFirstTimeSetup() {
+        hasDismissedFirstTimeSetupThisLaunch = true
+        _showFirstTimeSetup.value = false
+        viewModelScope.launch { preferenceManager.setHasSeenFirstTimeSetup(true) }
+    }
     // Eager so `.value` is current when the + button reads it on click; Learn until a category has been used
     val lastStudyCategory: StateFlow<StudyCategory> = preferenceManager.lastStudyCategoryFlow
         .map { name -> StudyCategory.entries.firstOrNull { it.name == name } ?: StudyCategory.LEARN }

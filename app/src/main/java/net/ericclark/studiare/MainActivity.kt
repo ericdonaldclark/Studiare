@@ -104,6 +104,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material.icons.filled.AcUnit
+import net.ericclark.studiare.screens.Dialogs.FirstTimeSetupDialog
 import net.ericclark.studiare.screens.Dialogs.TutorialDialog
 import net.ericclark.studiare.screens.Screens.CollectionManagerScreen
 import net.ericclark.studiare.screens.Screens.DeckEditorScreen
@@ -348,12 +349,21 @@ class MainActivity : ComponentActivity() {
                 val focusRequester = remember { FocusRequester() }
                 val shortcutRemaps by viewModel.shortcutRemaps.collectAsState()
                 val showSizeOverlay by viewModel.showSizeOverlay.collectAsState()
+                val showFirstTimeSetup by viewModel.showFirstTimeSetup.collectAsState()
+                val hasSeenFirstTimeSetup by viewModel.hasSeenFirstTimeSetup.collectAsState()
                 val showTutorial by viewModel.showTutorial.collectAsState()
                 val hasSeenTutorial by viewModel.hasSeenTutorial.collectAsState()
                 // null means "not yet loaded from DataStore" — wait for the real value so a
-                // returning user never sees the tutorial flash open for a frame first.
-                LaunchedEffect(hasSeenTutorial) {
-                    if (hasSeenTutorial == false) viewModel.requestShowTutorial()
+                // returning user never sees first-launch dialogs flash open for a frame first.
+                LaunchedEffect(hasSeenFirstTimeSetup) {
+                    if (hasSeenFirstTimeSetup == false && !viewModel.hasDismissedFirstTimeSetupThisLaunch) {
+                        viewModel.requestShowFirstTimeSetup()
+                    }
+                }
+                // Wait for the first-time setup dialog to close before opening the tutorial so the
+                // two dialogs never stack on top of each other on a fresh install.
+                LaunchedEffect(hasSeenTutorial, showFirstTimeSetup) {
+                    if (hasSeenTutorial == false && !showFirstTimeSetup) viewModel.requestShowTutorial()
                 }
 
                 val mediaFolderUri by viewModel.mediaFolderUri.collectAsState()
@@ -443,7 +453,12 @@ class MainActivity : ComponentActivity() {
                             if (showSizeOverlay) {
                                 WindowSizeOverlay(Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.captionBar))
                             }
-                            if (showTutorial) {
+                            if (showFirstTimeSetup) {
+                                FirstTimeSetupDialog(
+                                    viewModel = viewModel,
+                                    onDismiss = { viewModel.dismissFirstTimeSetup() }
+                                )
+                            } else if (showTutorial) {
                                 TutorialDialog(onDismiss = { viewModel.dismissTutorial() })
                             }
                         }

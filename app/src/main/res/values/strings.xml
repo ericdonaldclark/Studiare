@@ -110,6 +110,14 @@
     <string name="tree_layout_vertical">Vertical</string>
     <string name="tree_layout_horizontal">Horizontal</string>
     <string name="tree_layout_panes">Panes</string>
+    <string name="setup_welcome_title">Quick Setup</string>
+    <string name="setup_welcome_subtitle">Pick your look and Home layout—changes preview live.</string>
+    <string name="setup_tiles_desc">Deck cards in a grid</string>
+    <string name="setup_tree_desc">Expandable deck hierarchy</string>
+    <string name="setup_change_later_title">You can change these anytime</string>
+    <string name="setup_change_later_side_panel">Home side panel: tap Options in the top bar and open the Layout tab to switch Home views and layout options.</string>
+    <string name="setup_change_later_settings">App Settings: open Settings → Customization for Theme, Spacing, Home Layout, and more.</string>
+    <string name="setup_done">Get Started</string>
     <string name="edit_name">Edit Name</string>
     <string name="full_editor">Full Editor</string>
     <string name="add_custom_text">Add Custom Text</string>
