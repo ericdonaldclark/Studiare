@@ -116,7 +116,11 @@ fun KeyboardShortcutsDialog(
 fun KeyboardShortcutsContent(
     viewModel: FlashcardViewModel,
     currentScreen: ShortcutScreen,
-    listMaxHeight: androidx.compose.ui.unit.Dp
+    listMaxHeight: androidx.compose.ui.unit.Dp,
+    // Additional screens to include in "current screen only" mode - lets a merged side sheet
+    // (e.g. Decks + whatever pane is open) show both screens' shortcuts in one tab. Conflicts
+    // between the two screens' bindings aren't resolved here - that's a separate, later task.
+    extraScreens: List<ShortcutScreen> = emptyList()
 ) {
     val dimensions = LocalStudiareDimensions.current
     val currentScreenOnly by viewModel.shortcutsCurrentScreenOnly.collectAsState()
@@ -126,9 +130,11 @@ fun KeyboardShortcutsContent(
     val categories = remember { allShortcuts.map { it.category }.distinct() }
     var selectedCategory by remember { mutableStateOf(categories.first()) }
 
-    val displayedShortcuts = remember(currentScreenOnly, currentScreen, selectedCategory) {
+    val displayedShortcuts = remember(currentScreenOnly, currentScreen, extraScreens, selectedCategory) {
         if (currentScreenOnly) {
-            allShortcuts.filter { it.screens.isEmpty() || currentScreen in it.screens }
+            allShortcuts.filter {
+                it.screens.isEmpty() || currentScreen in it.screens || it.screens.any { s -> s in extraScreens }
+            }
         } else {
             allShortcuts.filter { it.category == selectedCategory }
         }

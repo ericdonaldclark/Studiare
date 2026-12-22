@@ -41,6 +41,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import coil.compose.AsyncImage
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -234,6 +237,26 @@ fun SelectableDialogItem(
 }
 
 /**
+ * The minimum top offset a dialog's own content needs to reserve before centering/sizing itself,
+ * so a centered [Card] capped at a fraction of the full window height (e.g. `fillMaxHeight(0.9f)`)
+ * can't have its top edge poke up under the window's own chrome in Android's desktop-windowing/
+ * freeform mode. A percentage-of-full-height cap alone isn't enough: the small leftover margin at
+ * the very top from a 90%/95%-tall card isn't guaranteed to be at least as tall as that chrome, and
+ * `WindowInsets.captionBar`/`safeDrawing` can still read as 0dp in some desktop/emulator
+ * environments even with [AnimatedDialog]'s own `decorFitsSystemWindows(false)` fix applied, so
+ * this also guarantees a minimum offset on desktop width rather than trusting the inset alone.
+ * Wrap the dialog's content in `Box(Modifier.fillMaxSize().padding(top = thisValue),
+ * contentAlignment = Alignment.Center) { /* the Card */ }` so the Card's own height fraction is
+ * computed against space that already excludes the chrome.
+ */
+@Composable
+fun rememberDesktopSafeDialogTopPadding(): androidx.compose.ui.unit.Dp {
+    val isDesktop = net.ericclark.studiare.LocalIsDesktopWidth.current
+    val safeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+    return if (isDesktop) maxOf(safeTop, 40.dp) else safeTop
+}
+
+/**
  * A drop-in replacement for [Dialog] that scales+fades its content in and out using the
  * current [MaterialTheme.motionScheme], instead of the platform's instant show/hide.
  * [onDismissRequest] is only invoked once the exit animation finishes, so callers can
@@ -287,6 +310,23 @@ fun AnimatedDialog(
         onDismissRequest = { visibleState.targetState = false },
         properties = properties
     ) {
+        val view = LocalView.current
+        val dialogWindow = remember(view) {
+            var current: Any? = view
+            while (current != null) {
+                if (current is DialogWindowProvider) {
+                    return@remember current.window
+                }
+                current = (current as? android.view.View)?.parent
+            }
+            null
+        }
+        SideEffect {
+            dialogWindow?.let { window ->
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+            }
+        }
+
         // A Compose Dialog opens its own Android Window, drawn above the activity's — so the
         // debug WindowSizeOverlay (normally placed once at the activity's top level) is invisible
         // behind any open dialog unless it's also drawn inside this window. Wrapping content in a
@@ -656,6 +696,23 @@ fun FullScreenCardViewerDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false)
     ) {
+        val view = LocalView.current
+        val dialogWindow = remember(view) {
+            var current: Any? = view
+            while (current != null) {
+                if (current is DialogWindowProvider) {
+                    return@remember current.window
+                }
+                current = (current as? android.view.View)?.parent
+            }
+            null
+        }
+        SideEffect {
+            dialogWindow?.let { window ->
+                WindowCompat.setDecorFitsSystemWindows(window, false)
+            }
+        }
+
         Box(modifier = Modifier.fillMaxSize().background(containerColor)) {
             Column(
                 modifier = Modifier

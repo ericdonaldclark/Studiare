@@ -2,7 +2,10 @@ package net.ericclark.studiare.screens.Screens
 import net.ericclark.studiare.*
 import net.ericclark.studiare.R
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -102,6 +105,7 @@ import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 @Composable
 fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
     val dimensions = LocalStudiareDimensions.current
+    val mainContentReady = rememberMainContentReady()
     val allDecks by viewModel.allDecks.observeAsState(emptyList())
     val presets by viewModel.presets.collectAsState()
     val pinnedCards by viewModel.pinnedCards.collectAsState()
@@ -346,6 +350,14 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
             sortContent = pinnedSortContent,
             title = getText(R.string.pinned)
         ) { padding ->
+        // Gated on mainContentReady (DEBUG-only; see rememberMainContentReady's doc comment) so
+        // the five carousels' first composition happens after, not during, the NavHost transition.
+        AnimatedVisibility(
+            visible = mainContentReady,
+            enter = fadeIn(),
+            exit = ExitTransition.None,
+            modifier = Modifier.fillMaxSize()
+        ) {
         if (!hasAnyPinnedContent) {
             Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -586,6 +598,7 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                     }
                 }
             }
+        }
         }
         }
     }

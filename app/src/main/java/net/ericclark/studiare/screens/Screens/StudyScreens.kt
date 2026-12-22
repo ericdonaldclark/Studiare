@@ -396,6 +396,7 @@ fun StudyModeSelectionScreen(
 
     BackHandler(enabled = !isPane, onBack = navigateUp)
 
+    val sessionsSortTabLabel = getText(R.string.sessions_sort_tab_label)
     if (isPane) {
         // Keyed on activeSessions.isNotEmpty() too (not just the deck name) so the overflow menu
         // in `actions` appears/disappears correctly as sessions are created or deleted, instead of
@@ -403,13 +404,10 @@ fun StudyModeSelectionScreen(
         LaunchedEffect(deck.deck.name, activeSessions.isNotEmpty()) {
             onChromeChanged(PaneChrome(
                 title = { Text(deck.deck.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                sheetButton = {
-                    net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
-                        onClick = { studyHubSheetTab = if (studyHubSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab.SORT }
-                    )
-                },
                 suppressShortcutsButton = true,
-                screenId = ShortcutScreen.STUDY_HUB
+                screenId = ShortcutScreen.STUDY_HUB,
+                sortContent = studyHubSortContent,
+                sortTabLabel = sessionsSortTabLabel
             ))
         }
     }
@@ -952,16 +950,7 @@ fun StudyModeSelectionScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetHost(
-                    viewModel = viewModel,
-                    screenId = ShortcutScreen.STUDY_HUB,
-                    sheetTab = studyHubSheetTab,
-                    onTabChange = { studyHubSheetTab = it },
-                    onDismiss = { studyHubSheetTab = null },
-                    padding = PaddingValues(0.dp),
-                    sortContent = studyHubSortContent,
-                    title = getText(R.string.study_sessions)
-                ) { innerPadding -> paneContent(innerPadding) }
+                paneContent(PaddingValues(0.dp))
             }
         }
     } else {

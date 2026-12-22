@@ -255,6 +255,10 @@ fun UniversalSearchOverlay(
         onDismiss()
     }
 
+    val isDesktop = net.ericclark.studiare.LocalIsDesktopWidth.current
+    val safeTopInset = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+    val topPadding = if (isDesktop) maxOf(safeTopInset, 40.dp) else safeTopInset
+
     AnimatedDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false)
@@ -263,7 +267,19 @@ fun UniversalSearchOverlay(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.surface
         ) {
-            Column(Modifier.fillMaxSize()) {
+            // This Dialog is its own platform window (usePlatformDefaultWidth = false, filling
+            // the whole screen), so unlike the main Activity content it doesn't automatically get
+            // inset-padded away from the status bar or - in Android's desktop-windowing/freeform
+            // mode - the window's own caption bar (the title bar with minimize/maximize/close).
+            // Same fix as MainActivity's WindowSizeOverlay for the same reason: both insets need
+            // padding explicitly here, or the search field renders flush against (or under) that
+            // chrome instead of below it.
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(top = topPadding)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(dimensions.paddingMedium)

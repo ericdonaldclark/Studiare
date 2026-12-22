@@ -63,16 +63,16 @@ internal fun fabBottomClearance(dimensions: StudiareDimensions): androidx.compos
     dimensions.paddingLarge + 80.dp + dimensions.paddingMedium
 
 /**
- * Only use the flowing layout (sets beside their deck) when the deck-list pane has the screen to
- * itself; once another pane opens and shares the width, fall back to the legacy grid (sets below
- * decks, in a scrollable row).
+ * Use the flowing layout (sets beside their deck) whenever it's enabled in settings and the
+ * window isn't compact-width - this no longer depends on whether column 2 is sharing the width
+ * (it used to fall back to the legacy grid whenever a second pane was open), per the user's own
+ * call: the setting alone should decide, not how many columns happen to be on screen.
  */
 internal fun shouldUseFlowLayout(
     gridLargeScreenLayout: Boolean,
-    windowWidthSizeClass: WindowWidthSizeClass,
-    visiblePaneCount: Int
+    windowWidthSizeClass: WindowWidthSizeClass
 ): Boolean =
-    gridLargeScreenLayout && windowWidthSizeClass != WindowWidthSizeClass.Compact && visiblePaneCount <= 1
+    gridLargeScreenLayout && windowWidthSizeClass != WindowWidthSizeClass.Compact
 
 @Composable
 fun DeckGridContent(
@@ -84,7 +84,21 @@ fun DeckGridContent(
     onDeleteRequested: (DeckSummary) -> Unit,
     selection: SelectionController,
     useFlowLayout: Boolean = false,
-    availableWidth: androidx.compose.ui.unit.Dp? = null
+    availableWidth: androidx.compose.ui.unit.Dp? = null,
+    animateTileBounds: Boolean = true,
+    // No defaults: the Decks screen and Set Manager screen need genuinely different navigation
+    // here (different pane-stack anchor keys, and Set Manager's top-level items are sets, not
+    // decks, so "edit" means the lightweight set-editor dialog rather than the full deck editor)
+    // - every caller must say explicitly what a top-level card's own actions do. This is what
+    // lets both screens share this exact grid (column count, tile width, animateBounds) instead
+    // of Set Manager hand-maintaining a second copy that kept drifting out of sync with this one.
+    onStudyTopLevel: (DeckSummary, String?) -> Unit,
+    onEditTopLevel: (DeckSummary) -> Unit,
+    onManageSetsTopLevel: (DeckSummary) -> Unit,
+    // The key this grid's own universal-search "jump to item" hand-off consumes its pending
+    // highlight under - "deckList" for the main Decks screen, "set:$parentId" for Set Manager,
+    // matching whatever each screen already pushes a pending highlight under elsewhere.
+    highlightScreenId: String = "deckList"
 ) {
     val sessionActions = rememberDeckSessionActions(viewModel, navController)
 
@@ -100,7 +114,12 @@ fun DeckGridContent(
             onDeleteRequested = onDeleteRequested,
             selection = selection,
             useFlowLayout = useFlowLayout,
-            availableWidth = resolvedWidth
+            availableWidth = resolvedWidth,
+            animateTileBounds = animateTileBounds,
+            onStudyTopLevel = onStudyTopLevel,
+            onEditTopLevel = onEditTopLevel,
+            onManageSetsTopLevel = onManageSetsTopLevel,
+            highlightScreenId = highlightScreenId
         )
     }
 
@@ -153,7 +172,12 @@ internal fun DeckSetGrid(
     onDeleteRequested: (DeckSummary) -> Unit,
     selection: SelectionController,
     useFlowLayout: Boolean,
-    availableWidth: androidx.compose.ui.unit.Dp
+    availableWidth: androidx.compose.ui.unit.Dp,
+    animateTileBounds: Boolean = true,
+    onStudyTopLevel: (DeckSummary, String?) -> Unit,
+    onEditTopLevel: (DeckSummary) -> Unit,
+    onManageSetsTopLevel: (DeckSummary) -> Unit,
+    highlightScreenId: String = "deckList"
 ) {
     val motionScheme = MaterialTheme.motionScheme
     val density = LocalDensity.current
@@ -174,7 +198,7 @@ internal fun DeckSetGrid(
     // first created, never a highlight requested afterward.
     val pendingHighlightVersion by viewModel.pendingHighlightVersion.collectAsState()
     LaunchedEffect(pendingHighlightVersion) {
-        viewModel.consumePendingHighlight("deckList")?.let { pendingHighlightDeckId = it }
+        viewModel.consumePendingHighlight(highlightScreenId)?.let { pendingHighlightDeckId = it }
     }
     val deckScrollMarginPx = with(density) { 32.dp.toPx() }.roundToInt()
     LaunchedEffect(pendingHighlightDeckId, deckTileOffsets[pendingHighlightDeckId], scrollContainerCoordinates) {
@@ -252,9 +276,6 @@ internal fun DeckSetGrid(
     // *first drawn frame* already uses plain, un-animated layout placement (correct immediately,
     // nothing to jump from) — animateBounds only starts covering genuine *later* reflows (column
     // count changing, etc.), which is the only case it was ever meant for.
-    var gridSettled by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { gridSettled = true }
-
     AnimatedContent(
         targetState = useFlowLayout,
         transitionSpec = {
@@ -267,6 +288,22 @@ internal fun DeckSetGrid(
         },
         label = "deckGridLayoutSwitch"
     ) { flow ->
+        // Keyed on flow, not shared across both branches: FlowArrangement and LegacyArrangement
+        // are entirely separate composable instances swapped in by this AnimatedContent (e.g. a
+        // pane push flips useFlowLayout from true to false), so whichever one mounts needs its
+        // own fresh "first frame not yet settled" flag - reusing one flag across both let the
+        // newly-mounted arrangement's tiles inherit an already-true gridSettled from the
+        // previous arrangement and get animateBounds applied from their very first frame, before
+        // LookaheadScope had captured any real position for them. That hit the
+        // Offset.Zero-fallback hazard described above, but as a negative-size Constraints crash
+        // instead of just a visual jump.
+        var firstFrameSettled by remember(flow) { mutableStateOf(false) }
+        LaunchedEffect(flow) { firstFrameSettled = true }
+        // Also gated on animateTileBounds (see its own doc above DeckSetGrid/DeckGridContent):
+        // a sibling pane entering/exiting elsewhere in the screen forces a remeasure of this
+        // grid's subtree too, which crashes animateBounds even when this grid's own content and
+        // width haven't changed.
+        val gridSettled = firstFrameSettled && animateTileBounds
         if (flow) {
             FlowArrangement(
                 boundsTransform = boundsTransform,
@@ -284,7 +321,10 @@ internal fun DeckSetGrid(
                 scrollState = scrollState,
                 highlightedDeckId = highlightedDeckId,
                 onScrollContainerPositioned = onScrollContainerPositioned,
-                onDeckTilePositioned = onDeckTilePositioned
+                onDeckTilePositioned = onDeckTilePositioned,
+                onStudyTopLevel = onStudyTopLevel,
+                onEditTopLevel = onEditTopLevel,
+                onManageSetsTopLevel = onManageSetsTopLevel
             )
         } else {
             LegacyArrangement(
@@ -305,7 +345,10 @@ internal fun DeckSetGrid(
                 scrollState = scrollState,
                 highlightedDeckId = highlightedDeckId,
                 onScrollContainerPositioned = onScrollContainerPositioned,
-                onDeckTilePositioned = onDeckTilePositioned
+                onDeckTilePositioned = onDeckTilePositioned,
+                onStudyTopLevel = onStudyTopLevel,
+                onEditTopLevel = onEditTopLevel,
+                onManageSetsTopLevel = onManageSetsTopLevel
             )
         }
     }
@@ -334,7 +377,10 @@ internal fun LegacyArrangement(
     scrollState: ScrollState,
     highlightedDeckId: String? = null,
     onScrollContainerPositioned: (LayoutCoordinates) -> Unit = {},
-    onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { _, _ -> }
+    onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { _, _ -> },
+    onStudyTopLevel: (DeckSummary, String?) -> Unit,
+    onEditTopLevel: (DeckSummary) -> Unit,
+    onManageSetsTopLevel: (DeckSummary) -> Unit
 ) {
     val reducedMotion = LocalReducedMotion.current
 
@@ -376,16 +422,11 @@ internal fun LegacyArrangement(
                                     dimensions = dimensions,
                                     modifier = Modifier.highlightFlash(highlightedDeckId == mainDeck.deck.id, dimensions.cornerRadiusMedium),
                                     setsCount = sets.size,
-                                    onStudy = { autoOpen ->
-                                        viewModel.pushPaneAfter("deckList", PaneDestination.StudyModeSelection(mainDeck.deck.id, autoOpen))
-                                    },
-                                    onEdit = { navController.navigate(viewModel.deckEditRoute(mainDeck.deck.id)) },
+                                    onStudy = { autoOpen -> onStudyTopLevel(mainDeck, autoOpen) },
+                                    onEdit = { onEditTopLevel(mainDeck) },
                                     onDelete = { onDeleteRequested(mainDeck) },
                                     onTogglePin = { viewModel.toggleDeckPinned(mainDeck.deck) },
-                                    onManageSets = {
-                                        viewModel.setCurrentDeckId(mainDeck.deck.id)
-                                        viewModel.setCurrentSetId(null)
-                                    },
+                                    onManageSets = { onManageSetsTopLevel(mainDeck) },
                                     index = index,
                                     activeSession = sessionActions.latestFor(mainDeck.deck.id),
                                     onResumeSession = { sessionActions.resume(it) },
@@ -540,7 +581,10 @@ internal fun FlowArrangement(
     scrollState: ScrollState,
     highlightedDeckId: String? = null,
     onScrollContainerPositioned: (LayoutCoordinates) -> Unit = {},
-    onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { _, _ -> }
+    onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { _, _ -> },
+    onStudyTopLevel: (DeckSummary, String?) -> Unit,
+    onEditTopLevel: (DeckSummary) -> Unit,
+    onManageSetsTopLevel: (DeckSummary) -> Unit
 ) {
     LookaheadScope {
         val lookaheadScope = this
@@ -579,16 +623,11 @@ internal fun FlowArrangement(
                                 dimensions = dimensions,
                                 modifier = Modifier.highlightFlash(highlightedDeckId == mainDeck.deck.id, dimensions.cornerRadiusMedium),
                                 setsCount = sets.size,
-                                onStudy = { autoOpen ->
-                                    viewModel.pushPaneAfter("deckList", PaneDestination.StudyModeSelection(mainDeck.deck.id, autoOpen))
-                                },
-                                onEdit = { navController.navigate(viewModel.deckEditRoute(mainDeck.deck.id)) },
+                                onStudy = { autoOpen -> onStudyTopLevel(mainDeck, autoOpen) },
+                                onEdit = { onEditTopLevel(mainDeck) },
                                 onDelete = { onDeleteRequested(mainDeck) },
                                 onTogglePin = { viewModel.toggleDeckPinned(mainDeck.deck) },
-                                onManageSets = {
-                                    viewModel.setCurrentDeckId(mainDeck.deck.id)
-                                    viewModel.setCurrentSetId(null)
-                                },
+                                onManageSets = { onManageSetsTopLevel(mainDeck) },
                                 activeSession = sessionActions.latestFor(mainDeck.deck.id),
                                 onResumeSession = { sessionActions.resume(it) },
                                 onRestartSession = { sessionActions.restart(it) },

@@ -1,6 +1,7 @@
 package net.ericclark.studiare.screens.Dialogs
 
 import android.os.Build
+import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -110,6 +111,12 @@ fun CustomThemeDialog(
     }
 
     AnimatedDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Card capped at a
+        // fraction of the full window height can otherwise poke up under the desktop chrome.
+        Box(
+            modifier = Modifier.fillMaxSize().padding(top = rememberDesktopSafeDialogTopPadding()),
+            contentAlignment = Alignment.Center
+        ) {
         // M3 Expressive Card
         ElevatedCard(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
@@ -214,6 +221,7 @@ fun CustomThemeDialog(
                     }
                 }
             }
+        }
         }
     }
 }

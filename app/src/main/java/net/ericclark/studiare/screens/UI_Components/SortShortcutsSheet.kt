@@ -7,6 +7,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.*
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -303,6 +304,126 @@ private fun SortShortcutsSheetBody(
                     currentScreen = screenId,
                     listMaxHeight = 2000.dp
                 )
+            }
+        }
+    }
+}
+
+/**
+ * One tab of a [ModalOptionsSheet] - a dynamic alternative to [SortShortcutsSheetTab]'s fixed
+ * SORT/SHORTCUTS pair, since the merged Decks sheet shows a variable number of sort tabs
+ * (Home's own, plus whatever pane is open) plus one combined Shortcuts tab.
+ */
+data class SideSheetTabSpec(
+    val id: String,
+    val icon: ImageVector,
+    val label: String,
+    val content: @Composable () -> Unit
+)
+
+/**
+ * The merged "Options" side sheet for [net.ericclark.studiare.screens.Screens.DecksScreen] - unlike
+ * [SortShortcutsSheetHost], this is always a modal scrim-backed overlay (never a desktop-width
+ * docked panel), since it can hold more than one screen's worth of sort content at once and a
+ * docked panel would otherwise squeeze whatever pane is open into a sliver. [tabs] is built by the
+ * caller from whichever screens are currently relevant (Home's own sort, plus the active pane's,
+ * plus one merged Shortcuts tab) - [title] is generic ("Options") rather than per-screen.
+ */
+@Composable
+fun ModalOptionsSheet(
+    isOpen: Boolean,
+    onDismiss: () -> Unit,
+    tabs: List<SideSheetTabSpec>,
+    title: String = getText(R.string.options)
+) {
+    if (!isOpen || tabs.isEmpty()) return
+    var selectedTabId by remember { mutableStateOf(tabs.first().id) }
+    // The tab list changes shape as panes open/close (e.g. a "Sets Sort" tab appears/disappears) -
+    // fall back to the first tab if the previously selected one is no longer present.
+    LaunchedEffect(tabs) {
+        if (tabs.none { it.id == selectedTabId }) selectedTabId = tabs.first().id
+    }
+    val sheetOnLeft = net.ericclark.studiare.LocalSideSheetOnLeft.current
+    val dimensions = LocalStudiareDimensions.current
+
+    AnimatedDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        contentAlignment = if (sheetOnLeft) Alignment.CenterStart else Alignment.CenterEnd,
+        enter = slideInHorizontally(initialOffsetX = { if (sheetOnLeft) -it else it }) + fadeIn(),
+        exit = slideOutHorizontally(targetOffsetX = { if (sheetOnLeft) -it else it }) + fadeOut()
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxHeight().widthIn(max = 400.dp),
+            shape = if (sheetOnLeft) {
+                RoundedCornerShape(topEnd = dimensions.cornerRadiusLarge, bottomEnd = dimensions.cornerRadiusLarge)
+            } else {
+                RoundedCornerShape(topStart = dimensions.cornerRadiusLarge, bottomStart = dimensions.cornerRadiusLarge)
+            },
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 6.dp
+        ) {
+            // This Dialog is its own platform window (usePlatformDefaultWidth = false, filling
+            // the whole screen height here), so unlike the main Activity content it doesn't
+            // automatically get inset-padded away from the status bar or - in Android's
+            // desktop-windowing/freeform mode - the window's own caption bar (the title bar with
+            // minimize/maximize/close). Same fix as UniversalSearch's overlay: AnimatedDialog's own
+            // decorFitsSystemWindows(false) fix makes the real inset value available, but some
+            // desktop/emulator environments still report captionBar as 0dp even then, so this also
+            // guarantees a minimum top offset on desktop width rather than trusting the inset alone.
+            val isDesktopForInsets = net.ericclark.studiare.LocalIsDesktopWidth.current
+            val safeTopInsetForSheet = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+            val sheetTopPadding = if (isDesktopForInsets) maxOf(safeTopInsetForSheet, 40.dp) else safeTopInsetForSheet
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = sheetTopPadding)
+                    .padding(dimensions.paddingLarge)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized))
+                    }
+                }
+                Spacer(Modifier.height(dimensions.spacingMedium))
+
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val tabMinWidth = with(LocalDensity.current) { (constraints.maxWidth / tabs.size).toDp() }
+                    ScrollableTabRow(
+                        selectedTabIndex = tabs.indexOfFirst { it.id == selectedTabId }.coerceAtLeast(0),
+                        edgePadding = 0.dp
+                    ) {
+                        tabs.forEach { tab ->
+                            Tab(
+                                selected = tab.id == selectedTabId,
+                                onClick = { selectedTabId = tab.id },
+                                modifier = Modifier.widthIn(min = tabMinWidth)
+                            ) {
+                                SideSheetTabLabel(tab.icon, tab.label)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(dimensions.spacingMedium))
+
+                val motionScheme = MaterialTheme.motionScheme
+                AnimatedContent(
+                    targetState = selectedTabId,
+                    modifier = Modifier.weight(1f, fill = false),
+                    transitionSpec = {
+                        val forward = tabs.indexOfFirst { it.id == targetState } > tabs.indexOfFirst { it.id == initialState }
+                        (slideInHorizontally(animationSpec = motionScheme.defaultSpatialSpec()) { width -> if (forward) width else -width } +
+                            fadeIn(animationSpec = motionScheme.defaultEffectsSpec()))
+                            .togetherWith(
+                                slideOutHorizontally(animationSpec = motionScheme.defaultSpatialSpec()) { width -> if (forward) -width else width } +
+                                    fadeOut(animationSpec = motionScheme.fastEffectsSpec())
+                            )
+                    },
+                    label = "modalOptionsSheetTab"
+                ) { tabId ->
+                    tabs.firstOrNull { it.id == tabId }?.content?.invoke()
+                }
             }
         }
     }

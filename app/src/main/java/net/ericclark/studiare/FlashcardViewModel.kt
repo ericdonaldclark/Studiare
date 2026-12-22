@@ -429,6 +429,14 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     }
     val deckViewMode: StateFlow<Int> = preferenceManager.deckViewModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    // Nullable (not seeded to 1) + Eagerly so the persisted stop loads during splash and
+    // DecksScreen can distinguish "DataStore hasn't emitted yet" from "saved value is 1" —
+    // avoiding a brief flash of the multi-column button selected on startup when left in 1-col.
+    val decksColumnSplitStop: StateFlow<Int?> = preferenceManager.decksColumnSplitStopFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    fun setDecksColumnSplitStop(stop: Int) {
+        viewModelScope.launch { preferenceManager.setDecksColumnSplitStop(stop) }
+    }
 
     // --- Study Hub active-session sort/grouping (global, same for every deck) ---
     val groupByCategory: StateFlow<Boolean> = preferenceManager.groupByCategoryFlow
@@ -925,6 +933,21 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
 
     val treeLargeScreenLayout: StateFlow<Boolean?> = preferenceManager.treeLargeScreenLayoutFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    // Wraps the nullable TreeLayoutMode preference so DecksScreen can tell "DataStore hasn't
+    // emitted yet" (Loading) apart from "loaded, and genuinely unset" (Loaded(null) -> use
+    // window-size default), preventing a startup toggle flash without hiding the toggle on a
+    // fresh install.
+    sealed class TreeLayoutPrefState {
+        data object Loading : TreeLayoutPrefState()
+        data class Loaded(val mode: TreeLayoutMode?) : TreeLayoutPrefState()
+    }
+    val treeLayoutModeState: StateFlow<TreeLayoutPrefState> = preferenceManager.treeLayoutModeFlow
+        .map { TreeLayoutPrefState.Loaded(it?.let(TreeLayoutMode::fromInt)) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TreeLayoutPrefState.Loading)
+    fun setTreeLayoutMode(mode: TreeLayoutMode) {
+        viewModelScope.launch { preferenceManager.setTreeLayoutMode(mode.value) }
+    }
     val reduceMotion: StateFlow<Boolean> = preferenceManager.reduceMotionFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
     val disableCardFlipAnimations: StateFlow<Boolean> = preferenceManager.disableCardFlipAnimationsFlow
@@ -971,6 +994,21 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     fun dismissTutorial() {
         _showTutorial.value = false
         markTutorialSeen()
+    }
+    // Temporary testing flag: forces the first-time setup dialog to appear on every fresh app
+    // launch. Flip to false once testing is finished so only first-time users see it.
+    private val forceFirstTimeSetupForTesting = true
+    val hasSeenFirstTimeSetup: StateFlow<Boolean?> = preferenceManager.hasSeenFirstTimeSetupFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    private val _showFirstTimeSetup = MutableStateFlow(forceFirstTimeSetupForTesting)
+    val showFirstTimeSetup: StateFlow<Boolean> = _showFirstTimeSetup
+    var hasDismissedFirstTimeSetupThisLaunch: Boolean = false
+        private set
+    fun requestShowFirstTimeSetup() { _showFirstTimeSetup.value = true }
+    fun dismissFirstTimeSetup() {
+        hasDismissedFirstTimeSetupThisLaunch = true
+        _showFirstTimeSetup.value = false
+        viewModelScope.launch { preferenceManager.setHasSeenFirstTimeSetup(true) }
     }
     // Eager so `.value` is current when the + button reads it on click; Learn until a category has been used
     val lastStudyCategory: StateFlow<StudyCategory> = preferenceManager.lastStudyCategoryFlow

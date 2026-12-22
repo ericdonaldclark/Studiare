@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
@@ -90,7 +91,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.AutoAwesomeMotion
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -103,6 +104,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material.icons.filled.AcUnit
+import net.ericclark.studiare.screens.Dialogs.FirstTimeSetupDialog
 import net.ericclark.studiare.screens.Dialogs.TutorialDialog
 import net.ericclark.studiare.screens.Screens.CollectionManagerScreen
 import net.ericclark.studiare.screens.Screens.DeckEditorScreen
@@ -347,12 +349,21 @@ class MainActivity : ComponentActivity() {
                 val focusRequester = remember { FocusRequester() }
                 val shortcutRemaps by viewModel.shortcutRemaps.collectAsState()
                 val showSizeOverlay by viewModel.showSizeOverlay.collectAsState()
+                val showFirstTimeSetup by viewModel.showFirstTimeSetup.collectAsState()
+                val hasSeenFirstTimeSetup by viewModel.hasSeenFirstTimeSetup.collectAsState()
                 val showTutorial by viewModel.showTutorial.collectAsState()
                 val hasSeenTutorial by viewModel.hasSeenTutorial.collectAsState()
                 // null means "not yet loaded from DataStore" — wait for the real value so a
-                // returning user never sees the tutorial flash open for a frame first.
-                LaunchedEffect(hasSeenTutorial) {
-                    if (hasSeenTutorial == false) viewModel.requestShowTutorial()
+                // returning user never sees first-launch dialogs flash open for a frame first.
+                LaunchedEffect(hasSeenFirstTimeSetup) {
+                    if (hasSeenFirstTimeSetup == false && !viewModel.hasDismissedFirstTimeSetupThisLaunch) {
+                        viewModel.requestShowFirstTimeSetup()
+                    }
+                }
+                // Wait for the first-time setup dialog to close before opening the tutorial so the
+                // two dialogs never stack on top of each other on a fresh install.
+                LaunchedEffect(hasSeenTutorial, showFirstTimeSetup) {
+                    if (hasSeenTutorial == false && !showFirstTimeSetup) viewModel.requestShowTutorial()
                 }
 
                 val mediaFolderUri by viewModel.mediaFolderUri.collectAsState()
@@ -442,7 +453,12 @@ class MainActivity : ComponentActivity() {
                             if (showSizeOverlay) {
                                 WindowSizeOverlay(Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars).windowInsetsPadding(WindowInsets.captionBar))
                             }
-                            if (showTutorial) {
+                            if (showFirstTimeSetup) {
+                                FirstTimeSetupDialog(
+                                    viewModel = viewModel,
+                                    onDismiss = { viewModel.dismissFirstTimeSetup() }
+                                )
+                            } else if (showTutorial) {
                                 TutorialDialog(onDismiss = { viewModel.dismissTutorial() })
                             }
                         }
@@ -496,10 +512,6 @@ fun AppNavigation(
 ) {
     val navController = rememberNavController()
     val decks by viewModel.allDecks.observeAsState(initial = emptyList())
-
-    // State needed for the widescreen Collection dropdown
-    val selectedCollectionId by viewModel.selectedCollectionId.collectAsState()
-    val allCollections by viewModel.allCollectionsWithDecks.collectAsState()
 
     val contentFocusRequester = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -643,6 +655,8 @@ fun AppNavigation(
     }
 
     val goHomeKey = resolveShortcutKey(LocalShortcutRemaps.current, "global.go_home", Key.H)
+    val currentWindowWidthSizeClass = LocalWindowWidthSizeClass.current
+    val currentWindowHeightSizeClass = LocalWindowHeightSizeClass.current
 
     Box(
         modifier = Modifier
@@ -665,6 +679,24 @@ fun AppNavigation(
                             viewModel.popPane()
                             return@onPreviewKeyEvent true
                         }
+                        // In Tree Panes mode at the root deckList pane, step back one level along
+                        // the breadcrumb path before letting Escape fall through.
+                        val resolvedTreeLayout = (viewModel.treeLayoutModeState.value as? FlashcardViewModel.TreeLayoutPrefState.Loaded)?.let { loaded ->
+                            net.ericclark.studiare.data.TreeLayoutMode.resolve(
+                                stored = loaded.mode,
+                                widthSizeClass = currentWindowWidthSizeClass,
+                                heightSizeClass = currentWindowHeightSizeClass
+                            )
+                        }
+                        if ((currentRoute == "deckList" || currentRoute == null) &&
+                            paneStack.size == 1 &&
+                            viewModel.deckViewMode.value == 1 &&
+                            resolvedTreeLayout == net.ericclark.studiare.data.TreeLayoutMode.PANES &&
+                            viewModel.treeSelectedPath.isNotEmpty()
+                        ) {
+                            viewModel.treeSelectedPath.removeAt(viewModel.treeSelectedPath.lastIndex)
+                            return@onPreviewKeyEvent true
+                        }
                         // Gated the same way the back arrow/dock taps are (see openDockRoute's
                         // comment) - Escape is another way to leave a study-mode screen entirely,
                         // not just pop a pane within deckList. Still falls through un-consumed when
@@ -681,36 +713,44 @@ fun AppNavigation(
         if (isWideScreen) {
             Row(modifier = Modifier.fillMaxSize()) {
                 // Navigation Rail for Desktop/Tablet
-                var showCollectionDialog by remember { mutableStateOf(false) }
+                var showUniversalSearch by remember { mutableStateOf(false) }
+                var tutorialTopicToShow by remember { mutableStateOf<String?>(null) }
 
-                if (showCollectionDialog) {
-                    net.ericclark.studiare.CollectionPickerDialog(
-                        selectedCollectionId = selectedCollectionId,
-                        allCollections = allCollections,
-                        onSelectCollection = { collectionId ->
-                            viewModel.selectCollection(collectionId)
-                            showCollectionDialog = false
+                if (showUniversalSearch) {
+                    val searchCandidates = net.ericclark.studiare.screens.UI_Components.rememberSearchCandidates(viewModel) +
+                        net.ericclark.studiare.screens.UI_Components.rememberStaticSearchCandidates()
+                    val recentSearches by viewModel.recentSearches.collectAsState()
+                    net.ericclark.studiare.screens.UI_Components.UniversalSearchOverlay(
+                        candidates = searchCandidates,
+                        recentSearches = recentSearches,
+                        onClearRecentSearches = { viewModel.clearRecentSearches() },
+                        onSearchCommitted = { query -> viewModel.addRecentSearch(query) },
+                        onNavigate = { result ->
+                            net.ericclark.studiare.screens.UI_Components.navigateToSearchResult(
+                                result = result,
+                                viewModel = viewModel,
+                                navController = navController,
+                                allDecks = decks.map { it.deck },
+                                onOpenTutorialTopic = { topicId -> tutorialTopicToShow = topicId }
+                            )
                         },
-                        onEditCollections = {
-                            showCollectionDialog = false
-                            navController.navigate("collectionManager")
-                        },
-                        onDismiss = { showCollectionDialog = false }
+                        onDismiss = { showUniversalSearch = false }
                     )
+                }
+
+                tutorialTopicToShow?.let { topicId ->
+                    TutorialDialog(onDismiss = { tutorialTopicToShow = null }, startTopicId = topicId)
                 }
 
                 NavigationRail(
                     modifier = Modifier.width(90.dp),
-                    header = {
-                        val currentName = if (selectedCollectionId == null || selectedCollectionId == "UNINITIALIZED") getText(R.string.decks_all)
-                        else allCollections.find { it.collection.id == selectedCollectionId }?.collection?.name ?: getText(R.string.decks_all)
-
-                        Box(modifier = Modifier.padding(top = 16.dp, bottom = 24.dp)) {
-                            TooltipIconButton(description = currentName, onClick = { showCollectionDialog = true }) {
-                                Icon(Icons.Default.AutoAwesomeMotion, contentDescription = currentName)
-                            }
-                        }
-                    }
+                    // No header button anymore (the Collections picker moved out of the rail
+                    // entirely — it's still reachable from the Decks screen's own app bar). Items
+                    // still shouldn't start flush at the very top of the window though, so this
+                    // spacer holds them down to just below where the app bar ends (CenterAlignedTopAppBar's
+                    // default/standard height, TopAppBarSmallTokens.ContainerHeight) instead of
+                    // either the old header's position or the rail's bare top edge.
+                    header = { Spacer(Modifier.height(64.dp)) }
                 ) {
                     NavigationRailItem(
                         selected = isAtHome,
@@ -748,6 +788,15 @@ fun AppNavigation(
                         },
                         label = { Text(getText(R.string.recents)) }
                     )
+                    NavigationRailItem(
+                        selected = showUniversalSearch,
+                        onClick = { showUniversalSearch = true },
+                        icon = { Icon(Icons.Default.Search, contentDescription = getText(R.string.universal_search)) },
+                        label = { Text(getText(R.string.universal_search)) }
+                    )
+                    // Pushes Settings down to the bottom of the rail, separated from the
+                    // destination items above it.
+                    Spacer(Modifier.weight(1f))
                     NavigationRailItem(
                         selected = isAtSettingsRoot,
                         onClick = { openSettings() },
@@ -1008,6 +1057,9 @@ fun StudiareNavGraph(
             val topLevelFadeEnterSpec = androidx.compose.animation.core.tween<Float>(300, delayMillis = 200, easing = enterEasing)
             val slideEnterSpec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(300, easing = enterEasing)
             val slideExitSpec = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(200, easing = exitEasing)
+            val maxSlideOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+                net.ericclark.studiare.ui.theme.MaxHorizontalSlideOffset.roundToPx()
+            }
             NavHost(
                 navController = navController,
                 startDestination = startDestination,
@@ -1020,7 +1072,9 @@ fun StudiareNavGraph(
                         androidx.compose.animation.fadeIn(animationSpec = androidx.compose.animation.core.tween(100))
                     } else if (replaceDir != null) {
                         // Lateral replace (see bulkSimpleReplaceDirection) — slide only, no fade.
-                        androidx.compose.animation.slideInHorizontally(animationSpec = slideEnterSpec) { fullWidth -> replaceDir * fullWidth / 4 }
+                        androidx.compose.animation.slideInHorizontally(animationSpec = slideEnterSpec) { fullWidth ->
+                            replaceDir * net.ericclark.studiare.ui.theme.cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx)
+                        }
                     } else if (isTopLevelSwitch()) {
                         androidx.compose.animation.fadeIn(animationSpec = topLevelFadeEnterSpec)
                     } else {
@@ -1028,7 +1082,9 @@ fun StudiareNavGraph(
                         // confirmed against Google's own GM3 transition-pattern reference video).
                         // Enters from the right.
                         androidx.compose.animation.fadeIn(animationSpec = fadeEnterSpec) +
-                            androidx.compose.animation.slideInHorizontally(animationSpec = slideEnterSpec) { fullWidth -> fullWidth / 4 }
+                            androidx.compose.animation.slideInHorizontally(animationSpec = slideEnterSpec) { fullWidth ->
+                                net.ericclark.studiare.ui.theme.cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx)
+                            }
                     }
                 },
                 exitTransition = {
@@ -1044,16 +1100,20 @@ fun StudiareNavGraph(
                         // Opposite sign from the entering screen's offset — both screens still
                         // move the *same* visual direction together (entering screen's offset
                         // decreasing toward 0 from the right == exiting screen's offset
-                        // decreasing toward the left), exactly like the mirrored +1/4 / -1/4
+                        // decreasing toward the left), exactly like the mirrored + / -
                         // convention the hierarchy-nav branch below already uses. Neither fades,
                         // so it reads as a pure sideways replace, not a stack.
-                        androidx.compose.animation.slideOutHorizontally(animationSpec = slideExitSpec) { fullWidth -> -replaceDir * fullWidth / 4 }
+                        androidx.compose.animation.slideOutHorizontally(animationSpec = slideExitSpec) { fullWidth ->
+                            -replaceDir * net.ericclark.studiare.ui.theme.cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx)
+                        }
                     } else if (isTopLevelSwitch()) {
                         androidx.compose.animation.fadeOut(animationSpec = fadeExitSpec)
                     } else {
                         // Outgoing screen slides further left while fading, mirroring the entrance.
                         androidx.compose.animation.fadeOut(animationSpec = fadeExitSpec) +
-                            androidx.compose.animation.slideOutHorizontally(animationSpec = slideExitSpec) { fullWidth -> -fullWidth / 4 }
+                            androidx.compose.animation.slideOutHorizontally(animationSpec = slideExitSpec) { fullWidth ->
+                                -net.ericclark.studiare.ui.theme.cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx)
+                            }
                     }
                 },
                 popEnterTransition = {
@@ -1064,7 +1124,9 @@ fun StudiareNavGraph(
                     } else {
                         // Reverse of the forward entrance: enters from the left.
                         androidx.compose.animation.fadeIn(animationSpec = fadeEnterSpec) +
-                            androidx.compose.animation.slideInHorizontally(animationSpec = slideEnterSpec) { fullWidth -> -fullWidth / 4 }
+                            androidx.compose.animation.slideInHorizontally(animationSpec = slideEnterSpec) { fullWidth ->
+                                -net.ericclark.studiare.ui.theme.cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx)
+                            }
                     }
                 },
                 popExitTransition = {
@@ -1075,7 +1137,9 @@ fun StudiareNavGraph(
                     } else {
                         // Reverse of the forward exit: slides out further right while fading.
                         androidx.compose.animation.fadeOut(animationSpec = fadeExitSpec) +
-                            androidx.compose.animation.slideOutHorizontally(animationSpec = slideExitSpec) { fullWidth -> fullWidth / 4 }
+                            androidx.compose.animation.slideOutHorizontally(animationSpec = slideExitSpec) { fullWidth ->
+                                net.ericclark.studiare.ui.theme.cappedSlideOffsetPx(fullWidth, maxSlideOffsetPx)
+                            }
                     }
                 }
             ) {

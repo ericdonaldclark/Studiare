@@ -3,6 +3,7 @@ package net.ericclark.studiare.screens.Dialogs
 import androidx.compose.foundation.background
 import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import net.ericclark.studiare.R
 import net.ericclark.studiare.components.getText
 import androidx.compose.ui.res.stringResource
@@ -260,7 +261,9 @@ fun AnkiFieldMappingDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         CompositionLocalProvider(LocalChipWidth provides chipWidth) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Card capped at a
+            // fraction of the full window height can otherwise poke up under the desktop chrome.
+            Box(modifier = Modifier.fillMaxSize().padding(top = rememberDesktopSafeDialogTopPadding())) {
                 Card(
                     shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),

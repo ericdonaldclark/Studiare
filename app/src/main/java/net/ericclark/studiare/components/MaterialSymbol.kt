@@ -36,7 +36,12 @@ object MaterialSymbols {
     const val PENDING = ''
     const val SIDE_NAVIGATION = '\ue9e2'
     const val GRID_VIEW = '\ue9b0'
+    const val CARDS_STACK = '\uf38f'
     const val ACCOUNT_TREE = '\ue97a'
+    const val LAN = '\ueb2f'
+    const val VIEW_AGENDA = '\ue8e9'
+    const val VIEW_COLUMN = '\ue8ec'
+    const val VIEW_WEEK = '\ue8f3'
 }
 
 /**

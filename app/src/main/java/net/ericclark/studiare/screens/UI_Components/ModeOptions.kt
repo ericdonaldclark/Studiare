@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import net.ericclark.studiare.withShortcut
 import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.CountPicker
@@ -2010,6 +2011,12 @@ fun SessionOptionsDialog(
     val dimensions = LocalStudiareDimensions.current
     val snackbarHostState = remember { SnackbarHostState() }
     AnimatedDialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Card capped at a
+        // fraction of the full window height can otherwise poke up under the desktop chrome.
+        Box(
+            modifier = Modifier.fillMaxSize().padding(top = rememberDesktopSafeDialogTopPadding()),
+            contentAlignment = Alignment.Center
+        ) {
         Card(
             modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.9f),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
@@ -2037,6 +2044,7 @@ fun SessionOptionsDialog(
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dimensions.paddingMedium)
                 )
             }
+        }
         }
     }
 }

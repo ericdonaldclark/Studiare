@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -34,6 +35,7 @@ import net.ericclark.studiare.LocalIsDesktopWidth
 import net.ericclark.studiare.R
 import net.ericclark.studiare.ShortcutScreen
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.rememberMainContentReady
 import net.ericclark.studiare.components.MaterialSymbol
 import net.ericclark.studiare.components.MaterialSymbols
 import net.ericclark.studiare.components.getText
@@ -98,13 +100,12 @@ fun DeckEditorSheetHost(
         var lastSheetTab by remember { mutableStateOf(sheetTab ?: DeckEditorSheetTab.entries.first()) }
         LaunchedEffect(sheetTab) { sheetTab?.let { lastSheetTab = it } }
         val motionScheme = MaterialTheme.motionScheme
-        // Starts at false regardless of sheetTab's actual initial value (e.g. already open by
-        // default in the Bulk Editor) so the enter transition still plays on this screen's very
-        // first composition instead of the panel just appearing fully-sized - a plain
-        // `visible = sheetTab != null` skips animating whenever true is also the initial value,
-        // since AnimatedVisibility treats that as "was already visible."
-        val panelVisibleState = remember { MutableTransitionState(false) }
+        // Seed from sheetTab != null so a docked sheet that opens by default (e.g. Bulk Editor)
+        // enters with the screen instead of animating sideways and resizing the editor mid-NavHost
+        // transition; manual open/close toggles afterward still animate normally.
+        val panelVisibleState = remember { MutableTransitionState(sheetTab != null) }
         panelVisibleState.targetState = sheetTab != null
+        val mainContentReady = rememberMainContentReady()
 
         val panel: @Composable () -> Unit = {
             AnimatedVisibility(
@@ -120,7 +121,7 @@ fun DeckEditorSheetHost(
             ) {
                 Row {
                     if (!sheetOnLeft) VerticalDivider()
-                    DeckEditorSheetPanel(viewModel, screenId, lastSheetTab, onTabChange, onDismiss, statisticsContent, sortContent, settingsContent, title)
+                    DeckEditorSheetPanel(viewModel, screenId, lastSheetTab, onTabChange, onDismiss, statisticsContent, sortContent, settingsContent, title, mainContentReady)
                     if (sheetOnLeft) VerticalDivider()
                 }
             }
@@ -182,7 +183,19 @@ private fun DeckEditorSheetModal(
                 sortContent = sortContent,
                 settingsContent = settingsContent,
                 title = title,
-                modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
+                // Same fix as ModalOptionsSheet/SessionSheetModal/UniversalSearch: AnimatedDialog's
+                // own decorFitsSystemWindows(false) fix makes the real inset available, but some
+                // desktop/emulator environments still report captionBar as 0dp even then, so this
+                // also guarantees a minimum top offset rather than trusting the inset alone.
+                modifier = run {
+                    val isDesktopForInsets = net.ericclark.studiare.LocalIsDesktopWidth.current
+                    val safeTopInsetForSheet = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+                    val sheetTopPadding = if (isDesktopForInsets) maxOf(safeTopInsetForSheet, 40.dp) else safeTopInsetForSheet
+                    Modifier
+                        .fillMaxSize()
+                        .padding(top = sheetTopPadding)
+                        .padding(dimensions.paddingLarge)
+                }
             )
         }
     }
@@ -199,25 +212,35 @@ private fun DeckEditorSheetPanel(
     statisticsContent: @Composable () -> Unit,
     sortContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
-    title: String
+    title: String,
+    mainContentReady: Boolean
 ) {
     val dimensions = LocalStudiareDimensions.current
     Surface(
         modifier = Modifier.fillMaxHeight().width(380.dp),
         color = MaterialTheme.colorScheme.surface
     ) {
-        DeckEditorSheetBody(
-            viewModel = viewModel,
-            screenId = screenId,
-            sheetTab = sheetTab,
-            onTabChange = onTabChange,
-            onClose = onDismiss,
-            statisticsContent = statisticsContent,
-            sortContent = sortContent,
-            settingsContent = settingsContent,
-            title = title,
-            modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
-        )
+        // Keeps the 380.dp docked Surface bounds stable from frame 1 while deferring the heavy
+        // body composition until the NavHost transition settles in debug builds.
+        AnimatedVisibility(
+            visible = mainContentReady,
+            enter = fadeIn(),
+            exit = ExitTransition.None,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            DeckEditorSheetBody(
+                viewModel = viewModel,
+                screenId = screenId,
+                sheetTab = sheetTab,
+                onTabChange = onTabChange,
+                onClose = onDismiss,
+                statisticsContent = statisticsContent,
+                sortContent = sortContent,
+                settingsContent = settingsContent,
+                title = title,
+                modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
+            )
+        }
     }
 }
 

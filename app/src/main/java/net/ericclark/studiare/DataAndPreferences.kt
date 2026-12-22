@@ -106,6 +106,7 @@ class PreferenceManager(context: Context) {
         val GRID_LARGE_SCREEN_LAYOUT = booleanPreferencesKey("grid_large_screen_layout")
         val DECK_SETS_DISPLAY_MODE = intPreferencesKey("deck_sets_display_mode")
         val TREE_LARGE_SCREEN_LAYOUT = booleanPreferencesKey("tree_large_screen_layout")
+        val TREE_LAYOUT_MODE = intPreferencesKey("tree_layout_mode")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val DISABLE_CARD_FLIP_ANIMATIONS = booleanPreferencesKey("disable_card_flip_animations")
         val ALWAYS_OPEN_BULK_EDITOR = booleanPreferencesKey("always_open_bulk_editor")
@@ -119,6 +120,7 @@ class PreferenceManager(context: Context) {
         val PINNED_SCREEN_SESSION_SORT_DIRECTION = stringPreferencesKey("pinned_screen_session_sort_direction")
         val PINNED_SCREEN_SECTION_ORDER = stringPreferencesKey("pinned_screen_section_order")
         val HAS_SEEN_TUTORIAL = booleanPreferencesKey("has_seen_tutorial")
+        val HAS_SEEN_FIRST_TIME_SETUP = booleanPreferencesKey("has_seen_first_time_setup")
         val LAST_STUDY_CATEGORY = stringPreferencesKey("last_study_category")
         val SORT_TAGS_MODE = intPreferencesKey("sort_tags_mode")
         val SORT_TEMPLATES_BY_DATE_CREATED = booleanPreferencesKey("sort_templates_by_date_created")
@@ -164,6 +166,11 @@ class PreferenceManager(context: Context) {
         val TAG_NORMALIZATION = stringPreferencesKey("tag_normalization")
         val SELECTED_COLLECTION_ID = stringPreferencesKey("selected_collection_id")
         val DECK_VIEW_MODE = intPreferencesKey("deck_view_mode")
+        // Desktop-width Decks grid's 2-column split: which snap stop (column-1 width expressed as
+        // a whole deck-tile-column count) the user last dragged to, or -1 for "collapsed to a
+        // single full-width column" — see DecksScreen.kt's wide-layout Row. Never a raw dp value,
+        // so the same relative stop re-applies if the window (and so the stop list) resizes later.
+        val DECKS_COLUMN_SPLIT_STOP = intPreferencesKey("decks_column_split_stop")
 
         // Study Hub active-session sort/grouping (global, same for every deck)
         val GROUP_BY_CATEGORY = booleanPreferencesKey("group_by_category")
@@ -239,6 +246,21 @@ class PreferenceManager(context: Context) {
     // Null means "never explicitly chosen" — resolved against the current window size instead
     // of a fixed default; see DeckSetsDisplayMode.resolveTreeDirection().
     val treeLargeScreenLayoutFlow: Flow<Boolean?> = dataStore.data.map { it[TREE_LARGE_SCREEN_LAYOUT] }.distinctUntilChanged()
+    // 3-state Tree layout preference (Vertical / Horizontal / Panes). Falls back on first read to
+    // the legacy TREE_LARGE_SCREEN_LAYOUT boolean if TREE_LAYOUT_MODE has never been written yet;
+    // null means neither has ever been set and resolves via TreeLayoutMode.resolve().
+    val treeLayoutModeFlow: Flow<Int?> = dataStore.data.map { preferences ->
+        val explicit = preferences[TREE_LAYOUT_MODE]
+        if (explicit != null) {
+            explicit
+        } else {
+            when (preferences[TREE_LARGE_SCREEN_LAYOUT]) {
+                true -> TreeLayoutMode.PANES.value
+                false -> TreeLayoutMode.VERTICAL.value
+                null -> null
+            }
+        }
+    }.distinctUntilChanged()
     val reduceMotionFlow: Flow<Boolean> = dataStore.data.map { it[REDUCE_MOTION] ?: false }.distinctUntilChanged()
     val disableCardFlipAnimationsFlow: Flow<Boolean> = dataStore.data.map { it[DISABLE_CARD_FLIP_ANIMATIONS] ?: false }.distinctUntilChanged()
     val alwaysOpenBulkEditorFlow: Flow<Boolean> = dataStore.data.map { it[ALWAYS_OPEN_BULK_EDITOR] ?: false }.distinctUntilChanged()
@@ -254,6 +276,7 @@ class PreferenceManager(context: Context) {
     val pinnedScreenSessionSortDirectionFlow: Flow<String> = dataStore.data.map { it[PINNED_SCREEN_SESSION_SORT_DIRECTION] ?: Direction.DESC.name }.distinctUntilChanged()
     val pinnedScreenSectionOrderFlow: Flow<String?> = dataStore.data.map { it[PINNED_SCREEN_SECTION_ORDER] }.distinctUntilChanged()
     val hasSeenTutorialFlow: Flow<Boolean> = dataStore.data.map { it[HAS_SEEN_TUTORIAL] ?: false }.distinctUntilChanged()
+    val hasSeenFirstTimeSetupFlow: Flow<Boolean> = dataStore.data.map { it[HAS_SEEN_FIRST_TIME_SETUP] ?: false }.distinctUntilChanged()
     val lastStudyCategoryFlow: Flow<String?> = dataStore.data.map { it[LAST_STUDY_CATEGORY] }.distinctUntilChanged()
     val sortTagsModeFlow: Flow<TagSortMode> = dataStore.data.map { TagSortMode.fromInt(it[SORT_TAGS_MODE]) }.distinctUntilChanged()
     val sortTemplatesByDateCreatedFlow: Flow<Boolean> = dataStore.data.map { it[SORT_TEMPLATES_BY_DATE_CREATED] ?: false }.distinctUntilChanged()
@@ -296,6 +319,11 @@ class PreferenceManager(context: Context) {
     }.distinctUntilChanged()
     val deckViewModeFlow: Flow<Int> = dataStore.data.map { preferences ->
         preferences[DECK_VIEW_MODE] ?: 0 // 0 for GRID, 1 for TREE
+    }.distinctUntilChanged()
+    // Defaults to 1 (the second stop, i.e. 2 whole deck-tile columns in column 1) rather than 0 —
+    // a brand-new user's first 2-column split shouldn't be the narrowest possible one.
+    val decksColumnSplitStopFlow: Flow<Int> = dataStore.data.map { preferences ->
+        preferences[DECKS_COLUMN_SPLIT_STOP] ?: 1
     }.distinctUntilChanged()
 
     // Study Hub active-session sort/grouping (global, same for every deck)
@@ -434,6 +462,11 @@ class PreferenceManager(context: Context) {
     suspend fun setDeckViewMode(mode: Int) {
         dataStore.edit { settings ->
             settings[DECK_VIEW_MODE] = mode
+        }
+    }
+    suspend fun setDecksColumnSplitStop(stop: Int) {
+        dataStore.edit { settings ->
+            settings[DECKS_COLUMN_SPLIT_STOP] = stop
         }
     }
 
@@ -622,6 +655,7 @@ class PreferenceManager(context: Context) {
 
     suspend fun setDeckSetsDisplayMode(mode: Int) { dataStore.edit { it[DECK_SETS_DISPLAY_MODE] = mode } }
     suspend fun setTreeLargeScreenLayout(enabled: Boolean) { dataStore.edit { it[TREE_LARGE_SCREEN_LAYOUT] = enabled } }
+    suspend fun setTreeLayoutMode(mode: Int) { dataStore.edit { it[TREE_LAYOUT_MODE] = mode } }
     suspend fun setReduceMotion(enabled: Boolean) { dataStore.edit { it[REDUCE_MOTION] = enabled } }
     suspend fun setDisableCardFlipAnimations(enabled: Boolean) { dataStore.edit { it[DISABLE_CARD_FLIP_ANIMATIONS] = enabled } }
     suspend fun setAlwaysOpenBulkEditor(enabled: Boolean) { dataStore.edit { it[ALWAYS_OPEN_BULK_EDITOR] = enabled } }
@@ -635,6 +669,7 @@ class PreferenceManager(context: Context) {
     suspend fun setPinnedScreenSessionSortDirection(direction: String) { dataStore.edit { it[PINNED_SCREEN_SESSION_SORT_DIRECTION] = direction } }
     suspend fun setPinnedScreenSectionOrder(stored: String) { dataStore.edit { it[PINNED_SCREEN_SECTION_ORDER] = stored } }
     suspend fun setHasSeenTutorial(seen: Boolean) { dataStore.edit { it[HAS_SEEN_TUTORIAL] = seen } }
+    suspend fun setHasSeenFirstTimeSetup(seen: Boolean) { dataStore.edit { it[HAS_SEEN_FIRST_TIME_SETUP] = seen } }
     suspend fun setLastStudyCategory(name: String) { dataStore.edit { it[LAST_STUDY_CATEGORY] = name } }
     suspend fun setSortTagsMode(mode: TagSortMode) { dataStore.edit { it[SORT_TAGS_MODE] = mode.value } }
     suspend fun setSortTemplatesByDateCreated(enabled: Boolean) { dataStore.edit { it[SORT_TEMPLATES_BY_DATE_CREATED] = enabled } }
@@ -750,6 +785,7 @@ class PreferenceManager(context: Context) {
         PINNED_SCREEN_SESSION_SORT_DIRECTION.name to Direction.DESC.name,
         PINNED_SCREEN_SECTION_ORDER.name to PinnedSectionType.toStoredString(PinnedSectionType.DEFAULT_ORDER),
         HAS_SEEN_TUTORIAL.name to "false",
+        HAS_SEEN_FIRST_TIME_SETUP.name to "false",
         SORT_TAGS_MODE.name to TagSortMode.A_TO_Z.value.toString(),
         SORT_TEMPLATES_BY_DATE_CREATED.name to "false",
         SHORTCUTS_CURRENT_SCREEN_ONLY.name to "true",
@@ -760,6 +796,7 @@ class PreferenceManager(context: Context) {
         HAS_PROMPTED_WHISPER_MODEL.name to "false",
         DECK_SORT_MODE.name to DeckSortMode.A_TO_Z.value.toString(),
         DECK_VIEW_MODE.name to "0",
+        DECKS_COLUMN_SPLIT_STOP.name to "1",
         GROUP_BY_CATEGORY.name to "true",
         GROUP_BY_MODE.name to "true",
         CATEGORY_SORT_MODE.name to GroupSortMode.MOST_RECENT.value.toString(),

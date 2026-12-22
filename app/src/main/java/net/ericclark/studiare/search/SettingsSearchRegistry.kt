@@ -31,9 +31,11 @@ val SettingsSearchRegistry: List<SettingsSearchEntry> = listOf(
     // --- Customization ---
     SettingsSearchEntry(R.string.theme, "customization", R.string.customization),
     SettingsSearchEntry(R.string.spacing, "customization", R.string.customization),
+    SettingsSearchEntry(R.string.home_view, "customization", R.string.customization),
     SettingsSearchEntry(R.string.display_sets, "customization", R.string.customization),
+    SettingsSearchEntry(R.string.decks_column_layout_title, "customization", R.string.customization, desktopWidthOnly = true),
+    SettingsSearchEntry(R.string.tree_layout, "customization", R.string.customization),
     SettingsSearchEntry(R.string.side_sheet_position, "customization", R.string.customization),
-    SettingsSearchEntry(R.string.tree_view_direction, "customization", R.string.customization),
     SettingsSearchEntry(R.string.reduce_motion, "customization", R.string.customization),
     SettingsSearchEntry(R.string.disable_card_flip_animations, "customization", R.string.customization),
     SettingsSearchEntry(R.string.always_open_bulk_editor, "customization", R.string.customization),
