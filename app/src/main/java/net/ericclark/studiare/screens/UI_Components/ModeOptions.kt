@@ -1937,16 +1937,48 @@ fun SessionOptionsAction(
     val state = viewModel.studyState
     if (state == null || screenId !in sessionOptionScreens) return
     var showDialog by remember { mutableStateOf(false) }
-    val onClick = { if (onOpenSessionSheet != null) onOpenSessionSheet(SessionSheetTab.PROGRESS) else showDialog = true }
-    TooltipIconButton(
-        description = getText(R.string.session_options),
-        onClick = onClick,
-        modifier = Modifier.withShortcut(Key.O, "O", id = "session.options") { onClick() }
-    ) {
-        net.ericclark.studiare.components.MaterialSymbol(
-            codepoint = net.ericclark.studiare.components.MaterialSymbols.SIDE_NAVIGATION,
-            contentDescription = getText(R.string.session_options)
+    val showInAppTips by viewModel.showInAppTips.collectAsState()
+    val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
+    val showSessionSheetTip = onOpenSessionSheet != null &&
+        showInAppTips &&
+        seenInAppTipGroups != null &&
+        "study_session_sheet" !in (seenInAppTipGroups ?: emptySet())
+    val sessionSheetTipSteps = listOf(
+        CoachTipStep(
+            id = "study_session_sheet",
+            title = getText(R.string.tip_session_sheet_title),
+            body = getText(R.string.tip_session_sheet_body)
         )
+    )
+    val sessionSheetTipController = if (showSessionSheetTip) {
+        CoachTipController(
+            steps = sessionSheetTipSteps,
+            activeStepIndex = 0,
+            onPrevious = {},
+            onNext = { viewModel.markInAppTipGroupSeen("study_session_sheet") },
+            onDismissAll = { viewModel.dismissAllInAppTips() },
+            onDismissOutside = { viewModel.markInAppTipGroupSeen("study_session_sheet") }
+        )
+    } else null
+
+    val onClick = { if (onOpenSessionSheet != null) onOpenSessionSheet(SessionSheetTab.PROGRESS) else showDialog = true }
+    CoachTooltipAnchor(
+        stepId = "study_session_sheet",
+        controller = sessionSheetTipController,
+        positioning = androidx.compose.material3.TooltipAnchorPosition.Below,
+        highlightShape = androidx.compose.foundation.shape.CircleShape,
+        highlightContainerAlpha = 0.4f
+    ) {
+        TooltipIconButton(
+            description = getText(R.string.session_options),
+            onClick = onClick,
+            modifier = Modifier.withShortcut(Key.O, "O", id = "session.options") { onClick() }
+        ) {
+            net.ericclark.studiare.components.MaterialSymbol(
+                codepoint = net.ericclark.studiare.components.MaterialSymbols.SIDE_NAVIGATION,
+                contentDescription = getText(R.string.session_options)
+            )
+        }
     }
     if (showDialog) {
         SessionOptionsDialog(

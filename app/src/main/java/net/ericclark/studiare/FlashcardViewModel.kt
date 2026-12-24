@@ -995,12 +995,9 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         _showTutorial.value = false
         markTutorialSeen()
     }
-    // Temporary testing flag: forces the first-time setup dialog to appear on every fresh app
-    // launch. Flip to false once testing is finished so only first-time users see it.
-    private val forceFirstTimeSetupForTesting = true
     val hasSeenFirstTimeSetup: StateFlow<Boolean?> = preferenceManager.hasSeenFirstTimeSetupFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-    private val _showFirstTimeSetup = MutableStateFlow(forceFirstTimeSetupForTesting)
+    private val _showFirstTimeSetup = MutableStateFlow(false)
     val showFirstTimeSetup: StateFlow<Boolean> = _showFirstTimeSetup
     var hasDismissedFirstTimeSetupThisLaunch: Boolean = false
         private set
@@ -1009,6 +1006,26 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         hasDismissedFirstTimeSetupThisLaunch = true
         _showFirstTimeSetup.value = false
         viewModelScope.launch { preferenceManager.setHasSeenFirstTimeSetup(true) }
+    }
+    val showInAppTips: StateFlow<Boolean> = preferenceManager.showInAppTipsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    // Nullable until DataStore emits so returning users never see a 1-frame tooltip flash on cold start.
+    val seenInAppTipGroups: StateFlow<Set<String>?> = preferenceManager.seenInAppTipGroupsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    fun setShowInAppTips(enabled: Boolean) {
+        viewModelScope.launch { preferenceManager.setShowInAppTips(enabled) }
+    }
+    fun markInAppTipGroupSeen(groupId: String) {
+        viewModelScope.launch { preferenceManager.markInAppTipGroupSeen(groupId) }
+    }
+    fun dismissAllInAppTips() {
+        viewModelScope.launch { preferenceManager.setShowInAppTips(false) }
+    }
+    fun resetInAppTips() {
+        viewModelScope.launch {
+            preferenceManager.clearSeenInAppTipGroups()
+            preferenceManager.setShowInAppTips(true)
+        }
     }
     // Eager so `.value` is current when the + button reads it on click; Learn until a category has been used
     val lastStudyCategory: StateFlow<StudyCategory> = preferenceManager.lastStudyCategoryFlow

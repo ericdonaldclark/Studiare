@@ -459,6 +459,55 @@ fun StudyModeSelectionScreen(
                 }
         ) {
 
+            val showInAppTips by viewModel.showInAppTips.collectAsState()
+            val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
+            val hasVisiblePresets = deckPresets.isNotEmpty() && presetPosition != PresetPosition.HIDE
+            val hubContentReady = transitionSettled && isDataLoaded && sessionsLoaded
+            val showPresetTip = showInAppTips &&
+                seenInAppTipGroups != null &&
+                hubContentReady &&
+                !selection.inSelectionMode &&
+                hasVisiblePresets &&
+                "study_hub_preset_menu" !in (seenInAppTipGroups ?: emptySet())
+            val showSessionTip = showInAppTips &&
+                seenInAppTipGroups != null &&
+                hubContentReady &&
+                !selection.inSelectionMode &&
+                !showPresetTip &&
+                activeSessions.isNotEmpty() &&
+                "study_hub_session_menu" !in (seenInAppTipGroups ?: emptySet())
+            val studyHubCoachTipController = when {
+                showPresetTip -> net.ericclark.studiare.screens.UI_Components.CoachTipController(
+                    steps = listOf(
+                        net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                            id = "study_hub_preset_menu",
+                            title = getText(R.string.tip_study_hub_preset_title),
+                            body = getText(R.string.tip_study_hub_preset_body)
+                        )
+                    ),
+                    activeStepIndex = 0,
+                    onPrevious = {},
+                    onNext = { viewModel.markInAppTipGroupSeen("study_hub_preset_menu") },
+                    onDismissAll = { viewModel.dismissAllInAppTips() },
+                    onDismissOutside = { viewModel.markInAppTipGroupSeen("study_hub_preset_menu") }
+                )
+                showSessionTip -> net.ericclark.studiare.screens.UI_Components.CoachTipController(
+                    steps = listOf(
+                        net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                            id = "study_hub_session_menu",
+                            title = getText(R.string.tip_study_hub_session_title),
+                            body = getText(R.string.tip_study_hub_session_body)
+                        )
+                    ),
+                    activeStepIndex = 0,
+                    onPrevious = {},
+                    onNext = { viewModel.markInAppTipGroupSeen("study_hub_session_menu") },
+                    onDismissAll = { viewModel.dismissAllInAppTips() },
+                    onDismissOutside = { viewModel.markInAppTipGroupSeen("study_hub_session_menu") }
+                )
+                else -> null
+            }
+
             // --- STATE SWITCHER: Handles Loading, Empty, and Populated Lists ---
             AnimatedContent(
                 targetState = when {
@@ -511,7 +560,8 @@ fun StudyModeSelectionScreen(
                                     onChangeDeckSave = { preset, newDeckId -> viewModel.updatePresetDeck(preset, newDeckId) },
                                     onChangeDeckPinAsNew = { preset, newDeckId, name -> viewModel.pinPresetWithNewDeck(preset, newDeckId, name) },
                                     modifier = Modifier.padding(dimensions.paddingMedium),
-                                    selection = selection
+                                    selection = selection,
+                                    coachTipController = studyHubCoachTipController
                                 )
                             }
                         }
@@ -645,24 +695,6 @@ fun StudyModeSelectionScreen(
                             }
                         }
 
-                        fun LazyListScope.carouselItem(sessions: List<ActiveSession>, showModeLabel: Boolean, showCategoryIcon: Boolean, animatedVisible: Boolean? = null) {
-                            item {
-                                if (animatedVisible != null) {
-                                    AnimatedVisibility(visible = animatedVisible) {
-                                        SessionTileCarousel(sessions, deck, sessionTileDeckName, sessionTileSetName, showModeLabel, showCategoryIcon, onResumeSession, onCopySession, onRestartSession, onDeleteSession, onPinSession, onUnpinSession, onRenameSession, selection)
-                                    }
-                                } else {
-                                    SessionTileCarousel(sessions, deck, sessionTileDeckName, sessionTileSetName, showModeLabel, showCategoryIcon, onResumeSession, onCopySession, onRestartSession, onDeleteSession, onPinSession, onUnpinSession, onRenameSession, selection)
-                                }
-                            }
-                        }
-
-                        fun LazyListScope.gridItem(sessions: List<ActiveSession>, showModeLabel: Boolean, showCategoryIcon: Boolean) {
-                            item {
-                                SessionTileGrid(sessions, deck, sessionTileDeckName, sessionTileSetName, showModeLabel, showCategoryIcon, onResumeSession, onCopySession, onRestartSession, onDeleteSession, onPinSession, onUnpinSession, onRenameSession, selection)
-                            }
-                        }
-
                         // Non-empty mode-sections per category, in the user's chosen mode order.
                         // "Use custom order for modes" overrides modeSortMode/modeSortDirection here,
                         // but not groupByMode - same override relationship as the category version above.
@@ -684,6 +716,27 @@ fun StudyModeSelectionScreen(
                             if (useCustomCategoryOrder) customCategoryOrder.filter { it in categoryOrder }
                             else sortedCategories(categoryOrder, categorySortMode, categorySortDirection, sessionsByCategory, context)
                         ).filter { (sessionsByCategory[it] ?: emptyList()).isNotEmpty() }
+
+                        val firstVisibleSessionId = categoriesToShow
+                            .firstNotNullOfOrNull { cat -> sessionsByCategory[cat]?.firstOrNull()?.id }
+
+                        fun LazyListScope.carouselItem(sessions: List<ActiveSession>, showModeLabel: Boolean, showCategoryIcon: Boolean, animatedVisible: Boolean? = null) {
+                            item {
+                                if (animatedVisible != null) {
+                                    AnimatedVisibility(visible = animatedVisible) {
+                                        SessionTileCarousel(sessions, deck, sessionTileDeckName, sessionTileSetName, showModeLabel, showCategoryIcon, onResumeSession, onCopySession, onRestartSession, onDeleteSession, onPinSession, onUnpinSession, onRenameSession, selection, coachTipController = studyHubCoachTipController, anchorSessionId = firstVisibleSessionId)
+                                    }
+                                } else {
+                                    SessionTileCarousel(sessions, deck, sessionTileDeckName, sessionTileSetName, showModeLabel, showCategoryIcon, onResumeSession, onCopySession, onRestartSession, onDeleteSession, onPinSession, onUnpinSession, onRenameSession, selection, coachTipController = studyHubCoachTipController, anchorSessionId = firstVisibleSessionId)
+                                }
+                            }
+                        }
+
+                        fun LazyListScope.gridItem(sessions: List<ActiveSession>, showModeLabel: Boolean, showCategoryIcon: Boolean) {
+                            item {
+                                SessionTileGrid(sessions, deck, sessionTileDeckName, sessionTileSetName, showModeLabel, showCategoryIcon, onResumeSession, onCopySession, onRestartSession, onDeleteSession, onPinSession, onUnpinSession, onRenameSession, selection, coachTipController = studyHubCoachTipController, anchorSessionId = firstVisibleSessionId)
+                            }
+                        }
 
                         // "Preset position" (sort dialog) - Hide drops the carousel entirely; First/Last
                         // just move this same pair of items to the top or bottom of the LazyColumn.
@@ -713,7 +766,8 @@ fun StudyModeSelectionScreen(
                                         },
                                         onChangeDeckSave = { preset, newDeckId -> viewModel.updatePresetDeck(preset, newDeckId) },
                                         onChangeDeckPinAsNew = { preset, newDeckId, name -> viewModel.pinPresetWithNewDeck(preset, newDeckId, name) },
-                                        selection = selection
+                                        selection = selection,
+                                        coachTipController = studyHubCoachTipController
                                     )
                                 }
                             }

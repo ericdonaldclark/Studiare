@@ -85,7 +85,8 @@ fun DeckListItem(
     selected: Boolean = false,
     selectionMode: Boolean = false,
     onToggleSelect: () -> Unit = {},
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    coachTipController: CoachTipController? = null
 ) {
     val cardInteractionSource = remember { MutableInteractionSource() }
     val isCardFocused by cardInteractionSource.collectIsFocusedAsState()
@@ -130,6 +131,12 @@ fun DeckListItem(
     val combinedPillSlack = dimensions.paddingLarge + dimensions.spacingSmall
     val gap = (combinedPillSlack - extraVsSmallBaselineDp).coerceAtLeast(0.dp)
 
+    CoachTooltipAnchor(
+        stepId = "home_first_deck_multiselect",
+        controller = coachTipController,
+        positioning = TooltipAnchorPosition.Below,
+        highlightShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+    ) {
     SelectableTileOverlay(selected = selected, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(dimensions.cornerRadiusMedium)) {
     ElevatedCard(
         elevation = CardDefaults.elevatedCardElevation(
@@ -252,6 +259,12 @@ fun DeckListItem(
                     // Combined pressable pill: tapping anywhere (the Sets line, the Cards line,
                     // or the icon) opens Manage Sets — one control instead of a separate chip +
                     // button, matching the UI Playground's "Combined Pill" deck tile design.
+                    CoachTooltipAnchor(
+                        stepId = "home_first_deck_sets",
+                        controller = coachTipController,
+                        positioning = TooltipAnchorPosition.Below,
+                        highlightShape = RoundedCornerShape(8.dp)
+                    ) {
                     Surface(
                         onClick = onManageSets,
                         shape = RoundedCornerShape(8.dp),
@@ -282,6 +295,7 @@ fun DeckListItem(
                                 )
                             }
                         }
+                    }
                     }
                 } else {
                     // No manage-sets caller currently passes showManageSetsButton = false, but
@@ -400,6 +414,7 @@ fun DeckListItem(
                 */
             }
         }
+    }
     }
     }
 }

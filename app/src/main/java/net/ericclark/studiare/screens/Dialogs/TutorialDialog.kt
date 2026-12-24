@@ -4,12 +4,18 @@ import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import net.ericclark.studiare.DialogSection
 import net.ericclark.studiare.StudiareSwitch
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -25,31 +31,33 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import kotlin.math.roundToInt
@@ -58,44 +66,88 @@ import net.ericclark.studiare.R
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 
-private data class TutorialPageContent(
+private data class GuideConceptCardContent(
     val icon: ImageVector,
     val title: String,
-    val body: String,
-    /** A small, non-interactive recreation of the real control being taught, with one element
-     * highlighted — not a screenshot, a redrawn mini mockup using the same icons/shapes/colors. */
-    val mockup: (@Composable () -> Unit)? = null
+    val bullets: List<String>
 )
 
 /**
- * First-launch tutorial — also re-openable from Settings (About > Help > Replay Tutorial) via
- * FlashcardViewModel.requestShowTutorial(). onDismiss is called on Skip, the close (X) button,
- * back press, or finishing the last page; the caller (FlashcardViewModel.dismissTutorial()) marks
- * it seen regardless of which of those ended it, so it never reappears uninvited afterward.
+ * Studiare Guide — opened from Quick Setup's "Tutorial" button, Settings (About > Help > Replay
+ * Tutorial), or Universal Search (with [startTopicId] pointing straight to an Explore More topic).
+ * Single scrollable page with a 4-card high-level concepts carousel on top and the collapsible
+ * Explore More reference topics underneath.
  */
 @Composable
 fun TutorialDialog(
     onDismiss: () -> Unit,
-    // Non-null only when opened by universal search's "jump to tutorial topic" — jumps straight
-    // to the Explore More page with that topic expanded and scrolled into view. null (the
-    // default) opens on the first page as normal.
+    // Non-null only when opened by universal search's "jump to tutorial topic" — expands and
+    // scrolls straight to that Explore More topic below the carousel.
     startTopicId: String? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
-    // Plain val, not remember{} — getText() is @Composable and can only be called directly from
-    // composable body code, not from inside a remember{} calculation lambda. Rebuilding this tiny
-    // list on every recomposition is trivial, so there's no real cost to not memoizing it.
-    val corePages = listOf(
-        TutorialPageContent(Icons.Default.Style, getText(R.string.tutorial_decks_title), getText(R.string.tutorial_decks_body)) { AddDeckFabMenuMockup() },
-        TutorialPageContent(Icons.Default.Edit, getText(R.string.tutorial_cards_title), getText(R.string.tutorial_cards_body)) { EditorToolbarMockup() },
-        TutorialPageContent(Icons.Default.AccountTree, getText(R.string.tutorial_sets_title), getText(R.string.tutorial_sets_body)) { SetsButtonMockup() },
-        TutorialPageContent(Icons.Default.School, getText(R.string.tutorial_modes_title), getText(R.string.tutorial_modes_body)) { CategoryPickerMockup() }
+    val guideCards = listOf(
+        GuideConceptCardContent(
+            icon = Icons.Default.AccountTree,
+            title = getText(R.string.guide_card_decks_sets_title),
+            bullets = listOf(
+                getText(R.string.guide_card_decks_sets_bullet_1),
+                getText(R.string.guide_card_decks_sets_bullet_2),
+                getText(R.string.guide_card_decks_sets_bullet_3)
+            )
+        ),
+        GuideConceptCardContent(
+            icon = Icons.Default.School,
+            title = getText(R.string.guide_card_categories_modes_title),
+            bullets = listOf(
+                getText(R.string.guide_card_categories_modes_bullet_1),
+                getText(R.string.guide_card_categories_modes_bullet_2),
+                getText(R.string.guide_card_categories_modes_bullet_3)
+            )
+        ),
+        GuideConceptCardContent(
+            icon = Icons.Default.Grade,
+            title = getText(R.string.guide_card_grading_title),
+            bullets = listOf(
+                getText(R.string.guide_card_grading_bullet_1),
+                getText(R.string.guide_card_grading_bullet_2),
+                getText(R.string.guide_card_grading_bullet_3)
+            )
+        ),
+        GuideConceptCardContent(
+            icon = Icons.Default.PushPin,
+            title = getText(R.string.guide_card_organizing_title),
+            bullets = listOf(
+                getText(R.string.guide_card_organizing_bullet_1),
+                getText(R.string.guide_card_organizing_bullet_2),
+                getText(R.string.guide_card_organizing_bullet_3)
+            )
+        )
     )
-    // +1 for the trailing "Explore More" page, which isn't a TutorialPageContent since its
-    // content is a set of collapsible topics rather than a single icon/title/body/mockup.
-    val pageCount = corePages.size + 1
-    val pagerState = rememberPagerState(initialPage = if (startTopicId != null) corePages.size else 0, pageCount = { pageCount })
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { guideCards.size })
     val coroutineScope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+    val topicOffsets = remember { mutableStateMapOf<String, Int>() }
+
+    var templatesExpanded by remember { mutableStateOf(startTopicId == "templates") }
+    var editorsExpanded by remember { mutableStateOf(startTopicId == "editors") }
+    var syncExpanded by remember { mutableStateOf(startTopicId == "sync") }
+    var customizationExpanded by remember { mutableStateOf(startTopicId == "customization") }
+    var categoriesExpanded by remember { mutableStateOf(startTopicId == "categories") }
+    var promptSideExpanded by remember { mutableStateOf(startTopicId == "promptSide") }
+    var shortcutsExpanded by remember { mutableStateOf(startTopicId == "shortcuts") }
+    var ankiImportExpanded by remember { mutableStateOf(startTopicId == "ankiImport") }
+    var tagsExpanded by remember { mutableStateOf(startTopicId == "tags") }
+    var sessionExpanded by remember { mutableStateOf(startTopicId == "session") }
+    var modeDefaultsExpanded by remember { mutableStateOf(startTopicId == "modeDefaults") }
+
+    LaunchedEffect(startTopicId, topicOffsets[startTopicId]) {
+        val target = startTopicId?.let { topicOffsets[it] } ?: return@LaunchedEffect
+        scrollState.animateScrollTo(target)
+    }
+    fun Modifier.trackTopicOffset(topicId: String) = this.onGloballyPositioned { coords ->
+        topicOffsets[topicId] = coords.positionInParent().y.roundToInt()
+    }
 
     AnimatedDialog(
         onDismissRequest = onDismiss,
@@ -108,105 +160,354 @@ fun TutorialDialog(
         // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Card capped at a
         // fraction of the full window height can otherwise poke up under the desktop chrome.
         Box(
-            modifier = Modifier.fillMaxSize().padding(top = rememberDesktopSafeDialogTopPadding()),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = rememberDesktopSafeDialogTopPadding())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
-        Card(
-            shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.9f)
-        ) {
-            Column(modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)) {
-                // "Welcome to Studiare" lives here, in the persistent header, rather than as its
-                // own dedicated first slide — it's visible throughout instead of costing a swipe,
-                // which matters more as more core-loop slides get added after it.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(getText(R.string.tutorial_welcome_title), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = getText(R.string.skip))
-                    }
-                }
-                Spacer(Modifier.height(dimensions.spacingSmall))
-                LinearProgressIndicator(
-                    progress = { (pagerState.currentPage + 1).toFloat() / pageCount },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.height(dimensions.spacingMedium))
-
-                HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { page ->
-                    if (page < corePages.size) {
-                        TutorialCorePage(corePages[page])
-                    } else {
-                        TutorialExploreMorePage(startTopicId = startTopicId)
-                    }
-                }
-
-                Spacer(Modifier.height(dimensions.spacingMedium))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    OutlinedButton(
-                        onClick = { coroutineScope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
-                        enabled = pagerState.currentPage > 0,
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+            Card(
+                shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                modifier = Modifier
+                    .widthIn(min = 280.dp, max = 600.dp)
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.9f)
+            ) {
+                Column(modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(getText(R.string.back))
+                        Text(
+                            text = getText(R.string.studiare_guide_title),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized))
+                        }
                     }
-                    Button(
-                        onClick = {
-                            if (pagerState.currentPage == pageCount - 1) {
-                                onDismiss()
-                            } else {
-                                coroutineScope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+
+                    Spacer(Modifier.height(dimensions.spacingMedium))
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(scrollState)
+                    ) {
+                        // Top carousel: 4 high-level concept explainers with peek + arrow/dot navigation
+                        HorizontalPager(
+                            state = pagerState,
+                            contentPadding = PaddingValues(end = 28.dp),
+                            pageSpacing = 12.dp,
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { pageIndex ->
+                            GuideConceptCard(card = guideCards[pageIndex])
+                        }
+
+                        Spacer(Modifier.height(dimensions.spacingSmall))
+
+                        // Carousel controls (prev/next arrows + clickable indicator dots)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
+                                    }
+                                },
+                                enabled = pagerState.currentPage > 0
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = getText(R.string.guide_previous_slide)
+                                )
                             }
-                        },
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                guideCards.indices.forEach { index ->
+                                    val selected = pagerState.currentPage == index
+                                    val indicatorWidth by animateDpAsState(
+                                        targetValue = if (selected) 22.dp else 8.dp,
+                                        label = "guideIndicatorWidth"
+                                    )
+                                    val indicatorColor by animateColorAsState(
+                                        targetValue = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        },
+                                        label = "guideIndicatorColor"
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .height(8.dp)
+                                            .width(indicatorWidth)
+                                            .clip(CircleShape)
+                                            .background(indicatorColor)
+                                            .clickable {
+                                                coroutineScope.launch { pagerState.animateScrollToPage(index) }
+                                            }
+                                    )
+                                }
+                            }
+
+                            IconButton(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(guideCards.lastIndex))
+                                    }
+                                },
+                                enabled = pagerState.currentPage < guideCards.lastIndex
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = getText(R.string.guide_next_slide)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(dimensions.spacingMedium))
+                        HorizontalDivider()
+                        Spacer(Modifier.height(dimensions.spacingMedium))
+
+                        // Explore More reference topics (previously on the last page)
+                        Text(
+                            text = getText(R.string.guide_explore_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = getText(R.string.guide_explore_body),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(dimensions.spacingSmall))
+
+                        DialogSection(
+                            title = getText(R.string.tutorial_topic_templates_title),
+                            modifier = Modifier.trackTopicOffset("templates"),
+                            subtitle = getText(R.string.tutorial_topic_templates_subtitle),
+                            isExpanded = templatesExpanded,
+                            onToggle = { templatesExpanded = !templatesExpanded }
+                        ) {
+                            Text(getText(R.string.tutorial_topic_templates_body), style = MaterialTheme.typography.bodyMedium)
+                            TopicMockupSpacer()
+                            TemplatesMockup()
+                        }
+                        DialogSection(
+                            title = getText(R.string.tutorial_topic_editors_title),
+                            modifier = Modifier.trackTopicOffset("editors"),
+                            subtitle = getText(R.string.tutorial_topic_editors_subtitle),
+                            isExpanded = editorsExpanded,
+                            onToggle = { editorsExpanded = !editorsExpanded }
+                        ) {
+                            Text(getText(R.string.tutorial_topic_editors_body), style = MaterialTheme.typography.bodyMedium)
+                            TopicMockupSpacer()
+                            EditorSwitchMockup()
+                        }
+                        DialogSection(
+                            title = getText(R.string.tutorial_topic_sync_title),
+                            modifier = Modifier.trackTopicOffset("sync"),
+                            subtitle = getText(R.string.tutorial_topic_sync_subtitle),
+                            isExpanded = syncExpanded,
+                            onToggle = { syncExpanded = !syncExpanded }
+                        ) {
+                            Text(getText(R.string.tutorial_topic_sync_body), style = MaterialTheme.typography.bodyMedium)
+                            TopicMockupSpacer()
+                            SyncToggleMockup()
+                        }
+                        DialogSection(
+                            title = getText(R.string.tutorial_topic_customization_title),
+                            modifier = Modifier.trackTopicOffset("customization"),
+                            subtitle = getText(R.string.tutorial_topic_customization_subtitle),
+                            isExpanded = customizationExpanded,
+                            onToggle = { customizationExpanded = !customizationExpanded }
+                        ) {
+                            Text(getText(R.string.tutorial_topic_customization_body), style = MaterialTheme.typography.bodyMedium)
+                            TopicMockupSpacer()
+                            ThemePickerMockup()
+                        }
+                        DialogSection(
+                            title = getText(R.string.tutorial_topic_categories_title),
+                            modifier = Modifier.trackTopicOffset("categories"),
+                            subtitle = getText(R.string.tutorial_topic_categories_subtitle),
+                            isExpanded = categoriesExpanded,
+                            onToggle = { categoriesExpanded = !categoriesExpanded }
+                        ) {
+                            Text(getText(R.string.tutorial_topic_categories_body), style = MaterialTheme.typography.bodyMedium)
+                            TopicMockupSpacer()
+                            AllCategoriesMockup()
+                        }
+                        DialogSection(
+                            title = getText(R.string.tutorial_topic_promptside_title),
+                            modifier = Modifier.trackTopicOffset("promptSide"),
+                            subtitle = getText(R.string.tutorial_topic_promptside_subtitle),
+                            isExpanded = promptSideExpanded,
+                            onToggle = { promptSideExpanded = !promptSideExpanded }
+                        ) {
+                            Text(getText(R.string.tutorial_topic_promptside_body), style = MaterialTheme.typography.bodyMedium)
+                            TopicMockupSpacer()
+                            PromptSideMockup()
+                        }
+                        DialogSection(
+                            title = getText(R.string.tutorial_topic_shortcuts_title),
+                            modifier = Modifier.trackTopicOffset("shortcuts"),
+                            subtitle = getText(R.string.tutorial_topic_shortcuts_subtitle),
+                            isExpanded = shortcutsExpanded,
+                            onToggle = { shortcutsExpanded = !shortcutsExpanded }
+                        ) {
+                            Text(getText(R.string.tutorial_topic_shortcuts_body), style = MaterialTheme.typography.bodyMedium)
+                            TopicMockupSpacer()
+                            ShortcutBadgeMockup()
+                        }
+                        DialogSection(
+                            title = getText(R.string.tutorial_topic_ankiimport_title),
+                            modifier = Modifier.trackTopicOffset("ankiImport"),
+                            subtitle = getText(R.string.tutorial_topic_ankiimport_subtitle),
+                            isExpanded = ankiImportExpanded,
+                            onToggle = { ankiImportExpanded = !ankiImportExpanded }
+                        ) {
+                            Text(getText(R.string.tutorial_topic_ankiimport_body), style = MaterialTheme.typography.bodyMedium)
+                            TopicMockupSpacer()
+                            AnkiImportMockup()
+                        }
+                        DialogSection(
+                            title = getText(R.string.tutorial_topic_tags_title),
+                            modifier = Modifier.trackTopicOffset("tags"),
+                            subtitle = getText(R.string.tutorial_topic_tags_subtitle),
+                            isExpanded = tagsExpanded,
+                            onToggle = { tagsExpanded = !tagsExpanded }
+                        ) {
+                            Text(getText(R.string.tutorial_topic_tags_body), style = MaterialTheme.typography.bodyMedium)
+                            TopicMockupSpacer()
+                            TagsMockup()
+                        }
+                        DialogSection(
+                            title = getText(R.string.tutorial_topic_session_title),
+                            modifier = Modifier.trackTopicOffset("session"),
+                            subtitle = getText(R.string.tutorial_topic_session_subtitle),
+                            isExpanded = sessionExpanded,
+                            onToggle = { sessionExpanded = !sessionExpanded }
+                        ) {
+                            Text(getText(R.string.tutorial_topic_session_body), style = MaterialTheme.typography.bodyMedium)
+                            TopicMockupSpacer()
+                            CreateSessionMockup()
+                        }
+                        DialogSection(
+                            title = getText(R.string.tutorial_topic_modedefaults_title),
+                            modifier = Modifier.trackTopicOffset("modeDefaults"),
+                            subtitle = getText(R.string.tutorial_topic_modedefaults_subtitle),
+                            isExpanded = modeDefaultsExpanded,
+                            onToggle = { modeDefaultsExpanded = !modeDefaultsExpanded },
+                            showDivider = false
+                        ) {
+                            Text(getText(R.string.tutorial_topic_modedefaults_body), style = MaterialTheme.typography.bodyMedium)
+                            TopicMockupSpacer()
+                            ModeDefaultsMockup()
+                        }
+                    }
+
+                    Spacer(Modifier.height(dimensions.spacingMedium))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(dimensions.spacingSmall))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
                     ) {
-                        Text(if (pagerState.currentPage == pageCount - 1) getText(R.string.done) else getText(R.string.next))
+                        Button(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                        ) {
+                            Text(getText(R.string.done))
+                        }
                     }
                 }
             }
-        }
         }
     }
 }
 
 @Composable
-private fun TutorialCorePage(page: TutorialPageContent) {
+private fun GuideConceptCard(card: GuideConceptCardContent) {
     val dimensions = LocalStudiareDimensions.current
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+    Surface(
+        shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Icon(
-            page.icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(48.dp)
-        )
-        Spacer(Modifier.height(dimensions.spacingMedium))
-        Text(page.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(dimensions.spacingSmall))
-        Text(
-            page.body,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 480.dp)
-        )
-        if (page.mockup != null) {
-            Spacer(Modifier.height(dimensions.spacingLarge))
-            page.mockup.invoke()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(dimensions.paddingMedium),
+            verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(dimensions.cornerRadiusSmall),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = card.icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = card.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                card.bullets.forEach { bullet ->
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 7.dp)
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Text(
+                            text = bullet,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
-/** Wraps the one element a slide is teaching with an outline plus a small "Tap here" callout,
- * reused across all three mockups below instead of rebuilding the annotation each time. */
+/** Wraps the one element a mockup is teaching with an outline plus a small "Tap here" callout. */
 @Composable
 private fun MockupHighlight(shape: androidx.compose.ui.graphics.Shape, content: @Composable () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -238,72 +539,7 @@ private fun MockupPill(icon: ImageVector, label: String) {
     }
 }
 
-/** Recreates DecksScreen's expanded Add Deck FAB menu (DecksScreen.kt:882-963): Export/Import
- * pills, then Add Deck highlighted, above a closed (X) FAB — same icons and stacking order. */
-@Composable
-private fun AddDeckFabMenuMockup() {
-    val dimensions = LocalStudiareDimensions.current
-    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        MockupPill(Icons.Default.Upload, getText(R.string.decks_export))
-        MockupPill(Icons.Default.Download, getText(R.string.decks_import))
-        MockupHighlight(shape = CircleShape) {
-            MockupPill(Icons.Default.Add, getText(R.string.deck_create))
-        }
-        Spacer(Modifier.height(2.dp))
-        Surface(shape = RoundedCornerShape(dimensions.cornerRadiusLarge), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(56.dp)) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Close, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
-            }
-        }
-    }
-}
-
-/** Recreates the editor's HorizontalFloatingToolbar (vibrant primaryContainer tone, same 5 icons)
- * paired with the Add Card FAB (SimpleEditorScreen.kt:248-281) — the FAB is what's highlighted. */
-@Composable
-private fun EditorToolbarMockup() {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, tonalElevation = 2.dp) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                listOf(Icons.Default.ArrowDownward, Icons.Default.ArrowUpward, Icons.Default.Info, Icons.Default.Search, Icons.Default.Settings).forEach { icon ->
-                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
-                }
-            }
-        }
-        MockupHighlight(shape = CircleShape) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
-                }
-            }
-        }
-    }
-}
-
-/** Recreates the "N Sets" button shown on a deck's tile (DecksScreenItems.kt:130-153): a text
- * button with the AccountTree icon, primary-tinted, opening that deck's Set Manager. */
-@Composable
-private fun SetsButtonMockup() {
-    MockupHighlight(shape = CircleShape) {
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Icon(Icons.Default.AccountTree, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(androidx.compose.ui.res.stringResource(R.string.sets_count_simple, 4), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    }
-}
-
-/** A row matching CategoryPickerContent's tonal buttons (StudyHubPickers.kt:46-226): full-width,
- * 10dp corners, icon pinned start — Learn is highlighted as the one to try first. */
+/** A row matching CategoryPickerContent's tonal buttons (StudyHubPickers.kt:46-226). */
 @Composable
 private fun MockupCategoryRow(icon: ImageVector, label: String) {
     Surface(
@@ -315,183 +551,6 @@ private fun MockupCategoryRow(icon: ImageVector, label: String) {
             Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
             Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
-        }
-    }
-}
-
-@Composable
-private fun CategoryPickerMockup() {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.widthIn(max = 280.dp)
-    ) {
-        MockupHighlight(shape = RoundedCornerShape(10.dp)) {
-            MockupCategoryRow(Icons.Default.School, getText(R.string.category_learn))
-        }
-        MockupCategoryRow(Icons.Default.MenuBook, getText(R.string.category_practice))
-        MockupCategoryRow(Icons.Default.Quiz, getText(R.string.category_quiz))
-    }
-}
-
-@Composable
-private fun TutorialExploreMorePage(startTopicId: String? = null) {
-    val dimensions = LocalStudiareDimensions.current
-    var templatesExpanded by remember { mutableStateOf(startTopicId == "templates") }
-    var editorsExpanded by remember { mutableStateOf(startTopicId == "editors") }
-    var syncExpanded by remember { mutableStateOf(startTopicId == "sync") }
-    var customizationExpanded by remember { mutableStateOf(startTopicId == "customization") }
-    var categoriesExpanded by remember { mutableStateOf(startTopicId == "categories") }
-    var promptSideExpanded by remember { mutableStateOf(startTopicId == "promptSide") }
-    var shortcutsExpanded by remember { mutableStateOf(startTopicId == "shortcuts") }
-    var ankiImportExpanded by remember { mutableStateOf(startTopicId == "ankiImport") }
-    var tagsExpanded by remember { mutableStateOf(startTopicId == "tags") }
-    var sessionExpanded by remember { mutableStateOf(startTopicId == "session") }
-    var modeDefaultsExpanded by remember { mutableStateOf(startTopicId == "modeDefaults") }
-
-    // Scrollable — 11 topics plus the intro no longer fit in the dialog's fixed height. Each
-    // topic records its own top offset as it's laid out so the target topic (if any) can be
-    // scrolled into view once its offset is known.
-    val scrollState = rememberScrollState()
-    val topicOffsets = remember { mutableStateMapOf<String, Int>() }
-    LaunchedEffect(startTopicId, topicOffsets[startTopicId]) {
-        val target = startTopicId?.let { topicOffsets[it] } ?: return@LaunchedEffect
-        scrollState.animateScrollTo(target)
-    }
-    fun Modifier.trackTopicOffset(topicId: String) = this.onGloballyPositioned { coords ->
-        topicOffsets[topicId] = coords.positionInParent().y.roundToInt()
-    }
-
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(scrollState)) {
-        Text(getText(R.string.tutorial_explore_title), style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            getText(R.string.tutorial_explore_body),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(dimensions.spacingMedium))
-
-        DialogSection(
-            title = getText(R.string.tutorial_topic_templates_title),
-            modifier = Modifier.trackTopicOffset("templates"),
-            subtitle = getText(R.string.tutorial_topic_templates_subtitle),
-            isExpanded = templatesExpanded,
-            onToggle = { templatesExpanded = !templatesExpanded }
-        ) {
-            Text(getText(R.string.tutorial_topic_templates_body), style = MaterialTheme.typography.bodyMedium)
-            TopicMockupSpacer()
-            TemplatesMockup()
-        }
-        DialogSection(
-            title = getText(R.string.tutorial_topic_editors_title),
-            modifier = Modifier.trackTopicOffset("editors"),
-            subtitle = getText(R.string.tutorial_topic_editors_subtitle),
-            isExpanded = editorsExpanded,
-            onToggle = { editorsExpanded = !editorsExpanded }
-        ) {
-            Text(getText(R.string.tutorial_topic_editors_body), style = MaterialTheme.typography.bodyMedium)
-            TopicMockupSpacer()
-            EditorSwitchMockup()
-        }
-        DialogSection(
-            title = getText(R.string.tutorial_topic_sync_title),
-            modifier = Modifier.trackTopicOffset("sync"),
-            subtitle = getText(R.string.tutorial_topic_sync_subtitle),
-            isExpanded = syncExpanded,
-            onToggle = { syncExpanded = !syncExpanded }
-        ) {
-            Text(getText(R.string.tutorial_topic_sync_body), style = MaterialTheme.typography.bodyMedium)
-            TopicMockupSpacer()
-            SyncToggleMockup()
-        }
-        DialogSection(
-            title = getText(R.string.tutorial_topic_customization_title),
-            modifier = Modifier.trackTopicOffset("customization"),
-            subtitle = getText(R.string.tutorial_topic_customization_subtitle),
-            isExpanded = customizationExpanded,
-            onToggle = { customizationExpanded = !customizationExpanded }
-        ) {
-            Text(getText(R.string.tutorial_topic_customization_body), style = MaterialTheme.typography.bodyMedium)
-            TopicMockupSpacer()
-            ThemePickerMockup()
-        }
-        DialogSection(
-            title = getText(R.string.tutorial_topic_categories_title),
-            modifier = Modifier.trackTopicOffset("categories"),
-            subtitle = getText(R.string.tutorial_topic_categories_subtitle),
-            isExpanded = categoriesExpanded,
-            onToggle = { categoriesExpanded = !categoriesExpanded }
-        ) {
-            Text(getText(R.string.tutorial_topic_categories_body), style = MaterialTheme.typography.bodyMedium)
-            TopicMockupSpacer()
-            AllCategoriesMockup()
-        }
-        DialogSection(
-            title = getText(R.string.tutorial_topic_promptside_title),
-            modifier = Modifier.trackTopicOffset("promptSide"),
-            subtitle = getText(R.string.tutorial_topic_promptside_subtitle),
-            isExpanded = promptSideExpanded,
-            onToggle = { promptSideExpanded = !promptSideExpanded }
-        ) {
-            Text(getText(R.string.tutorial_topic_promptside_body), style = MaterialTheme.typography.bodyMedium)
-            TopicMockupSpacer()
-            PromptSideMockup()
-        }
-        DialogSection(
-            title = getText(R.string.tutorial_topic_shortcuts_title),
-            modifier = Modifier.trackTopicOffset("shortcuts"),
-            subtitle = getText(R.string.tutorial_topic_shortcuts_subtitle),
-            isExpanded = shortcutsExpanded,
-            onToggle = { shortcutsExpanded = !shortcutsExpanded }
-        ) {
-            Text(getText(R.string.tutorial_topic_shortcuts_body), style = MaterialTheme.typography.bodyMedium)
-            TopicMockupSpacer()
-            ShortcutBadgeMockup()
-        }
-        DialogSection(
-            title = getText(R.string.tutorial_topic_ankiimport_title),
-            modifier = Modifier.trackTopicOffset("ankiImport"),
-            subtitle = getText(R.string.tutorial_topic_ankiimport_subtitle),
-            isExpanded = ankiImportExpanded,
-            onToggle = { ankiImportExpanded = !ankiImportExpanded }
-        ) {
-            Text(getText(R.string.tutorial_topic_ankiimport_body), style = MaterialTheme.typography.bodyMedium)
-            TopicMockupSpacer()
-            AnkiImportMockup()
-        }
-        DialogSection(
-            title = getText(R.string.tutorial_topic_tags_title),
-            modifier = Modifier.trackTopicOffset("tags"),
-            subtitle = getText(R.string.tutorial_topic_tags_subtitle),
-            isExpanded = tagsExpanded,
-            onToggle = { tagsExpanded = !tagsExpanded }
-        ) {
-            Text(getText(R.string.tutorial_topic_tags_body), style = MaterialTheme.typography.bodyMedium)
-            TopicMockupSpacer()
-            TagsMockup()
-        }
-        DialogSection(
-            title = getText(R.string.tutorial_topic_session_title),
-            modifier = Modifier.trackTopicOffset("session"),
-            subtitle = getText(R.string.tutorial_topic_session_subtitle),
-            isExpanded = sessionExpanded,
-            onToggle = { sessionExpanded = !sessionExpanded }
-        ) {
-            Text(getText(R.string.tutorial_topic_session_body), style = MaterialTheme.typography.bodyMedium)
-            TopicMockupSpacer()
-            CreateSessionMockup()
-        }
-        DialogSection(
-            title = getText(R.string.tutorial_topic_modedefaults_title),
-            modifier = Modifier.trackTopicOffset("modeDefaults"),
-            subtitle = getText(R.string.tutorial_topic_modedefaults_subtitle),
-            isExpanded = modeDefaultsExpanded,
-            onToggle = { modeDefaultsExpanded = !modeDefaultsExpanded },
-            showDivider = false
-        ) {
-            Text(getText(R.string.tutorial_topic_modedefaults_body), style = MaterialTheme.typography.bodyMedium)
-            TopicMockupSpacer()
-            ModeDefaultsMockup()
         }
     }
 }

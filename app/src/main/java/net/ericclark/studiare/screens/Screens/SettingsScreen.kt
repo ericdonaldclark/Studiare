@@ -1362,9 +1362,53 @@ private fun AboutCategoryContent(
 private fun HelpCategoryContent(viewModel: FlashcardViewModel) {
     val context = LocalContext.current
     val dimensions = LocalStudiareDimensions.current
+    val showInAppTips by viewModel.showInAppTips.collectAsState()
 
     Column {
         Spacer(Modifier.height(dimensions.paddingSmall))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(dimensions.spacingMedium),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "help", R.string.setup_in_app_tips, dimensions.cornerRadiusMedium))
+                .padding(vertical = dimensions.paddingSmall)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(getText(R.string.setup_in_app_tips), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    getText(R.string.setup_in_app_tips_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            StudiareSwitch(
+                checked = showInAppTips,
+                onCheckedChange = { viewModel.setShowInAppTips(it) }
+            )
+        }
+
+        Spacer(Modifier.height(dimensions.spacingSmall))
+
+        val resetTipsConfirmation = getText(R.string.in_app_tips_reset)
+        val resetTipsInteractionSource = remember { MutableInteractionSource() }
+        OutlinedButton(
+            onClick = {
+                viewModel.resetInAppTips()
+                Toast.makeText(context, resetTipsConfirmation, Toast.LENGTH_SHORT).show()
+            },
+            interactionSource = resetTipsInteractionSource,
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).pressSquish(resetTipsInteractionSource)
+                .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "help", R.string.reset_in_app_tips, dimensions.cornerRadiusButton)),
+            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+        ) {
+            Text(getText(R.string.reset_in_app_tips))
+        }
+
+        Spacer(Modifier.height(dimensions.spacingMedium))
+        HorizontalDivider()
+        Spacer(Modifier.height(dimensions.spacingMedium))
 
         val replayTutorialInteractionSource = remember { MutableInteractionSource() }
         Button(

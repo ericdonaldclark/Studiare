@@ -711,17 +711,122 @@ fun DeckListScreen(
         val density = androidx.compose.ui.platform.LocalDensity.current
         val maxSlideOffsetPx = with(density) { MaxHorizontalSlideOffset.roundToPx() }
 
+        val showInAppTips by viewModel.showInAppTips.collectAsState()
+        val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
+        val showFirstTimeSetup by viewModel.showFirstTimeSetup.collectAsState()
+        val hasSeenFirstTimeSetup by viewModel.hasSeenFirstTimeSetup.collectAsState()
+        val showTutorial by viewModel.showTutorial.collectAsState()
+        val paneStackForTips by viewModel.paneStack.collectAsState()
+        val hasHardwareKeyboard = androidx.compose.ui.platform.LocalConfiguration.current.keyboard ==
+            android.content.res.Configuration.KEYBOARD_QWERTY
+
+        val canShowHomeTips = showInAppTips &&
+            seenInAppTipGroups != null &&
+            !showFirstTimeSetup &&
+            !showTutorial &&
+            !optionsSheetOpen &&
+            paneStackForTips.size == 1 &&
+            !selection.inSelectionMode
+
+        val showAltHintTip = canShowHomeTips &&
+            hasHardwareKeyboard &&
+            hasSeenFirstTimeSetup == true &&
+            "home_keyboard_alt" !in (seenInAppTipGroups ?: emptySet())
+
+        val showFirstDeckTips = canShowHomeTips &&
+            !showAltHintTip &&
+            stableScreenState == 2 &&
+            deckGroups.isNotEmpty() &&
+            "home_first_deck" !in (seenInAppTipGroups ?: emptySet())
+
+        val optionsTipBody = getText(
+            if (hasHardwareKeyboard) R.string.tip_home_options_body_keyboard
+            else R.string.tip_home_options_body
+        )
+        val firstDeckTipSteps = if (currentViewMode == DeckViewMode.GRID) {
+            listOf(
+                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                    id = "home_first_deck_sets",
+                    title = getText(R.string.tip_home_sets_title),
+                    body = getText(R.string.tip_home_sets_body)
+                ),
+                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                    id = "home_first_deck_options",
+                    title = getText(R.string.tip_home_options_title),
+                    body = optionsTipBody
+                ),
+                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                    id = "home_first_deck_multiselect",
+                    title = getText(R.string.tip_home_multiselect_title),
+                    body = getText(R.string.tip_home_multiselect_body)
+                )
+            )
+        } else {
+            listOf(
+                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                    id = "home_first_deck_options",
+                    title = getText(R.string.tip_home_options_title),
+                    body = optionsTipBody
+                )
+            )
+        }
+
+        var firstDeckStepIndex by remember { mutableIntStateOf(0) }
+        LaunchedEffect(showFirstDeckTips, firstDeckTipSteps.size) {
+            if (!showFirstDeckTips) {
+                firstDeckStepIndex = 0
+            } else if (firstDeckStepIndex > firstDeckTipSteps.lastIndex) {
+                firstDeckStepIndex = 0
+            }
+        }
+
+        // Group 1 (hardware keyboard Alt hint) is unanchored and shown centered on screen.
+        if (showAltHintTip) {
+            net.ericclark.studiare.screens.UI_Components.CoachCenteredTipDialog(
+                title = getText(R.string.tip_home_alt_title),
+                body = getText(R.string.tip_home_alt_body),
+                icon = Icons.Default.Keyboard,
+                onGotIt = { viewModel.markInAppTipGroupSeen("home_keyboard_alt") },
+                onDismissAll = { viewModel.dismissAllInAppTips() }
+            )
+        }
+
+        val homeCoachTipController = if (showFirstDeckTips) {
+            net.ericclark.studiare.screens.UI_Components.CoachTipController(
+                steps = firstDeckTipSteps,
+                activeStepIndex = firstDeckStepIndex.coerceIn(0, firstDeckTipSteps.lastIndex),
+                onPrevious = { firstDeckStepIndex = (firstDeckStepIndex - 1).coerceAtLeast(0) },
+                onNext = {
+                    if (firstDeckStepIndex >= firstDeckTipSteps.lastIndex) {
+                        viewModel.markInAppTipGroupSeen("home_first_deck")
+                    } else {
+                        firstDeckStepIndex++
+                    }
+                },
+                onDismissAll = { viewModel.dismissAllInAppTips() },
+                onDismissOutside = { viewModel.markInAppTipGroupSeen("home_first_deck") }
+            )
+        } else null
+
         // The single shared Options sheet button - always part of whichever single, full-width
         // app bar is currently showing (DecksChromeBar's own slot when no pane is open,
         // PaneChromeBar's when one is) - never a separate floating element outside the bar.
         @Composable
         fun OptionsSheetButton() {
-            net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
-                onClick = { optionsSheetOpen = !optionsSheetOpen },
-                modifier = Modifier.withShortcut(Key.A, "A", id = "decks.sort") {
-                    optionsSheetOpen = !optionsSheetOpen
-                }
-            )
+            net.ericclark.studiare.screens.UI_Components.CoachTooltipAnchor(
+                stepId = "home_first_deck_options",
+                controller = homeCoachTipController,
+                positioning = TooltipAnchorPosition.Below,
+                highlightShape = androidx.compose.foundation.shape.CircleShape,
+                highlightContainerAlpha = 0.4f
+            ) {
+                net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
+                    onClick = { optionsSheetOpen = !optionsSheetOpen },
+                    modifier = Modifier.withShortcut(Key.A, "A", id = "decks.sort") {
+                        optionsSheetOpen = !optionsSheetOpen
+                    }
+                )
+            }
         }
 
         // The Decks-screen chrome (collection switcher, search, sort/layout/shortcuts)
@@ -1335,7 +1440,8 @@ fun DeckListScreen(
                                                         viewModel.setCurrentDeckId(deck.deck.id)
                                                         viewModel.setCurrentSetId(null)
                                                     },
-                                                    highlightScreenId = "deckList"
+                                                    highlightScreenId = "deckList",
+                                                    coachTipController = homeCoachTipController
                                                 )
                                             } else {
                                                 DeckHierarchyTree(
@@ -1910,13 +2016,15 @@ fun DeckListScreen(
                     label = "emptyStateFade"
                 )
                 if (emptyAlpha > 0f) {
-                    Box(
+                    androidx.compose.foundation.layout.BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 32.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 32.dp, vertical = 24.dp)
                             .graphicsLayer { alpha = emptyAlpha },
                         contentAlignment = Alignment.Center
                     ) {
+                        val buttonColumnWidth = (maxWidth * (2f / 3f)).coerceAtLeast(280.dp).coerceAtMost(maxWidth)
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.fillMaxWidth()
@@ -1945,74 +2053,100 @@ fun DeckListScreen(
 
                             Spacer(Modifier.height(32.dp))
 
-                            FilledTonalButton(
-                                onClick = { importLauncher.launch(arrayOf("*/*")) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                                contentPadding = PaddingValues(horizontal = 24.dp)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.width(buttonColumnWidth)
                             ) {
-                                Box(modifier = Modifier.fillMaxSize()) {
-                                    Icon(
-                                        imageVector = Icons.Default.Download,
-                                        contentDescription = null,
-                                        modifier = Modifier.align(Alignment.CenterStart)
-                                    )
-                                    Text(
-                                        text = getText(R.string.decks_import),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        modifier = Modifier.align(Alignment.Center)
-                                    )
+                                FilledTonalButton(
+                                    onClick = { importLauncher.launch(arrayOf("*/*")) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(56.dp),
+                                    shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                    contentPadding = PaddingValues(horizontal = 24.dp)
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        Icon(
+                                            imageVector = Icons.Default.Download,
+                                            contentDescription = null,
+                                            modifier = Modifier.align(Alignment.CenterStart)
+                                        )
+                                        Text(
+                                            text = getText(R.string.decks_import),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.align(Alignment.Center)
+                                        )
+                                    }
                                 }
-                            }
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = getText(R.string.decks_import_desc),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
 
-                            Spacer(Modifier.height(16.dp))
+                                Spacer(Modifier.height(16.dp))
 
-                            FilledTonalButton(
-                                onClick = { navController.navigate("settings") },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                                contentPadding = PaddingValues(horizontal = 24.dp)
-                            ) {
-                                Box(modifier = Modifier.fillMaxSize()) {
-                                    Icon(
-                                        imageVector = Icons.Default.Sync,
-                                        contentDescription = null,
-                                        modifier = Modifier.align(Alignment.CenterStart)
-                                    )
-                                    Text(
-                                        text = getText(R.string.backup_sync_button),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        modifier = Modifier.align(Alignment.Center)
-                                    )
+                                FilledTonalButton(
+                                    onClick = { navController.navigate("settings") },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(56.dp),
+                                    shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                    contentPadding = PaddingValues(horizontal = 24.dp)
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        Icon(
+                                            imageVector = Icons.Default.Sync,
+                                            contentDescription = null,
+                                            modifier = Modifier.align(Alignment.CenterStart)
+                                        )
+                                        Text(
+                                            text = getText(R.string.backup_sync_button),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.align(Alignment.Center)
+                                        )
+                                    }
                                 }
-                            }
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = getText(R.string.backup_sync_button_desc),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
 
-                            Spacer(Modifier.height(16.dp))
+                                Spacer(Modifier.height(16.dp))
 
-                            Button(
-                                onClick = { navController.navigate("deckEditor") },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp),
-                                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                                contentPadding = PaddingValues(horizontal = 24.dp)
-                            ) {
-                                Box(modifier = Modifier.fillMaxSize()) {
-                                    Icon(
-                                        imageVector = Icons.Default.Add,
-                                        contentDescription = null,
-                                        modifier = Modifier.align(Alignment.CenterStart)
-                                    )
-                                    Text(
-                                        text = getText(R.string.deck_create),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        modifier = Modifier.align(Alignment.Center)
-                                    )
+                                Button(
+                                    onClick = { navController.navigate("deckEditor") },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(56.dp),
+                                    shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                    contentPadding = PaddingValues(horizontal = 24.dp)
+                                ) {
+                                    Box(modifier = Modifier.fillMaxSize()) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.align(Alignment.CenterStart)
+                                        )
+                                        Text(
+                                            text = getText(R.string.deck_create),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.align(Alignment.Center)
+                                        )
+                                    }
                                 }
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = getText(R.string.deck_create_desc),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
                             }
                         }
                     }

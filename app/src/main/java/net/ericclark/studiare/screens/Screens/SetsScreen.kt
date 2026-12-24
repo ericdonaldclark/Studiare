@@ -4,6 +4,8 @@ import android.widget.Toast
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -386,12 +388,14 @@ fun SetManagerScreen(
                     label = "setsListTransition"
                 ) { isEmpty ->
                     if (isEmpty) {
-                        Box(
+                        androidx.compose.foundation.layout.BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 32.dp),
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 32.dp, vertical = 24.dp),
                             contentAlignment = Alignment.Center
                         ) {
+                            val buttonColumnWidth = (maxWidth * (2f / 3f)).coerceAtLeast(280.dp).coerceAtMost(maxWidth)
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier.fillMaxWidth()
@@ -405,68 +409,94 @@ fun SetManagerScreen(
 
                                 Spacer(Modifier.height(32.dp))
 
-                                FilledTonalButton(
-                                    onClick = { creationAction = SetCreationAction.CLONE },
-                                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                                    shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                                    contentPadding = PaddingValues(horizontal = 24.dp)
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.width(buttonColumnWidth)
                                 ) {
-                                    Box(modifier = Modifier.fillMaxSize()) {
-                                        Icon(
-                                            imageVector = Icons.Default.ContentCopy,
-                                            contentDescription = null,
-                                            modifier = Modifier.align(Alignment.CenterStart)
-                                        )
-                                        Text(
-                                            text = getText(R.string.clone_parent),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            modifier = Modifier.align(Alignment.Center)
-                                        )
+                                    FilledTonalButton(
+                                        onClick = { creationAction = SetCreationAction.CLONE },
+                                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                        contentPadding = PaddingValues(horizontal = 24.dp)
+                                    ) {
+                                        Box(modifier = Modifier.fillMaxSize()) {
+                                            Icon(
+                                                imageVector = Icons.Default.ContentCopy,
+                                                contentDescription = null,
+                                                modifier = Modifier.align(Alignment.CenterStart)
+                                            )
+                                            Text(
+                                                text = getText(R.string.clone_parent),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                modifier = Modifier.align(Alignment.Center)
+                                            )
+                                        }
                                     }
-                                }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = getText(R.string.clone_parent_desc),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
 
-                                Spacer(Modifier.height(16.dp))
+                                    Spacer(Modifier.height(16.dp))
 
-                                FilledTonalButton(
-                                    onClick = { creationAction = SetCreationAction.PICK_AND_CHOOSE },
-                                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                                    shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                                    contentPadding = PaddingValues(horizontal = 24.dp)
-                                ) {
-                                    Box(modifier = Modifier.fillMaxSize()) {
-                                        Icon(
-                                            imageVector = Icons.Default.ChecklistRtl,
-                                            contentDescription = null,
-                                            modifier = Modifier.align(Alignment.CenterStart)
-                                        )
-                                        Text(
-                                            text = getText(R.string.pick_and_choose),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            modifier = Modifier.align(Alignment.Center)
-                                        )
+                                    FilledTonalButton(
+                                        onClick = { creationAction = SetCreationAction.PICK_AND_CHOOSE },
+                                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                        contentPadding = PaddingValues(horizontal = 24.dp)
+                                    ) {
+                                        Box(modifier = Modifier.fillMaxSize()) {
+                                            Icon(
+                                                imageVector = Icons.Default.ChecklistRtl,
+                                                contentDescription = null,
+                                                modifier = Modifier.align(Alignment.CenterStart)
+                                            )
+                                            Text(
+                                                text = getText(R.string.pick_and_choose),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                modifier = Modifier.align(Alignment.Center)
+                                            )
+                                        }
                                     }
-                                }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = getText(R.string.pick_and_choose_desc),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
 
-                                Spacer(Modifier.height(16.dp))
+                                    Spacer(Modifier.height(16.dp))
 
-                                Button(
-                                    onClick = { creationAction = SetCreationAction.FILTER_AND_SORT },
-                                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                                    shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                                    contentPadding = PaddingValues(horizontal = 24.dp)
-                                ) {
-                                    Box(modifier = Modifier.fillMaxSize()) {
-                                        Icon(
-                                            imageVector = Icons.Default.FilterAlt,
-                                            contentDescription = null,
-                                            modifier = Modifier.align(Alignment.CenterStart)
-                                        )
-                                        Text(
-                                            text = getText(R.string.filter_and_sort),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            modifier = Modifier.align(Alignment.Center)
-                                        )
+                                    Button(
+                                        onClick = { creationAction = SetCreationAction.FILTER_AND_SORT },
+                                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                        contentPadding = PaddingValues(horizontal = 24.dp)
+                                    ) {
+                                        Box(modifier = Modifier.fillMaxSize()) {
+                                            Icon(
+                                                imageVector = Icons.Default.FilterAlt,
+                                                contentDescription = null,
+                                                modifier = Modifier.align(Alignment.CenterStart)
+                                            )
+                                            Text(
+                                                text = getText(R.string.filter_and_sort),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                modifier = Modifier.align(Alignment.Center)
+                                            )
+                                        }
                                     }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = getText(R.string.filter_and_sort_desc),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
                                 }
                             }
                         }

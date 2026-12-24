@@ -609,6 +609,69 @@ fun CreateStudySessionDialog(
     var selectedTab by rememberSaveable { mutableStateOf("setup") }
     LaunchedEffect(tabs) { if (selectedTab !in tabs) selectedTab = tabs.first() }
 
+    val showInAppTips by viewModel.showInAppTips.collectAsState()
+    val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
+    val hasModeOptionsTab = "modeoptions" in tabs
+    val hasSessionOptionsTab = "sessionoptions" in tabs
+    val overviewUnseen = seenInAppTipGroups != null && "create_session_overview" !in (seenInAppTipGroups ?: emptySet())
+    val timersUnseen = seenInAppTipGroups != null && hasSessionOptionsTab && "create_session_timers_weights" !in (seenInAppTipGroups ?: emptySet())
+
+    val createSessionTipSteps = buildList {
+        if (overviewUnseen) {
+            add(
+                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                    id = "create_session_pin",
+                    title = getText(R.string.tip_create_session_preset_title),
+                    body = getText(R.string.tip_create_session_preset_body)
+                )
+            )
+            if (hasModeOptionsTab) {
+                add(
+                    net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                        id = "create_session_mode_options",
+                        title = getText(R.string.tip_create_session_mode_defaults_title),
+                        body = getText(R.string.tip_create_session_mode_defaults_body)
+                    )
+                )
+            }
+        }
+        if (timersUnseen) {
+            add(
+                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                    id = "create_session_timers_weights",
+                    title = getText(R.string.tip_create_session_timers_weights_title),
+                    body = getText(R.string.tip_create_session_timers_weights_body)
+                )
+            )
+        }
+    }
+    var createSessionTipIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(createSessionTipSteps.size) {
+        if (createSessionTipSteps.isEmpty() || createSessionTipIndex > createSessionTipSteps.lastIndex) {
+            createSessionTipIndex = 0
+        }
+    }
+    fun markShownCreateSessionGroupsSeen() {
+        if (overviewUnseen) viewModel.markInAppTipGroupSeen("create_session_overview")
+        if (timersUnseen) viewModel.markInAppTipGroupSeen("create_session_timers_weights")
+    }
+    val createSessionTipController = if (showInAppTips && !showPinPresetDialog && createSessionTipSteps.isNotEmpty()) {
+        net.ericclark.studiare.screens.UI_Components.CoachTipController(
+            steps = createSessionTipSteps,
+            activeStepIndex = createSessionTipIndex.coerceIn(0, createSessionTipSteps.lastIndex),
+            onPrevious = { createSessionTipIndex = (createSessionTipIndex - 1).coerceAtLeast(0) },
+            onNext = {
+                if (createSessionTipIndex >= createSessionTipSteps.lastIndex) {
+                    markShownCreateSessionGroupsSeen()
+                } else {
+                    createSessionTipIndex++
+                }
+            },
+            onDismissAll = { viewModel.dismissAllInAppTips() },
+            onDismissOutside = { markShownCreateSessionGroupsSeen() }
+        )
+    } else null
+
     @Composable
     fun tabLabel(id: String): String = when (id) {
         "setup" -> getText(R.string.setup)
@@ -648,7 +711,24 @@ fun CreateStudySessionDialog(
 
                 ScrollableTabRow(selectedTabIndex = tabs.indexOf(selectedTab).coerceAtLeast(0), edgePadding = dimensions.paddingMedium) {
                     tabs.forEach { id ->
-                        Tab(selected = selectedTab == id, onClick = { selectedTab = id }, text = { Text(tabLabel(id)) })
+                        val tabStepId = when (id) {
+                            "modeoptions" -> "create_session_mode_options"
+                            "sessionoptions" -> "create_session_timers_weights"
+                            else -> null
+                        }
+                        if (tabStepId != null) {
+                            net.ericclark.studiare.screens.UI_Components.CoachTooltipAnchor(
+                                stepId = tabStepId,
+                                controller = createSessionTipController,
+                                positioning = TooltipAnchorPosition.Below,
+                                highlightShape = RoundedCornerShape(8.dp),
+                                highlightContainerAlpha = 0.25f
+                            ) {
+                                Tab(selected = selectedTab == id, onClick = { selectedTab = id }, text = { Text(tabLabel(id)) })
+                            }
+                        } else {
+                            Tab(selected = selectedTab == id, onClick = { selectedTab = id }, text = { Text(tabLabel(id)) })
+                        }
                     }
                 }
 
@@ -758,12 +838,20 @@ fun CreateStudySessionDialog(
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    PresetPinSaveButtons(
-                        hasLoadedPreset = loadedPreset != null,
-                        isDirty = isPresetDirty,
-                        onPin = { showPinPresetDialog = true },
-                        onSave = saveToLoadedPreset
-                    )
+                    net.ericclark.studiare.screens.UI_Components.CoachTooltipAnchor(
+                        stepId = "create_session_pin",
+                        controller = createSessionTipController,
+                        positioning = TooltipAnchorPosition.Above,
+                        highlightShape = androidx.compose.foundation.shape.CircleShape,
+                        highlightContainerAlpha = 0.4f
+                    ) {
+                        PresetPinSaveButtons(
+                            hasLoadedPreset = loadedPreset != null,
+                            isDirty = isPresetDirty,
+                            onPin = { showPinPresetDialog = true },
+                            onSave = saveToLoadedPreset
+                        )
+                    }
                     // Omitted on the last visible tab - nowhere left to advance to, so
                     // Start Session alone gets the spotlight there.
                     val currentTabIndex = tabs.indexOf(selectedTab)

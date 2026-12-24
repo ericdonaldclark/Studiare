@@ -98,7 +98,8 @@ fun DeckGridContent(
     // The key this grid's own universal-search "jump to item" hand-off consumes its pending
     // highlight under - "deckList" for the main Decks screen, "set:$parentId" for Set Manager,
     // matching whatever each screen already pushes a pending highlight under elsewhere.
-    highlightScreenId: String = "deckList"
+    highlightScreenId: String = "deckList",
+    coachTipController: CoachTipController? = null
 ) {
     val sessionActions = rememberDeckSessionActions(viewModel, navController)
 
@@ -119,7 +120,8 @@ fun DeckGridContent(
             onStudyTopLevel = onStudyTopLevel,
             onEditTopLevel = onEditTopLevel,
             onManageSetsTopLevel = onManageSetsTopLevel,
-            highlightScreenId = highlightScreenId
+            highlightScreenId = highlightScreenId,
+            coachTipController = coachTipController
         )
     }
 
@@ -177,7 +179,8 @@ internal fun DeckSetGrid(
     onStudyTopLevel: (DeckSummary, String?) -> Unit,
     onEditTopLevel: (DeckSummary) -> Unit,
     onManageSetsTopLevel: (DeckSummary) -> Unit,
-    highlightScreenId: String = "deckList"
+    highlightScreenId: String = "deckList",
+    coachTipController: CoachTipController? = null
 ) {
     val motionScheme = MaterialTheme.motionScheme
     val density = LocalDensity.current
@@ -324,7 +327,8 @@ internal fun DeckSetGrid(
                 onDeckTilePositioned = onDeckTilePositioned,
                 onStudyTopLevel = onStudyTopLevel,
                 onEditTopLevel = onEditTopLevel,
-                onManageSetsTopLevel = onManageSetsTopLevel
+                onManageSetsTopLevel = onManageSetsTopLevel,
+                coachTipController = coachTipController
             )
         } else {
             LegacyArrangement(
@@ -348,7 +352,8 @@ internal fun DeckSetGrid(
                 onDeckTilePositioned = onDeckTilePositioned,
                 onStudyTopLevel = onStudyTopLevel,
                 onEditTopLevel = onEditTopLevel,
-                onManageSetsTopLevel = onManageSetsTopLevel
+                onManageSetsTopLevel = onManageSetsTopLevel,
+                coachTipController = coachTipController
             )
         }
     }
@@ -380,7 +385,8 @@ internal fun LegacyArrangement(
     onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { _, _ -> },
     onStudyTopLevel: (DeckSummary, String?) -> Unit,
     onEditTopLevel: (DeckSummary) -> Unit,
-    onManageSetsTopLevel: (DeckSummary) -> Unit
+    onManageSetsTopLevel: (DeckSummary) -> Unit,
+    coachTipController: CoachTipController? = null
 ) {
     val reducedMotion = LocalReducedMotion.current
 
@@ -435,7 +441,8 @@ internal fun LegacyArrangement(
                                     selected = selection.isSelected(mainDeck.deck.id),
                                     selectionMode = selection.inSelectionMode,
                                     onToggleSelect = { selection.toggle(mainDeck.deck.id) },
-                                    onLongClick = { selection.enterWith(mainDeck.deck.id) }
+                                    onLongClick = { selection.enterWith(mainDeck.deck.id) },
+                                    coachTipController = if (index == 0) coachTipController else null
                                 )
 
                                 // No longer an AnimatedVisibility - DeckGridContent (everything in
@@ -584,7 +591,8 @@ internal fun FlowArrangement(
     onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { _, _ -> },
     onStudyTopLevel: (DeckSummary, String?) -> Unit,
     onEditTopLevel: (DeckSummary) -> Unit,
-    onManageSetsTopLevel: (DeckSummary) -> Unit
+    onManageSetsTopLevel: (DeckSummary) -> Unit,
+    coachTipController: CoachTipController? = null
 ) {
     LookaheadScope {
         val lookaheadScope = this
@@ -635,7 +643,8 @@ internal fun FlowArrangement(
                                 selected = selection.isSelected(mainDeck.deck.id),
                                 selectionMode = selection.inSelectionMode,
                                 onToggleSelect = { selection.toggle(mainDeck.deck.id) },
-                                onLongClick = { selection.enterWith(mainDeck.deck.id) }
+                                onLongClick = { selection.enterWith(mainDeck.deck.id) },
+                                coachTipController = if (deckIndex == 0) coachTipController else null
                             )
                         }
                     }

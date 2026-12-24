@@ -194,6 +194,7 @@ fun SimpleEditorScreen(
     net.ericclark.studiare.screens.Dialogs.ExportDecksLauncher(show = showBackupExport, onDismiss = { showBackupExport = false }, viewModel = viewModel)
 
     var editingCard by remember { mutableStateOf<CardEntity?>(null) }
+    var viewingCard by remember { mutableStateOf<CardEntity?>(null) }
     var showTagDialogForSelection by remember { mutableStateOf<Set<String>?>(null) }
     var showMoveDialogForSelection by remember { mutableStateOf<Set<String>?>(null) }
     var showUseTemplateDialogForSelection by remember { mutableStateOf<Set<String>?>(null) }
@@ -494,6 +495,86 @@ fun SimpleEditorScreen(
         }
     }
 
+    val showInAppTips by viewModel.showInAppTips.collectAsState()
+    val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
+    val deckOptionsTipUnseen = seenInAppTipGroups != null && "editor_deck_options" !in (seenInAppTipGroups ?: emptySet())
+    val cardPreviewTipUnseen = seenInAppTipGroups != null && displayedCards.isNotEmpty() && "simple_editor_card_preview" !in (seenInAppTipGroups ?: emptySet())
+    val simpleEditorTipSteps = buildList {
+        if (deckOptionsTipUnseen) {
+            add(
+                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                    id = "editor_deck_options",
+                    title = getText(R.string.tip_editor_deck_options_title),
+                    body = getText(R.string.tip_editor_deck_options_body)
+                )
+            )
+        }
+        if (cardPreviewTipUnseen) {
+            add(
+                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                    id = "simple_editor_card_preview",
+                    title = getText(R.string.tip_editor_card_preview_title),
+                    body = getText(R.string.tip_editor_card_preview_body)
+                )
+            )
+        }
+    }
+    var simpleEditorTipIndex by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(simpleEditorTipSteps.size) {
+        if (simpleEditorTipSteps.isEmpty() || simpleEditorTipIndex > simpleEditorTipSteps.lastIndex) {
+            simpleEditorTipIndex = 0
+        }
+    }
+    fun markShownSimpleEditorGroupsSeen() {
+        if (deckOptionsTipUnseen) viewModel.markInAppTipGroupSeen("editor_deck_options")
+        if (cardPreviewTipUnseen) viewModel.markInAppTipGroupSeen("simple_editor_card_preview")
+    }
+    val simpleEditorTipController = if (
+        showInAppTips &&
+        mainContentReady &&
+        deckEditorSheetTab == null &&
+        editingCard == null &&
+        createCardState == null &&
+        viewingCard == null &&
+        !selection.inSelectionMode &&
+        !showFilterOverlay &&
+        simpleEditorTipSteps.isNotEmpty()
+    ) {
+        net.ericclark.studiare.screens.UI_Components.CoachTipController(
+            steps = simpleEditorTipSteps,
+            activeStepIndex = simpleEditorTipIndex.coerceIn(0, simpleEditorTipSteps.lastIndex),
+            onPrevious = { simpleEditorTipIndex = (simpleEditorTipIndex - 1).coerceAtLeast(0) },
+            onNext = {
+                if (simpleEditorTipIndex >= simpleEditorTipSteps.lastIndex) {
+                    markShownSimpleEditorGroupsSeen()
+                } else {
+                    simpleEditorTipIndex++
+                }
+            },
+            onDismissAll = { viewModel.dismissAllInAppTips() },
+            onDismissOutside = { markShownSimpleEditorGroupsSeen() }
+        )
+    } else null
+
+    val extraFieldsTipUnseen = seenInAppTipGroups != null && "card_editor_extra_fields" !in (seenInAppTipGroups ?: emptySet())
+    val extraFieldsTipSteps = listOf(
+        net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+            id = "card_editor_extra_fields",
+            title = getText(R.string.tip_editor_extra_fields_title),
+            body = getText(R.string.tip_editor_extra_fields_body)
+        )
+    )
+    val cardEditDialogTipController = if (showInAppTips && extraFieldsTipUnseen) {
+        net.ericclark.studiare.screens.UI_Components.CoachTipController(
+            steps = extraFieldsTipSteps,
+            activeStepIndex = 0,
+            onPrevious = {},
+            onNext = { viewModel.markInAppTipGroupSeen("card_editor_extra_fields") },
+            onDismissAll = { viewModel.dismissAllInAppTips() },
+            onDismissOutside = { viewModel.markInAppTipGroupSeen("card_editor_extra_fields") }
+        )
+    } else null
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButtonPosition = FabPosition.Center,
@@ -524,11 +605,19 @@ fun SimpleEditorScreen(
                         }
                     },
                     sheetButton = {
-                        net.ericclark.studiare.screens.UI_Components.DeckEditorSheetButton(
-                            onClick = {
-                                deckEditorSheetTab = if (deckEditorSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.STATISTICS
-                            }
-                        )
+                        net.ericclark.studiare.screens.UI_Components.CoachTooltipAnchor(
+                            stepId = "editor_deck_options",
+                            controller = simpleEditorTipController,
+                            positioning = androidx.compose.material3.TooltipAnchorPosition.Below,
+                            highlightShape = androidx.compose.foundation.shape.CircleShape,
+                            highlightContainerAlpha = 0.4f
+                        ) {
+                            net.ericclark.studiare.screens.UI_Components.DeckEditorSheetButton(
+                                onClick = {
+                                    deckEditorSheetTab = if (deckEditorSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.STATISTICS
+                                }
+                            )
+                        }
                     },
                     suppressShortcutsButton = true
                 )
@@ -770,10 +859,12 @@ fun SimpleEditorScreen(
                             totalCards = displayedCards.size,
                             allTags = allTags,
                             toEditorState = { it.toEditorState() },
-                            onClick = { if (selection.inSelectionMode) selection.toggle(card.id) else editingCard = card },
+                            onClick = { if (selection.inSelectionMode) selection.toggle(card.id) else viewingCard = card },
+                            onEdit = { editingCard = card },
                             selected = selection.isSelected(card.id),
                             onLongClick = { selection.enterWith(card.id) },
-                            highlighted = highlightedCardId == card.id
+                            highlighted = highlightedCardId == card.id,
+                            coachTipController = if (index == 0) simpleEditorTipController else null
                         )
                     }
                 }
@@ -930,7 +1021,8 @@ fun SimpleEditorScreen(
             ),
             onCancel = { editingCard = null },
             normalizationType = deckWithCards?.deck?.normalizationType ?: NormalizationType.NONE,
-            textCorrections = deckWithCards?.deck?.textCorrections ?: TextCorrectionSettings()
+            textCorrections = deckWithCards?.deck?.textCorrections ?: TextCorrectionSettings(),
+            coachTipController = cardEditDialogTipController
         )
         }
     }
@@ -967,7 +1059,8 @@ fun SimpleEditorScreen(
             ),
             onCancel = { createCardState = null },
             normalizationType = deckWithCards?.deck?.normalizationType ?: NormalizationType.NONE,
-            textCorrections = deckWithCards?.deck?.textCorrections ?: TextCorrectionSettings()
+            textCorrections = deckWithCards?.deck?.textCorrections ?: TextCorrectionSettings(),
+            coachTipController = cardEditDialogTipController
         )
         }
     }
@@ -1079,6 +1172,22 @@ fun SimpleEditorScreen(
         )
     }
 
+    viewingCard?.let { card ->
+        val tagLookup = remember(allTags) { allTags.associateBy { it.name } }
+        net.ericclark.studiare.FullScreenCardViewerDialog(
+            text = card.frontRichText ?: card.front,
+            isRichText = card.frontRichText != null,
+            notes = card.frontNotes,
+            tags = card.tags.mapNotNull { tagLookup[it] },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            onDismiss = { viewingCard = null },
+            backText = card.backRichText ?: card.back,
+            isBackRichText = card.backRichText != null,
+            backNotes = card.backNotes
+        )
+    }
+
 }
 
 /** A note's content as shown in [CardTile]'s preview text. Media notes (image/video/audio) hold a
@@ -1106,12 +1215,20 @@ internal fun CardTile(
     allTags: List<TagDefinition>,
     toEditorState: (CardEntity) -> CardEditorState,
     onClick: () -> Unit,
+    onEdit: (() -> Unit)? = null,
     selected: Boolean = false,
     onLongClick: () -> Unit = {},
-    highlighted: Boolean = false
+    highlighted: Boolean = false,
+    coachTipController: net.ericclark.studiare.screens.UI_Components.CoachTipController? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     var showInfo by remember { mutableStateOf(false) }
+    net.ericclark.studiare.screens.UI_Components.CoachTooltipAnchor(
+        stepId = "simple_editor_card_preview",
+        controller = coachTipController,
+        positioning = androidx.compose.material3.TooltipAnchorPosition.Below,
+        highlightShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+    ) {
     SelectableTileOverlay(selected = selected, modifier = Modifier.fillMaxWidth()) {
     Card(
         modifier = Modifier.fillMaxWidth().highlightFlash(highlighted, dimensions.cornerRadiusMedium).combinedClickable(onClick = onClick, onLongClick = onLongClick),
@@ -1137,6 +1254,21 @@ internal fun CardTile(
                         modifier = Modifier.size(18.dp).padding(end = 4.dp),
                         tint = MaterialTheme.colorScheme.primary
                     )
+                }
+                if (onEdit != null) {
+                    TooltipIconButton(
+                        description = getText(R.string.edit),
+                        onClick = onEdit,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = getText(R.string.edit),
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    androidx.compose.foundation.layout.Spacer(Modifier.width(4.dp))
                 }
             },
             infoContent = { CardMetadataContent(remember(card.id) { toEditorState(card) }) },
@@ -1235,6 +1367,7 @@ internal fun CardTile(
                 }
             }
         )
+    }
     }
     }
 }

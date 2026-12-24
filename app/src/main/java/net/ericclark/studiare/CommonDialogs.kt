@@ -688,8 +688,18 @@ fun FullScreenCardViewerDialog(
     tags: List<TagDefinition>,
     containerColor: Color,
     contentColor: Color,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    backText: String? = null,
+    isBackRichText: Boolean = false,
+    backNotes: List<NoteField> = emptyList()
 ) {
+    val hasBackSide = backText != null || backNotes.isNotEmpty()
+    var showingBack by remember(text, backText) { mutableStateOf(false) }
+    val activeText = if (hasBackSide && showingBack) backText.orEmpty() else text
+    val activeIsRichText = if (hasBackSide && showingBack) isBackRichText else isRichText
+    val activeNotes = if (hasBackSide && showingBack) backNotes else notes
+    val topSafePadding = rememberDesktopSafeDialogTopPadding()
+
     // Bypasses AnimatedDialog (a full-screen, non-animated viewer doesn't need the fade), so it
     // needs its own copy of the "debug overlay shares this dialog's window" fix.
     Dialog(
@@ -718,19 +728,19 @@ fun FullScreenCardViewerDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(top = 72.dp, bottom = 48.dp, start = 24.dp, end = 24.dp),
+                    .padding(top = topSafePadding + 72.dp, bottom = 48.dp, start = 24.dp, end = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (isRichText) {
+                if (activeIsRichText) {
                     val state = rememberRichTextState()
-                    LaunchedEffect(text) { state.setHtml(text) }
+                    LaunchedEffect(activeText) { state.setHtml(activeText) }
                     RichText(state = state, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center, color = contentColor)
                 } else {
-                    Text(text = text, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center, color = contentColor)
+                    Text(text = activeText, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center, color = contentColor)
                 }
 
-                val textNotes = notes.filter { it.type == MediaType.PLAIN_TEXT || it.type == MediaType.RICH_TEXT || it.type == MediaType.HTML || it.type == MediaType.WEB_LINK }
-                val mediaNotes = notes.filter { it.type == MediaType.IMAGE || it.type == MediaType.VIDEO || it.type == MediaType.AUDIO }
+                val textNotes = activeNotes.filter { it.type == MediaType.PLAIN_TEXT || it.type == MediaType.RICH_TEXT || it.type == MediaType.HTML || it.type == MediaType.WEB_LINK }
+                val mediaNotes = activeNotes.filter { it.type == MediaType.IMAGE || it.type == MediaType.VIDEO || it.type == MediaType.AUDIO }
 
                 if (textNotes.isNotEmpty() || mediaNotes.isNotEmpty()) Spacer(Modifier.height(32.dp))
 
@@ -860,8 +870,32 @@ fun FullScreenCardViewerDialog(
                 }
             }
 
+            // Front/Back flip toggle when both sides are supplied (e.g. from editors / Pinned).
+            if (hasBackSide) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = topSafePadding + 12.dp)
+                ) {
+                    net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup(
+                        items = listOf(false, true),
+                        selected = showingBack,
+                        onSelected = { showingBack = it },
+                        labelFor = { isBack -> getText(if (isBack) R.string.back else R.string.front) },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.width(IntrinsicSize.Min)
+                    )
+                }
+            }
+
             // Close button — composed last so it draws above the scrollable content beneath it.
-            TooltipIconButton(description = getText(R.string.close_capitalized), onClick = onDismiss, modifier = Modifier.align(Alignment.TopEnd).padding(16.dp)) {
+            TooltipIconButton(
+                description = getText(R.string.close_capitalized),
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = topSafePadding + 12.dp, end = 16.dp)
+            ) {
                 Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized), tint = contentColor)
             }
             if (LocalShowSizeOverlay.current) {

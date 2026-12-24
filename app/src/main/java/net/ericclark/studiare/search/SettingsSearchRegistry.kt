@@ -72,6 +72,8 @@ val SettingsSearchRegistry: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(R.string.tag_text_normalization, "tags", R.string.tags_and_templates),
 
     // --- App Tools & Info > Help ---
+    SettingsSearchEntry(R.string.setup_in_app_tips, "app_tools_info", R.string.app_tools_and_info, "help", R.string.help),
+    SettingsSearchEntry(R.string.reset_in_app_tips, "app_tools_info", R.string.app_tools_and_info, "help", R.string.help),
     SettingsSearchEntry(R.string.replay_tutorial, "app_tools_info", R.string.app_tools_and_info, "help", R.string.help),
     SettingsSearchEntry(R.string.import_sample_deck, "app_tools_info", R.string.app_tools_and_info, "help", R.string.help),
 
