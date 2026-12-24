@@ -1937,10 +1937,8 @@ fun SessionOptionsAction(
     val state = viewModel.studyState
     if (state == null || screenId !in sessionOptionScreens) return
     var showDialog by remember { mutableStateOf(false) }
-    val showInAppTips by viewModel.showInAppTips.collectAsState()
     val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
     val showSessionSheetTip = onOpenSessionSheet != null &&
-        showInAppTips &&
         seenInAppTipGroups != null &&
         "study_session_sheet" !in (seenInAppTipGroups ?: emptySet())
     val sessionSheetTipSteps = listOf(

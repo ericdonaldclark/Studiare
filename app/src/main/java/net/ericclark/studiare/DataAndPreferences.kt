@@ -121,7 +121,6 @@ class PreferenceManager(context: Context) {
         val PINNED_SCREEN_SECTION_ORDER = stringPreferencesKey("pinned_screen_section_order")
         val HAS_SEEN_TUTORIAL = booleanPreferencesKey("has_seen_tutorial")
         val HAS_SEEN_FIRST_TIME_SETUP = booleanPreferencesKey("has_seen_first_time_setup")
-        val SHOW_IN_APP_TIPS = booleanPreferencesKey("show_in_app_tips")
         val SEEN_IN_APP_TIP_GROUPS = stringPreferencesKey("seen_in_app_tip_groups")
         val LAST_STUDY_CATEGORY = stringPreferencesKey("last_study_category")
         val SORT_TAGS_MODE = intPreferencesKey("sort_tags_mode")
@@ -279,7 +278,6 @@ class PreferenceManager(context: Context) {
     val pinnedScreenSectionOrderFlow: Flow<String?> = dataStore.data.map { it[PINNED_SCREEN_SECTION_ORDER] }.distinctUntilChanged()
     val hasSeenTutorialFlow: Flow<Boolean> = dataStore.data.map { it[HAS_SEEN_TUTORIAL] ?: false }.distinctUntilChanged()
     val hasSeenFirstTimeSetupFlow: Flow<Boolean> = dataStore.data.map { it[HAS_SEEN_FIRST_TIME_SETUP] ?: false }.distinctUntilChanged()
-    val showInAppTipsFlow: Flow<Boolean> = dataStore.data.map { it[SHOW_IN_APP_TIPS] ?: true }.distinctUntilChanged()
     val seenInAppTipGroupsFlow: Flow<Set<String>> = dataStore.data.map { prefs ->
         prefs[SEEN_IN_APP_TIP_GROUPS]
             ?.split(",")
@@ -681,8 +679,11 @@ class PreferenceManager(context: Context) {
     suspend fun setPinnedScreenSectionOrder(stored: String) { dataStore.edit { it[PINNED_SCREEN_SECTION_ORDER] = stored } }
     suspend fun setHasSeenTutorial(seen: Boolean) { dataStore.edit { it[HAS_SEEN_TUTORIAL] = seen } }
     suspend fun setHasSeenFirstTimeSetup(seen: Boolean) { dataStore.edit { it[HAS_SEEN_FIRST_TIME_SETUP] = seen } }
-    suspend fun setShowInAppTips(enabled: Boolean) { dataStore.edit { it[SHOW_IN_APP_TIPS] = enabled } }
     suspend fun markInAppTipGroupSeen(groupId: String) {
+        markAllInAppTipGroupsSeen(listOf(groupId))
+    }
+    suspend fun markAllInAppTipGroupsSeen(groupIds: Collection<String>) {
+        if (groupIds.isEmpty()) return
         dataStore.edit { prefs ->
             val current = prefs[SEEN_IN_APP_TIP_GROUPS]
                 ?.split(",")
@@ -690,7 +691,7 @@ class PreferenceManager(context: Context) {
                 ?.filter { it.isNotEmpty() }
                 ?.toMutableSet()
                 ?: mutableSetOf()
-            if (current.add(groupId)) {
+            if (current.addAll(groupIds)) {
                 prefs[SEEN_IN_APP_TIP_GROUPS] = current.sorted().joinToString(",")
             }
         }
@@ -814,7 +815,6 @@ class PreferenceManager(context: Context) {
         PINNED_SCREEN_SECTION_ORDER.name to PinnedSectionType.toStoredString(PinnedSectionType.DEFAULT_ORDER),
         HAS_SEEN_TUTORIAL.name to "false",
         HAS_SEEN_FIRST_TIME_SETUP.name to "false",
-        SHOW_IN_APP_TIPS.name to "true",
         SEEN_IN_APP_TIP_GROUPS.name to "",
         SORT_TAGS_MODE.name to TagSortMode.A_TO_Z.value.toString(),
         SORT_TEMPLATES_BY_DATE_CREATED.name to "false",

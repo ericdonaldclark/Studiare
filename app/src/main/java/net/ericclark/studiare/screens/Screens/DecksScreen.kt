@@ -711,7 +711,6 @@ fun DeckListScreen(
         val density = androidx.compose.ui.platform.LocalDensity.current
         val maxSlideOffsetPx = with(density) { MaxHorizontalSlideOffset.roundToPx() }
 
-        val showInAppTips by viewModel.showInAppTips.collectAsState()
         val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
         val showFirstTimeSetup by viewModel.showFirstTimeSetup.collectAsState()
         val hasSeenFirstTimeSetup by viewModel.hasSeenFirstTimeSetup.collectAsState()
@@ -720,8 +719,7 @@ fun DeckListScreen(
         val hasHardwareKeyboard = androidx.compose.ui.platform.LocalConfiguration.current.keyboard ==
             android.content.res.Configuration.KEYBOARD_QWERTY
 
-        val canShowHomeTips = showInAppTips &&
-            seenInAppTipGroups != null &&
+        val canShowHomeTips = seenInAppTipGroups != null &&
             !showFirstTimeSetup &&
             !showTutorial &&
             !optionsSheetOpen &&

@@ -1278,6 +1278,11 @@
     <string name="guide_explore_body">Expand any topic below for deeper details.</string>
     <string name="guide_previous_slide">Previous concept</string>
     <string name="guide_next_slide">Next concept</string>
+    <string name="guide_search_topics">Search guide</string>
+    <string name="guide_search_placeholder">Search topics…</string>
+    <string name="guide_search_clear">Clear search</string>
+    <string name="guide_search_no_results">No matching topics found.</string>
+    <string name="guide_search_concepts_header">Core Concepts</string>
     <string name="guide_card_decks_sets_title">Decks &amp; Sets</string>
     <string name="guide_card_decks_sets_bullet_1">Decks hold all the flashcards for a subject and can be grouped into Collections.</string>
     <string name="guide_card_decks_sets_bullet_2">Sets split a large deck into focused slices—pick cards manually or auto-generate sets by size, tag, or difficulty.</string>

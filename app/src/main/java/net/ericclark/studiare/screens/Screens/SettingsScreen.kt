@@ -708,9 +708,6 @@ fun SettingsScreen(
         ),
         AppToolsSubCategory(
             id = "about", title = getText(R.string.about), subtitle = stringResource(R.string.app_info)
-        ),
-        AppToolsSubCategory(
-            id = "help", title = getText(R.string.help), subtitle = getText(R.string.help_subtitle)
         )
     )
 
@@ -796,6 +793,16 @@ fun SettingsScreen(
                     templateToApplyState, templateToDeleteState
                 )
             }
+        ),
+        SettingCategoryData(
+            id = "help",
+            title = getText(R.string.help),
+            subtitle = listOf(
+                getText(R.string.studiare_guide_title),
+                getText(R.string.import_sample_deck),
+                getText(R.string.reset_in_app_tips)
+            ),
+            content = { HelpCategoryContent(viewModel) }
         ),
         SettingCategoryData(
             id = "app_tools_info",
@@ -1362,80 +1369,74 @@ private fun AboutCategoryContent(
 private fun HelpCategoryContent(viewModel: FlashcardViewModel) {
     val context = LocalContext.current
     val dimensions = LocalStudiareDimensions.current
-    val showInAppTips by viewModel.showInAppTips.collectAsState()
 
-    Column {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Spacer(Modifier.height(dimensions.paddingSmall))
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(dimensions.spacingMedium),
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "help", R.string.setup_in_app_tips, dimensions.cornerRadiusMedium))
-                .padding(vertical = dimensions.paddingSmall)
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(getText(R.string.setup_in_app_tips), style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    getText(R.string.setup_in_app_tips_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            StudiareSwitch(
-                checked = showInAppTips,
-                onCheckedChange = { viewModel.setShowInAppTips(it) }
-            )
-        }
-
-        Spacer(Modifier.height(dimensions.spacingSmall))
-
-        val resetTipsConfirmation = getText(R.string.in_app_tips_reset)
-        val resetTipsInteractionSource = remember { MutableInteractionSource() }
-        OutlinedButton(
-            onClick = {
-                viewModel.resetInAppTips()
-                Toast.makeText(context, resetTipsConfirmation, Toast.LENGTH_SHORT).show()
-            },
-            interactionSource = resetTipsInteractionSource,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).pressSquish(resetTipsInteractionSource)
-                .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "help", R.string.reset_in_app_tips, dimensions.cornerRadiusButton)),
-            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-        ) {
-            Text(getText(R.string.reset_in_app_tips))
-        }
-
-        Spacer(Modifier.height(dimensions.spacingMedium))
-        HorizontalDivider()
-        Spacer(Modifier.height(dimensions.spacingMedium))
-
-        val replayTutorialInteractionSource = remember { MutableInteractionSource() }
-        Button(
-            onClick = { viewModel.requestShowTutorial() },
-            interactionSource = replayTutorialInteractionSource,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).pressSquish(replayTutorialInteractionSource)
-                .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "help", R.string.replay_tutorial, dimensions.cornerRadiusButton)),
-            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-        ) {
-            Text(getText(R.string.replay_tutorial))
-        }
-
-        Spacer(Modifier.height(dimensions.spacingSmall))
 
         val importSampleDeckConfirmation = getText(R.string.import_sample_deck_confirmation)
         val importSampleDeckInteractionSource = remember { MutableInteractionSource() }
-        Button(
-            onClick = {
-                viewModel.importSampleDeck()
-                Toast.makeText(context, importSampleDeckConfirmation, Toast.LENGTH_SHORT).show()
-            },
-            interactionSource = importSampleDeckInteractionSource,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).pressSquish(importSampleDeckInteractionSource)
-                .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "help", R.string.import_sample_deck, dimensions.cornerRadiusButton)),
-            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+        val resetTipsConfirmation = getText(R.string.in_app_tips_reset)
+        val resetTipsInteractionSource = remember { MutableInteractionSource() }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(getText(R.string.import_sample_deck))
+            Button(
+                onClick = {
+                    viewModel.importSampleDeck()
+                    Toast.makeText(context, importSampleDeckConfirmation, Toast.LENGTH_SHORT).show()
+                },
+                interactionSource = importSampleDeckInteractionSource,
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 56.dp)
+                    .pressSquish(importSampleDeckInteractionSource)
+                    .then(rememberSettingsRowHighlight(viewModel, "help", null, R.string.import_sample_deck, dimensions.cornerRadiusButton)),
+                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+            ) {
+                Text(
+                    getText(R.string.import_sample_deck),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+
+            Button(
+                onClick = {
+                    viewModel.resetInAppTips()
+                    Toast.makeText(context, resetTipsConfirmation, Toast.LENGTH_SHORT).show()
+                },
+                interactionSource = resetTipsInteractionSource,
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 56.dp)
+                    .pressSquish(resetTipsInteractionSource)
+                    .then(rememberSettingsRowHighlight(viewModel, "help", null, R.string.reset_in_app_tips, dimensions.cornerRadiusButton)),
+                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+            ) {
+                Text(
+                    getText(R.string.reset_in_app_tips),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+        }
+
+        Spacer(Modifier.height(dimensions.spacingLarge))
+
+        Card(
+            shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(rememberSettingsRowHighlight(viewModel, "help", null, R.string.studiare_guide_title, dimensions.cornerRadiusDialog))
+        ) {
+            net.ericclark.studiare.screens.Dialogs.StudiareGuideContent(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(dimensions.paddingLarge),
+                scrollableBody = false
+            )
         }
     }
 }
@@ -1501,7 +1502,6 @@ private fun AppToolsAndInfoCategoryContent(
                 snackbarHostState = snackbarHostState,
                 onOpenDebugSettings = { onOpenSubCategory("debug") }
             )
-            "help" -> HelpCategoryContent(viewModel)
         }
     }
 }

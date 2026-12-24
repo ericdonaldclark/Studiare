@@ -106,7 +106,10 @@ fun FirstTimeSetupDialog(
     val themeMode by viewModel.themeMode.collectAsState()
     val useSystemTheme by viewModel.useSystemTheme.collectAsState()
     val spacingMode by viewModel.spacingMode.collectAsState()
-    val showInAppTips by viewModel.showInAppTips.collectAsState()
+    val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
+    val inAppTipsEnabled = seenInAppTipGroups?.let { seen ->
+        !FlashcardViewModel.ALL_IN_APP_TIP_GROUPS.all { it in seen }
+    } ?: true
     val currentViewModeInt by viewModel.deckViewMode.collectAsState()
     val currentViewMode = if (currentViewModeInt == 1) DeckViewMode.TREE else DeckViewMode.GRID
     val treeLayoutPrefState by viewModel.treeLayoutModeState.collectAsState()
@@ -126,14 +129,14 @@ fun FirstTimeSetupDialog(
     var initialUseSystemTheme by remember { mutableStateOf(useSystemTheme) }
     var initialThemeMode by remember { mutableIntStateOf(themeMode) }
     var initialSpacingMode by remember { mutableIntStateOf(spacingMode) }
-    var initialShowInAppTips by remember { mutableStateOf(showInAppTips) }
+    var initialShowInAppTips by remember { mutableStateOf(inAppTipsEnabled) }
     var initialDeckViewModeInt by remember { mutableIntStateOf(currentViewModeInt) }
     var initialTreeLayoutMode by remember { mutableStateOf(resolvedTreeLayoutMode) }
     LaunchedEffect(
         useSystemTheme,
         themeMode,
         spacingMode,
-        showInAppTips,
+        inAppTipsEnabled,
         currentViewModeInt,
         resolvedTreeLayoutMode,
         hasUserEdited
@@ -142,7 +145,7 @@ fun FirstTimeSetupDialog(
             initialUseSystemTheme = useSystemTheme
             initialThemeMode = themeMode
             initialSpacingMode = spacingMode
-            initialShowInAppTips = showInAppTips
+            initialShowInAppTips = inAppTipsEnabled
             initialDeckViewModeInt = currentViewModeInt
             initialTreeLayoutMode = resolvedTreeLayoutMode
         }
@@ -151,7 +154,7 @@ fun FirstTimeSetupDialog(
         useSystemTheme != initialUseSystemTheme ||
             themeMode != initialThemeMode ||
             spacingMode != initialSpacingMode ||
-            showInAppTips != initialShowInAppTips ||
+            inAppTipsEnabled != initialShowInAppTips ||
             currentViewModeInt != initialDeckViewModeInt ||
             resolvedTreeLayoutMode != initialTreeLayoutMode
         )
@@ -453,10 +456,10 @@ fun FirstTimeSetupDialog(
                                 )
                             }
                             StudiareSwitch(
-                                checked = showInAppTips,
-                                onCheckedChange = {
+                                checked = inAppTipsEnabled,
+                                onCheckedChange = { enabled ->
                                     hasUserEdited = true
-                                    viewModel.setShowInAppTips(it)
+                                    if (enabled) viewModel.resetInAppTips() else viewModel.dismissAllInAppTips()
                                 }
                             )
                         }
@@ -600,7 +603,7 @@ fun FirstTimeSetupDialog(
                                 viewModel.setUseSystemTheme(initialUseSystemTheme)
                                 viewModel.setThemeMode(initialThemeMode)
                                 viewModel.setSpacingMode(initialSpacingMode)
-                                viewModel.setShowInAppTips(initialShowInAppTips)
+                                if (initialShowInAppTips) viewModel.resetInAppTips() else viewModel.dismissAllInAppTips()
                                 viewModel.setDeckViewMode(initialDeckViewModeInt)
                                 viewModel.setTreeLayoutMode(initialTreeLayoutMode)
                             },

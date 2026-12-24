@@ -22,9 +22,9 @@ val SettingsSearchRegistry: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(R.string.audio_voice_category, "audio_voice", R.string.audio_voice_category),
     SettingsSearchEntry(R.string.deck_options_title, "deck_options", R.string.deck_options_title),
     SettingsSearchEntry(R.string.tags_and_templates, "tags", R.string.tags_and_templates),
+    SettingsSearchEntry(R.string.help, "help", R.string.help),
     SettingsSearchEntry(R.string.app_tools_and_info, "app_tools_info", R.string.app_tools_and_info),
     SettingsSearchEntry(R.string.about, "app_tools_info", R.string.app_tools_and_info, "about", R.string.about),
-    SettingsSearchEntry(R.string.help, "app_tools_info", R.string.app_tools_and_info, "help", R.string.help),
     SettingsSearchEntry(R.string.info, "app_tools_info", R.string.app_tools_and_info, "info", R.string.info),
     SettingsSearchEntry(R.string.debug, "app_tools_info", R.string.app_tools_and_info, "debug", R.string.debug, debugOnly = true),
 
@@ -71,11 +71,10 @@ val SettingsSearchRegistry: List<SettingsSearchEntry> = listOf(
     // --- Tags & Templates ---
     SettingsSearchEntry(R.string.tag_text_normalization, "tags", R.string.tags_and_templates),
 
-    // --- App Tools & Info > Help ---
-    SettingsSearchEntry(R.string.setup_in_app_tips, "app_tools_info", R.string.app_tools_and_info, "help", R.string.help),
-    SettingsSearchEntry(R.string.reset_in_app_tips, "app_tools_info", R.string.app_tools_and_info, "help", R.string.help),
-    SettingsSearchEntry(R.string.replay_tutorial, "app_tools_info", R.string.app_tools_and_info, "help", R.string.help),
-    SettingsSearchEntry(R.string.import_sample_deck, "app_tools_info", R.string.app_tools_and_info, "help", R.string.help),
+    // --- Help ---
+    SettingsSearchEntry(R.string.import_sample_deck, "help", R.string.help),
+    SettingsSearchEntry(R.string.reset_in_app_tips, "help", R.string.help),
+    SettingsSearchEntry(R.string.studiare_guide_title, "help", R.string.help),
 
     // --- App Tools & Info > Debug (debug builds only) ---
     SettingsSearchEntry(R.string.manage_saved_preferences, "app_tools_info", R.string.app_tools_and_info, "debug", R.string.debug, debugOnly = true),

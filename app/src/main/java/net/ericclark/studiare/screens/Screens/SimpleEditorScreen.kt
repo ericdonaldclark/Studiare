@@ -495,7 +495,6 @@ fun SimpleEditorScreen(
         }
     }
 
-    val showInAppTips by viewModel.showInAppTips.collectAsState()
     val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
     val deckOptionsTipUnseen = seenInAppTipGroups != null && "editor_deck_options" !in (seenInAppTipGroups ?: emptySet())
     val cardPreviewTipUnseen = seenInAppTipGroups != null && displayedCards.isNotEmpty() && "simple_editor_card_preview" !in (seenInAppTipGroups ?: emptySet())
@@ -530,7 +529,6 @@ fun SimpleEditorScreen(
         if (cardPreviewTipUnseen) viewModel.markInAppTipGroupSeen("simple_editor_card_preview")
     }
     val simpleEditorTipController = if (
-        showInAppTips &&
         mainContentReady &&
         deckEditorSheetTab == null &&
         editingCard == null &&
@@ -564,7 +562,7 @@ fun SimpleEditorScreen(
             body = getText(R.string.tip_editor_extra_fields_body)
         )
     )
-    val cardEditDialogTipController = if (showInAppTips && extraFieldsTipUnseen) {
+    val cardEditDialogTipController = if (extraFieldsTipUnseen) {
         net.ericclark.studiare.screens.UI_Components.CoachTipController(
             steps = extraFieldsTipSteps,
             activeStepIndex = 0,

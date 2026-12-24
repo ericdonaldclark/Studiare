@@ -459,18 +459,15 @@ fun StudyModeSelectionScreen(
                 }
         ) {
 
-            val showInAppTips by viewModel.showInAppTips.collectAsState()
             val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
             val hasVisiblePresets = deckPresets.isNotEmpty() && presetPosition != PresetPosition.HIDE
             val hubContentReady = transitionSettled && isDataLoaded && sessionsLoaded
-            val showPresetTip = showInAppTips &&
-                seenInAppTipGroups != null &&
+            val showPresetTip = seenInAppTipGroups != null &&
                 hubContentReady &&
                 !selection.inSelectionMode &&
                 hasVisiblePresets &&
                 "study_hub_preset_menu" !in (seenInAppTipGroups ?: emptySet())
-            val showSessionTip = showInAppTips &&
-                seenInAppTipGroups != null &&
+            val showSessionTip = seenInAppTipGroups != null &&
                 hubContentReady &&
                 !selection.inSelectionMode &&
                 !showPresetTip &&

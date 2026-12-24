@@ -609,7 +609,6 @@ fun CreateStudySessionDialog(
     var selectedTab by rememberSaveable { mutableStateOf("setup") }
     LaunchedEffect(tabs) { if (selectedTab !in tabs) selectedTab = tabs.first() }
 
-    val showInAppTips by viewModel.showInAppTips.collectAsState()
     val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
     val hasModeOptionsTab = "modeoptions" in tabs
     val hasSessionOptionsTab = "sessionoptions" in tabs
@@ -655,7 +654,7 @@ fun CreateStudySessionDialog(
         if (overviewUnseen) viewModel.markInAppTipGroupSeen("create_session_overview")
         if (timersUnseen) viewModel.markInAppTipGroupSeen("create_session_timers_weights")
     }
-    val createSessionTipController = if (showInAppTips && !showPinPresetDialog && createSessionTipSteps.isNotEmpty()) {
+    val createSessionTipController = if (!showPinPresetDialog && createSessionTipSteps.isNotEmpty()) {
         net.ericclark.studiare.screens.UI_Components.CoachTipController(
             steps = createSessionTipSteps,
             activeStepIndex = createSessionTipIndex.coerceIn(0, createSessionTipSteps.lastIndex),

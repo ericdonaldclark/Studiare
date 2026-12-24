@@ -4,8 +4,13 @@ import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import net.ericclark.studiare.DialogSection
 import net.ericclark.studiare.StudiareSwitch
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +47,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,6 +61,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -72,11 +81,18 @@ private data class GuideConceptCardContent(
     val bullets: List<String>
 )
 
+private data class GuideExploreTopic(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val body: String,
+    val mockup: @Composable () -> Unit
+)
+
 /**
- * Studiare Guide — opened from Quick Setup's "Tutorial" button, Settings (About > Help > Replay
- * Tutorial), or Universal Search (with [startTopicId] pointing straight to an Explore More topic).
- * Single scrollable page with a 4-card high-level concepts carousel on top and the collapsible
- * Explore More reference topics underneath.
+ * Studiare Guide — opened from Quick Setup's "Tutorial" button or Universal Search (with
+ * [startTopicId] pointing straight to an Explore More topic). Shares [StudiareGuideContent] with
+ * the Help category in Settings.
  */
 @Composable
 fun TutorialDialog(
@@ -84,6 +100,81 @@ fun TutorialDialog(
     // Non-null only when opened by universal search's "jump to tutorial topic" — expands and
     // scrolls straight to that Explore More topic below the carousel.
     startTopicId: String? = null
+) {
+    val dimensions = LocalStudiareDimensions.current
+
+    AnimatedDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false),
+        // See AnimatedDialog's own scrimColor doc comment — this dialog in particular is the one
+        // confirmed (via screenshot, in desktop-windowing mode) to render with no dim at all
+        // otherwise.
+        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)
+    ) {
+        // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Card capped at a
+        // fraction of the full window height can otherwise poke up under the desktop chrome.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = rememberDesktopSafeDialogTopPadding())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Card(
+                shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                modifier = Modifier
+                    .widthIn(min = 280.dp, max = 600.dp)
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.9f)
+            ) {
+                StudiareGuideContent(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(dimensions.paddingLarge),
+                    startTopicId = startTopicId,
+                    scrollableBody = true,
+                    headerEndContent = {
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized))
+                        }
+                    },
+                    footerContent = {
+                        Spacer(Modifier.height(dimensions.spacingMedium))
+                        HorizontalDivider()
+                        Spacer(Modifier.height(dimensions.spacingSmall))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Button(
+                                onClick = onDismiss,
+                                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                            ) {
+                                Text(getText(R.string.done))
+                            }
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Shared body of the Studiare Guide (header with search toggle, inline search field, 4-card core
+ * concepts carousel, and 11 collapsible Explore More topics). Used both inside [TutorialDialog]
+ * (with [scrollableBody] = true) and embedded directly in Settings → Help (with [scrollableBody]
+ * = false so it scrolls naturally inside Settings' own scroll container).
+ */
+@Composable
+fun StudiareGuideContent(
+    modifier: Modifier = Modifier,
+    startTopicId: String? = null,
+    scrollableBody: Boolean = false,
+    headerEndContent: (@Composable RowScope.() -> Unit)? = null,
+    footerContent: (@Composable () -> Unit)? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     val guideCards = listOf(
@@ -128,20 +219,131 @@ fun TutorialDialog(
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val topicOffsets = remember { mutableStateMapOf<String, Int>() }
+    val searchFocusRequester = remember { FocusRequester() }
 
-    var templatesExpanded by remember { mutableStateOf(startTopicId == "templates") }
-    var editorsExpanded by remember { mutableStateOf(startTopicId == "editors") }
-    var syncExpanded by remember { mutableStateOf(startTopicId == "sync") }
-    var customizationExpanded by remember { mutableStateOf(startTopicId == "customization") }
-    var categoriesExpanded by remember { mutableStateOf(startTopicId == "categories") }
-    var promptSideExpanded by remember { mutableStateOf(startTopicId == "promptSide") }
-    var shortcutsExpanded by remember { mutableStateOf(startTopicId == "shortcuts") }
-    var ankiImportExpanded by remember { mutableStateOf(startTopicId == "ankiImport") }
-    var tagsExpanded by remember { mutableStateOf(startTopicId == "tags") }
-    var sessionExpanded by remember { mutableStateOf(startTopicId == "session") }
-    var modeDefaultsExpanded by remember { mutableStateOf(startTopicId == "modeDefaults") }
+    var isSearchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val trimmedQuery = searchQuery.trim()
+    val isSearching = trimmedQuery.isNotEmpty()
 
-    LaunchedEffect(startTopicId, topicOffsets[startTopicId]) {
+    var expandedTopics by remember(startTopicId) {
+        mutableStateOf(setOfNotNull(startTopicId))
+    }
+    var collapsedDuringSearch by remember(trimmedQuery) {
+        mutableStateOf(emptySet<String>())
+    }
+
+    LaunchedEffect(isSearchOpen) {
+        if (isSearchOpen) {
+            searchFocusRequester.requestFocus()
+        }
+    }
+    LaunchedEffect(trimmedQuery, scrollableBody) {
+        if (scrollableBody && trimmedQuery.isNotEmpty()) {
+            scrollState.scrollTo(0)
+        }
+    }
+
+    val exploreTopics = listOf(
+        GuideExploreTopic(
+            id = "templates",
+            title = getText(R.string.tutorial_topic_templates_title),
+            subtitle = getText(R.string.tutorial_topic_templates_subtitle),
+            body = getText(R.string.tutorial_topic_templates_body),
+            mockup = { TemplatesMockup() }
+        ),
+        GuideExploreTopic(
+            id = "editors",
+            title = getText(R.string.tutorial_topic_editors_title),
+            subtitle = getText(R.string.tutorial_topic_editors_subtitle),
+            body = getText(R.string.tutorial_topic_editors_body),
+            mockup = { EditorSwitchMockup() }
+        ),
+        GuideExploreTopic(
+            id = "sync",
+            title = getText(R.string.tutorial_topic_sync_title),
+            subtitle = getText(R.string.tutorial_topic_sync_subtitle),
+            body = getText(R.string.tutorial_topic_sync_body),
+            mockup = { SyncToggleMockup() }
+        ),
+        GuideExploreTopic(
+            id = "customization",
+            title = getText(R.string.tutorial_topic_customization_title),
+            subtitle = getText(R.string.tutorial_topic_customization_subtitle),
+            body = getText(R.string.tutorial_topic_customization_body),
+            mockup = { ThemePickerMockup() }
+        ),
+        GuideExploreTopic(
+            id = "categories",
+            title = getText(R.string.tutorial_topic_categories_title),
+            subtitle = getText(R.string.tutorial_topic_categories_subtitle),
+            body = getText(R.string.tutorial_topic_categories_body),
+            mockup = { AllCategoriesMockup() }
+        ),
+        GuideExploreTopic(
+            id = "promptSide",
+            title = getText(R.string.tutorial_topic_promptside_title),
+            subtitle = getText(R.string.tutorial_topic_promptside_subtitle),
+            body = getText(R.string.tutorial_topic_promptside_body),
+            mockup = { PromptSideMockup() }
+        ),
+        GuideExploreTopic(
+            id = "shortcuts",
+            title = getText(R.string.tutorial_topic_shortcuts_title),
+            subtitle = getText(R.string.tutorial_topic_shortcuts_subtitle),
+            body = getText(R.string.tutorial_topic_shortcuts_body),
+            mockup = { ShortcutBadgeMockup() }
+        ),
+        GuideExploreTopic(
+            id = "ankiImport",
+            title = getText(R.string.tutorial_topic_ankiimport_title),
+            subtitle = getText(R.string.tutorial_topic_ankiimport_subtitle),
+            body = getText(R.string.tutorial_topic_ankiimport_body),
+            mockup = { AnkiImportMockup() }
+        ),
+        GuideExploreTopic(
+            id = "tags",
+            title = getText(R.string.tutorial_topic_tags_title),
+            subtitle = getText(R.string.tutorial_topic_tags_subtitle),
+            body = getText(R.string.tutorial_topic_tags_body),
+            mockup = { TagsMockup() }
+        ),
+        GuideExploreTopic(
+            id = "session",
+            title = getText(R.string.tutorial_topic_session_title),
+            subtitle = getText(R.string.tutorial_topic_session_subtitle),
+            body = getText(R.string.tutorial_topic_session_body),
+            mockup = { CreateSessionMockup() }
+        ),
+        GuideExploreTopic(
+            id = "modeDefaults",
+            title = getText(R.string.tutorial_topic_modedefaults_title),
+            subtitle = getText(R.string.tutorial_topic_modedefaults_subtitle),
+            body = getText(R.string.tutorial_topic_modedefaults_body),
+            mockup = { ModeDefaultsMockup() }
+        )
+    )
+
+    val matchingCards = if (isSearching) {
+        guideCards.filter { card ->
+            card.title.contains(trimmedQuery, ignoreCase = true) ||
+                card.bullets.any { it.contains(trimmedQuery, ignoreCase = true) }
+        }
+    } else {
+        guideCards
+    }
+    val matchingTopics = if (isSearching) {
+        exploreTopics.filter { topic ->
+            topic.title.contains(trimmedQuery, ignoreCase = true) ||
+                topic.subtitle.contains(trimmedQuery, ignoreCase = true) ||
+                topic.body.contains(trimmedQuery, ignoreCase = true)
+        }
+    } else {
+        exploreTopics
+    }
+
+    LaunchedEffect(startTopicId, topicOffsets[startTopicId], scrollableBody) {
+        if (!scrollableBody) return@LaunchedEffect
         val target = startTopicId?.let { topicOffsets[it] } ?: return@LaunchedEffect
         scrollState.animateScrollTo(target)
     }
@@ -149,295 +351,292 @@ fun TutorialDialog(
         topicOffsets[topicId] = coords.positionInParent().y.roundToInt()
     }
 
-    AnimatedDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false),
-        // See AnimatedDialog's own scrimColor doc comment — this dialog in particular is the one
-        // confirmed (via screenshot, in desktop-windowing mode) to render with no dim at all
-        // otherwise.
-        scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.5f)
-    ) {
-        // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Card capped at a
-        // fraction of the full window height can otherwise poke up under the desktop chrome.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = rememberDesktopSafeDialogTopPadding())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center
+    Column(modifier = modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Card(
-                shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                modifier = Modifier
-                    .widthIn(min = 280.dp, max = 600.dp)
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.9f)
-            ) {
-                Column(modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+            Text(
+                text = getText(R.string.studiare_guide_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        if (isSearchOpen) {
+                            isSearchOpen = false
+                            searchQuery = ""
+                        } else {
+                            isSearchOpen = true
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = getText(R.string.guide_search_topics),
+                        tint = if (isSearchOpen) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+                headerEndContent?.invoke(this)
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isSearchOpen,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column {
+                Spacer(Modifier.height(dimensions.spacingSmall))
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(searchFocusRequester),
+                    singleLine = true,
+                    placeholder = { Text(getText(R.string.guide_search_placeholder)) },
+                    leadingIcon = {
+                        Icon(Icons.Default.Search, contentDescription = null)
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = {
+                                if (searchQuery.isNotEmpty()) {
+                                    searchQuery = ""
+                                } else {
+                                    isSearchOpen = false
+                                }
+                            }
+                        ) {
+                            Icon(
+                                Icons.Default.Close,
+                                contentDescription = getText(R.string.guide_search_clear)
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(dimensions.spacingMedium))
+
+        val bodyModifier = if (scrollableBody) {
+            Modifier
+                .weight(1f)
+                .verticalScroll(scrollState)
+        } else {
+            Modifier.fillMaxWidth()
+        }
+
+        Column(modifier = bodyModifier) {
+            if (isSearching) {
+                if (matchingCards.isEmpty() && matchingTopics.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
                     ) {
+                        Icon(
+                            imageVector = Icons.Default.SearchOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(36.dp)
+                        )
                         Text(
-                            text = getText(R.string.studiare_guide_title),
-                            style = MaterialTheme.typography.titleLarge,
+                            text = getText(R.string.guide_search_no_results),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    if (matchingCards.isNotEmpty()) {
+                        Text(
+                            text = getText(R.string.guide_search_concepts_header),
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized))
+                        Spacer(Modifier.height(dimensions.spacingSmall))
+                        matchingCards.forEachIndexed { idx, card ->
+                            GuideConceptCard(card = card)
+                            if (idx < matchingCards.lastIndex) {
+                                Spacer(Modifier.height(dimensions.spacingSmall))
+                            }
                         }
                     }
 
-                    Spacer(Modifier.height(dimensions.spacingMedium))
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .verticalScroll(scrollState)
-                    ) {
-                        // Top carousel: 4 high-level concept explainers with peek + arrow/dot navigation
-                        HorizontalPager(
-                            state = pagerState,
-                            contentPadding = PaddingValues(end = 28.dp),
-                            pageSpacing = 12.dp,
-                            verticalAlignment = Alignment.Top,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { pageIndex ->
-                            GuideConceptCard(card = guideCards[pageIndex])
-                        }
-
-                        Spacer(Modifier.height(dimensions.spacingSmall))
-
-                        // Carousel controls (prev/next arrows + clickable indicator dots)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
-                                    }
-                                },
-                                enabled = pagerState.currentPage > 0
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                    contentDescription = getText(R.string.guide_previous_slide)
-                                )
-                            }
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                guideCards.indices.forEach { index ->
-                                    val selected = pagerState.currentPage == index
-                                    val indicatorWidth by animateDpAsState(
-                                        targetValue = if (selected) 22.dp else 8.dp,
-                                        label = "guideIndicatorWidth"
-                                    )
-                                    val indicatorColor by animateColorAsState(
-                                        targetValue = if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant
-                                        },
-                                        label = "guideIndicatorColor"
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .height(8.dp)
-                                            .width(indicatorWidth)
-                                            .clip(CircleShape)
-                                            .background(indicatorColor)
-                                            .clickable {
-                                                coroutineScope.launch { pagerState.animateScrollToPage(index) }
-                                            }
-                                    )
-                                }
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(guideCards.lastIndex))
-                                    }
-                                },
-                                enabled = pagerState.currentPage < guideCards.lastIndex
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = getText(R.string.guide_next_slide)
-                                )
-                            }
-                        }
-
+                    if (matchingCards.isNotEmpty() && matchingTopics.isNotEmpty()) {
                         Spacer(Modifier.height(dimensions.spacingMedium))
                         HorizontalDivider()
                         Spacer(Modifier.height(dimensions.spacingMedium))
+                    }
 
-                        // Explore More reference topics (previously on the last page)
+                    if (matchingTopics.isNotEmpty()) {
                         Text(
                             text = getText(R.string.guide_explore_title),
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
                         )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = getText(R.string.guide_explore_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         Spacer(Modifier.height(dimensions.spacingSmall))
+                        matchingTopics.forEachIndexed { idx, topic ->
+                            val isExpanded = topic.id !in collapsedDuringSearch
+                            DialogSection(
+                                title = topic.title,
+                                subtitle = topic.subtitle,
+                                isExpanded = isExpanded,
+                                onToggle = {
+                                    collapsedDuringSearch = if (isExpanded) {
+                                        collapsedDuringSearch + topic.id
+                                    } else {
+                                        collapsedDuringSearch - topic.id
+                                    }
+                                },
+                                showDivider = idx < matchingTopics.lastIndex
+                            ) {
+                                Text(topic.body, style = MaterialTheme.typography.bodyMedium)
+                                TopicMockupSpacer()
+                                topic.mockup()
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Top carousel: 4 high-level concept explainers with peek + arrow/dot navigation
+                HorizontalPager(
+                    state = pagerState,
+                    contentPadding = PaddingValues(end = 28.dp),
+                    pageSpacing = 12.dp,
+                    verticalAlignment = Alignment.Top,
+                    modifier = Modifier.fillMaxWidth()
+                ) { pageIndex ->
+                    GuideConceptCard(card = guideCards[pageIndex])
+                }
 
-                        DialogSection(
-                            title = getText(R.string.tutorial_topic_templates_title),
-                            modifier = Modifier.trackTopicOffset("templates"),
-                            subtitle = getText(R.string.tutorial_topic_templates_subtitle),
-                            isExpanded = templatesExpanded,
-                            onToggle = { templatesExpanded = !templatesExpanded }
-                        ) {
-                            Text(getText(R.string.tutorial_topic_templates_body), style = MaterialTheme.typography.bodyMedium)
-                            TopicMockupSpacer()
-                            TemplatesMockup()
-                        }
-                        DialogSection(
-                            title = getText(R.string.tutorial_topic_editors_title),
-                            modifier = Modifier.trackTopicOffset("editors"),
-                            subtitle = getText(R.string.tutorial_topic_editors_subtitle),
-                            isExpanded = editorsExpanded,
-                            onToggle = { editorsExpanded = !editorsExpanded }
-                        ) {
-                            Text(getText(R.string.tutorial_topic_editors_body), style = MaterialTheme.typography.bodyMedium)
-                            TopicMockupSpacer()
-                            EditorSwitchMockup()
-                        }
-                        DialogSection(
-                            title = getText(R.string.tutorial_topic_sync_title),
-                            modifier = Modifier.trackTopicOffset("sync"),
-                            subtitle = getText(R.string.tutorial_topic_sync_subtitle),
-                            isExpanded = syncExpanded,
-                            onToggle = { syncExpanded = !syncExpanded }
-                        ) {
-                            Text(getText(R.string.tutorial_topic_sync_body), style = MaterialTheme.typography.bodyMedium)
-                            TopicMockupSpacer()
-                            SyncToggleMockup()
-                        }
-                        DialogSection(
-                            title = getText(R.string.tutorial_topic_customization_title),
-                            modifier = Modifier.trackTopicOffset("customization"),
-                            subtitle = getText(R.string.tutorial_topic_customization_subtitle),
-                            isExpanded = customizationExpanded,
-                            onToggle = { customizationExpanded = !customizationExpanded }
-                        ) {
-                            Text(getText(R.string.tutorial_topic_customization_body), style = MaterialTheme.typography.bodyMedium)
-                            TopicMockupSpacer()
-                            ThemePickerMockup()
-                        }
-                        DialogSection(
-                            title = getText(R.string.tutorial_topic_categories_title),
-                            modifier = Modifier.trackTopicOffset("categories"),
-                            subtitle = getText(R.string.tutorial_topic_categories_subtitle),
-                            isExpanded = categoriesExpanded,
-                            onToggle = { categoriesExpanded = !categoriesExpanded }
-                        ) {
-                            Text(getText(R.string.tutorial_topic_categories_body), style = MaterialTheme.typography.bodyMedium)
-                            TopicMockupSpacer()
-                            AllCategoriesMockup()
-                        }
-                        DialogSection(
-                            title = getText(R.string.tutorial_topic_promptside_title),
-                            modifier = Modifier.trackTopicOffset("promptSide"),
-                            subtitle = getText(R.string.tutorial_topic_promptside_subtitle),
-                            isExpanded = promptSideExpanded,
-                            onToggle = { promptSideExpanded = !promptSideExpanded }
-                        ) {
-                            Text(getText(R.string.tutorial_topic_promptside_body), style = MaterialTheme.typography.bodyMedium)
-                            TopicMockupSpacer()
-                            PromptSideMockup()
-                        }
-                        DialogSection(
-                            title = getText(R.string.tutorial_topic_shortcuts_title),
-                            modifier = Modifier.trackTopicOffset("shortcuts"),
-                            subtitle = getText(R.string.tutorial_topic_shortcuts_subtitle),
-                            isExpanded = shortcutsExpanded,
-                            onToggle = { shortcutsExpanded = !shortcutsExpanded }
-                        ) {
-                            Text(getText(R.string.tutorial_topic_shortcuts_body), style = MaterialTheme.typography.bodyMedium)
-                            TopicMockupSpacer()
-                            ShortcutBadgeMockup()
-                        }
-                        DialogSection(
-                            title = getText(R.string.tutorial_topic_ankiimport_title),
-                            modifier = Modifier.trackTopicOffset("ankiImport"),
-                            subtitle = getText(R.string.tutorial_topic_ankiimport_subtitle),
-                            isExpanded = ankiImportExpanded,
-                            onToggle = { ankiImportExpanded = !ankiImportExpanded }
-                        ) {
-                            Text(getText(R.string.tutorial_topic_ankiimport_body), style = MaterialTheme.typography.bodyMedium)
-                            TopicMockupSpacer()
-                            AnkiImportMockup()
-                        }
-                        DialogSection(
-                            title = getText(R.string.tutorial_topic_tags_title),
-                            modifier = Modifier.trackTopicOffset("tags"),
-                            subtitle = getText(R.string.tutorial_topic_tags_subtitle),
-                            isExpanded = tagsExpanded,
-                            onToggle = { tagsExpanded = !tagsExpanded }
-                        ) {
-                            Text(getText(R.string.tutorial_topic_tags_body), style = MaterialTheme.typography.bodyMedium)
-                            TopicMockupSpacer()
-                            TagsMockup()
-                        }
-                        DialogSection(
-                            title = getText(R.string.tutorial_topic_session_title),
-                            modifier = Modifier.trackTopicOffset("session"),
-                            subtitle = getText(R.string.tutorial_topic_session_subtitle),
-                            isExpanded = sessionExpanded,
-                            onToggle = { sessionExpanded = !sessionExpanded }
-                        ) {
-                            Text(getText(R.string.tutorial_topic_session_body), style = MaterialTheme.typography.bodyMedium)
-                            TopicMockupSpacer()
-                            CreateSessionMockup()
-                        }
-                        DialogSection(
-                            title = getText(R.string.tutorial_topic_modedefaults_title),
-                            modifier = Modifier.trackTopicOffset("modeDefaults"),
-                            subtitle = getText(R.string.tutorial_topic_modedefaults_subtitle),
-                            isExpanded = modeDefaultsExpanded,
-                            onToggle = { modeDefaultsExpanded = !modeDefaultsExpanded },
-                            showDivider = false
-                        ) {
-                            Text(getText(R.string.tutorial_topic_modedefaults_body), style = MaterialTheme.typography.bodyMedium)
-                            TopicMockupSpacer()
-                            ModeDefaultsMockup()
+                Spacer(Modifier.height(dimensions.spacingSmall))
+
+                // Carousel controls (prev/next arrows + clickable indicator dots)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconButton(
+                        onClick = {
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
+                            }
+                        },
+                        enabled = pagerState.currentPage > 0
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = getText(R.string.guide_previous_slide)
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        guideCards.indices.forEach { index ->
+                            val selected = pagerState.currentPage == index
+                            val indicatorWidth by animateDpAsState(
+                                targetValue = if (selected) 22.dp else 8.dp,
+                                label = "guideIndicatorWidth"
+                            )
+                            val indicatorColor by animateColorAsState(
+                                targetValue = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                },
+                                label = "guideIndicatorColor"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .height(8.dp)
+                                    .width(indicatorWidth)
+                                    .clip(CircleShape)
+                                    .background(indicatorColor)
+                                    .clickable {
+                                        coroutineScope.launch { pagerState.animateScrollToPage(index) }
+                                    }
+                            )
                         }
                     }
 
-                    Spacer(Modifier.height(dimensions.spacingMedium))
-                    HorizontalDivider()
-                    Spacer(Modifier.height(dimensions.spacingSmall))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                    IconButton(
+                        onClick = {
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(guideCards.lastIndex))
+                            }
+                        },
+                        enabled = pagerState.currentPage < guideCards.lastIndex
                     ) {
-                        Button(
-                            onClick = onDismiss,
-                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                        ) {
-                            Text(getText(R.string.done))
-                        }
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = getText(R.string.guide_next_slide)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(dimensions.spacingMedium))
+                HorizontalDivider()
+                Spacer(Modifier.height(dimensions.spacingMedium))
+
+                // Explore More reference topics (previously on the last page)
+                Text(
+                    text = getText(R.string.guide_explore_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = getText(R.string.guide_explore_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(dimensions.spacingSmall))
+
+                exploreTopics.forEachIndexed { idx, topic ->
+                    val isExpanded = topic.id in expandedTopics
+                    DialogSection(
+                        title = topic.title,
+                        modifier = Modifier.trackTopicOffset(topic.id),
+                        subtitle = topic.subtitle,
+                        isExpanded = isExpanded,
+                        onToggle = {
+                            expandedTopics = if (isExpanded) {
+                                expandedTopics - topic.id
+                            } else {
+                                expandedTopics + topic.id
+                            }
+                        },
+                        showDivider = idx < exploreTopics.lastIndex
+                    ) {
+                        Text(topic.body, style = MaterialTheme.typography.bodyMedium)
+                        TopicMockupSpacer()
+                        topic.mockup()
                     }
                 }
             }
         }
+
+        footerContent?.invoke()
     }
 }
 

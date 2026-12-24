@@ -1007,25 +1007,32 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         _showFirstTimeSetup.value = false
         viewModelScope.launch { preferenceManager.setHasSeenFirstTimeSetup(true) }
     }
-    val showInAppTips: StateFlow<Boolean> = preferenceManager.showInAppTipsFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    companion object {
+        val ALL_IN_APP_TIP_GROUPS: Set<String> = setOf(
+            "home_keyboard_alt",
+            "home_first_deck",
+            "create_session_overview",
+            "create_session_timers_weights",
+            "editor_deck_options",
+            "simple_editor_card_preview",
+            "card_editor_extra_fields",
+            "study_hub_preset_menu",
+            "study_hub_session_menu",
+            "study_session_sheet"
+        )
+    }
+
     // Nullable until DataStore emits so returning users never see a 1-frame tooltip flash on cold start.
     val seenInAppTipGroups: StateFlow<Set<String>?> = preferenceManager.seenInAppTipGroupsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
-    fun setShowInAppTips(enabled: Boolean) {
-        viewModelScope.launch { preferenceManager.setShowInAppTips(enabled) }
-    }
     fun markInAppTipGroupSeen(groupId: String) {
         viewModelScope.launch { preferenceManager.markInAppTipGroupSeen(groupId) }
     }
     fun dismissAllInAppTips() {
-        viewModelScope.launch { preferenceManager.setShowInAppTips(false) }
+        viewModelScope.launch { preferenceManager.markAllInAppTipGroupsSeen(ALL_IN_APP_TIP_GROUPS) }
     }
     fun resetInAppTips() {
-        viewModelScope.launch {
-            preferenceManager.clearSeenInAppTipGroups()
-            preferenceManager.setShowInAppTips(true)
-        }
+        viewModelScope.launch { preferenceManager.clearSeenInAppTipGroups() }
     }
     // Eager so `.value` is current when the + button reads it on click; Learn until a category has been used
     val lastStudyCategory: StateFlow<StudyCategory> = preferenceManager.lastStudyCategoryFlow

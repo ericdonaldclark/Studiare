@@ -1255,7 +1255,6 @@ fun DeckEditorScreen(
     val fabContainerColor = if (canSave) FloatingActionButtonDefaults.containerColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     val fabContentColor = if (canSave) contentColorFor(fabContainerColor) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
 
-    val showInAppTips by viewModel.showInAppTips.collectAsState()
     val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
     val bulkDeckOptionsUnseen = seenInAppTipGroups != null && "editor_deck_options" !in (seenInAppTipGroups ?: emptySet())
     val bulkExtraFieldsUnseen = seenInAppTipGroups != null && filteredCards.isNotEmpty() && "card_editor_extra_fields" !in (seenInAppTipGroups ?: emptySet())
@@ -1291,7 +1290,6 @@ fun DeckEditorScreen(
     }
     val isDesktopWideBulk = net.ericclark.studiare.LocalIsDesktopWidth.current
     val bulkEditorTipController = if (
-        showInAppTips &&
         !selection.inSelectionMode &&
         viewingCardState == null &&
         richTextEditorTarget == null &&
