@@ -265,6 +265,7 @@ fun DeckEditorScreen(
     // Null hides the confirmation dialog; non-null is the captured id(s) to clear once confirmed.
     var showClearDataConfirmForSelection by remember { mutableStateOf<Set<String>?>(null) }
     var showDifficultyDialogForSelection by remember { mutableStateOf<Set<String>?>(null) }
+    var viewingCardState by remember { mutableStateOf<CardEditorState?>(null) }
     var showUseTemplateDialogForSelection by remember { mutableStateOf<Set<String>?>(null) }
     // Set only when the Template Editor was opened via the Use Template dialog's "Open Template
     // Editor" button — Cancel/Save there should return to that dialog (with the same selection),
@@ -1185,6 +1186,24 @@ fun DeckEditorScreen(
         )
     }
 
+    viewingCardState?.let { cs ->
+        val tagLookup = remember(allTags) { allTags.associateBy { it.name } }
+        val isFrontRich = cs.isFrontRichText.value && cs.frontRichTextInfo.value != null
+        val isBackRich = cs.isBackRichText.value && cs.backRichTextInfo.value != null
+        net.ericclark.studiare.FullScreenCardViewerDialog(
+            text = if (isFrontRich) cs.frontRichTextInfo.value!! else cs.front.value,
+            isRichText = isFrontRich,
+            notes = cs.frontNotes.value,
+            tags = cs.tags.value.mapNotNull { tagLookup[it] },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            onDismiss = { viewingCardState = null },
+            backText = if (isBackRich) cs.backRichTextInfo.value!! else cs.back.value,
+            isBackRichText = isBackRich,
+            backNotes = cs.backNotes.value
+        )
+    }
+
     showMoveDialogForSelection?.let { ids ->
         net.ericclark.studiare.screens.Dialogs.MoveCardsDialog(
             decks = allDecksState,
@@ -1235,6 +1254,64 @@ fun DeckEditorScreen(
     val canSave = deckName.isNotBlank() && cards.any { it.front.value.isNotBlank() && it.back.value.isNotBlank() }
     val fabContainerColor = if (canSave) FloatingActionButtonDefaults.containerColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     val fabContentColor = if (canSave) contentColorFor(fabContainerColor) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+
+    val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
+    val bulkDeckOptionsUnseen = seenInAppTipGroups != null && "editor_deck_options" !in (seenInAppTipGroups ?: emptySet())
+    val bulkExtraFieldsUnseen = seenInAppTipGroups != null && filteredCards.isNotEmpty() && "card_editor_extra_fields" !in (seenInAppTipGroups ?: emptySet())
+    val bulkEditorTipSteps = buildList {
+        if (bulkDeckOptionsUnseen) {
+            add(
+                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                    id = "editor_deck_options",
+                    title = getText(R.string.tip_editor_deck_options_title),
+                    body = getText(R.string.tip_editor_deck_options_body)
+                )
+            )
+        }
+        if (bulkExtraFieldsUnseen) {
+            add(
+                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                    id = "card_editor_extra_fields",
+                    title = getText(R.string.tip_editor_extra_fields_title),
+                    body = getText(R.string.tip_editor_extra_fields_body)
+                )
+            )
+        }
+    }
+    var bulkEditorTipIndex by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    LaunchedEffect(bulkEditorTipSteps.size) {
+        if (bulkEditorTipSteps.isEmpty() || bulkEditorTipIndex > bulkEditorTipSteps.lastIndex) {
+            bulkEditorTipIndex = 0
+        }
+    }
+    fun markShownBulkEditorGroupsSeen() {
+        if (bulkDeckOptionsUnseen) viewModel.markInAppTipGroupSeen("editor_deck_options")
+        if (bulkExtraFieldsUnseen) viewModel.markInAppTipGroupSeen("card_editor_extra_fields")
+    }
+    val isDesktopWideBulk = net.ericclark.studiare.LocalIsDesktopWidth.current
+    val bulkEditorTipController = if (
+        !selection.inSelectionMode &&
+        viewingCardState == null &&
+        richTextEditorTarget == null &&
+        !showFilterOverlay &&
+        (isDesktopWideBulk || deckEditorSheetTab == null) &&
+        bulkEditorTipSteps.isNotEmpty()
+    ) {
+        net.ericclark.studiare.screens.UI_Components.CoachTipController(
+            steps = bulkEditorTipSteps,
+            activeStepIndex = bulkEditorTipIndex.coerceIn(0, bulkEditorTipSteps.lastIndex),
+            onPrevious = { bulkEditorTipIndex = (bulkEditorTipIndex - 1).coerceAtLeast(0) },
+            onNext = {
+                if (bulkEditorTipIndex >= bulkEditorTipSteps.lastIndex) {
+                    markShownBulkEditorGroupsSeen()
+                } else {
+                    bulkEditorTipIndex++
+                }
+            },
+            onDismissAll = { viewModel.dismissAllInAppTips() },
+            onDismissOutside = { markShownBulkEditorGroupsSeen() }
+        )
+    } else null
 
     Scaffold(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
@@ -1313,11 +1390,19 @@ fun DeckEditorScreen(
                     }
                 },
                 sheetButton = {
-                    net.ericclark.studiare.screens.UI_Components.DeckEditorSheetButton(
-                        onClick = {
-                            deckEditorSheetTab = if (deckEditorSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.STATISTICS
-                        }
-                    )
+                    net.ericclark.studiare.screens.UI_Components.CoachTooltipAnchor(
+                        stepId = "editor_deck_options",
+                        controller = bulkEditorTipController,
+                        positioning = androidx.compose.material3.TooltipAnchorPosition.Below,
+                        highlightShape = androidx.compose.foundation.shape.CircleShape,
+                        highlightContainerAlpha = 0.4f
+                    ) {
+                        net.ericclark.studiare.screens.UI_Components.DeckEditorSheetButton(
+                            onClick = {
+                                deckEditorSheetTab = if (deckEditorSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.STATISTICS
+                            }
+                        )
+                    }
                 },
                 suppressShortcutsButton = true
             )
@@ -1638,8 +1723,12 @@ fun DeckEditorScreen(
                 } else if (windowWidthSizeClass != WindowWidthSizeClass.Compact) {
                     // WIDE SCREEN LAYOUT — Deck Statistics used to show here as a left-hand column;
                     // it now lives in the side sheet's own Statistics tab (docked at this same
-                    // width threshold via DeckEditorSheetHost's isWideLayout), so this is just the
-                    // card list, full width.
+                    // width threshold via DeckEditorSheetHost's isWideLayout). On Expanded widths
+                    // (>=840dp), cap card width to 1/2 of the full screen width and center them
+                    // horizontally inside the card pane.
+                    val isExpandedWidth = windowWidthSizeClass >= WindowWidthSizeClass.Expanded
+                    val fullScreenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+                    val expandedMaxCardWidth = fullScreenWidth / 2f
                     Row(
                         modifier = Modifier.padding(dimensions.paddingMedium),
                         horizontalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
@@ -1649,6 +1738,7 @@ fun DeckEditorScreen(
                                 LazyColumn(
                                     state = lazyListState,
                                     modifier = Modifier.fillMaxSize(),
+                                    horizontalAlignment = if (isExpandedWidth) Alignment.CenterHorizontally else Alignment.Start,
                                     verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall),
                                     contentPadding = PaddingValues(bottom = 120.dp)
                                 ) {
@@ -1668,6 +1758,7 @@ fun DeckEditorScreen(
                                             onPinClick = {
                                                 cardState.isPinned.value = !cardState.isPinned.value
                                             },
+                                            onViewFullScreen = { viewingCardState = cardState },
                                             onCloneClick = { cloneCardStates(setOf(cardState.id)) },
                                             onMoveClick = if (deckWithCards != null) { { showMoveDialogForSelection = setOf(cardState.id) } } else null,
                                             onUseTemplateClick = { showUseTemplateDialogForSelection = setOf(cardState.id) },
@@ -1706,16 +1797,21 @@ fun DeckEditorScreen(
                                             },
                                             snackbarHostState = snackbarHostState,
                                             coroutineScope = coroutineScope,
-                                            modifier = if (cardAnimationsEnabled) Modifier.animateItem(
-                                                fadeInSpec = motionScheme.defaultEffectsSpec(),
-                                                fadeOutSpec = motionScheme.defaultEffectsSpec(),
-                                                placementSpec = motionScheme.defaultSpatialSpec()
-                                            ) else Modifier,
+                                            modifier = Modifier
+                                                .let { if (isExpandedWidth) it.widthIn(max = expandedMaxCardWidth) else it }
+                                                .let {
+                                                    if (cardAnimationsEnabled) it.animateItem(
+                                                        fadeInSpec = motionScheme.defaultEffectsSpec(),
+                                                        fadeOutSpec = motionScheme.defaultEffectsSpec(),
+                                                        placementSpec = motionScheme.defaultSpatialSpec()
+                                                    ) else it
+                                                },
                                             normalizationType = normalizationType,
                                             textCorrections = textCorrections,
                                             nextCardFocusRequester = filteredCards.getOrNull(index + 1)?.frontFocusRequester,
                                             previousCardFocusRequester = filteredCards.getOrNull(index - 1)?.backFocusRequester,
-                                            playNoteEntranceAnimations = cardAnimationsEnabled
+                                            playNoteEntranceAnimations = cardAnimationsEnabled,
+                                            coachTipController = if (index == 0) bulkEditorTipController else null
                                         )
                                       }
                                     }
@@ -1766,6 +1862,7 @@ fun DeckEditorScreen(
                                         onDelete = { deleteCardsWithUndo(listOf(cardState)) },
                                         onKnownClick = { cardState.isKnown.value = !cardState.isKnown.value },
                                         onPinClick = { cardState.isPinned.value = !cardState.isPinned.value },
+                                        onViewFullScreen = { viewingCardState = cardState },
                                         onCloneClick = { cloneCardStates(setOf(cardState.id)) },
                                         onMoveClick = if (deckWithCards != null) { { showMoveDialogForSelection = setOf(cardState.id) } } else null,
                                         onUseTemplateClick = { showUseTemplateDialogForSelection = setOf(cardState.id) },
@@ -1809,7 +1906,8 @@ fun DeckEditorScreen(
                                         textCorrections = textCorrections,
                                         nextCardFocusRequester = filteredCards.getOrNull(index + 1)?.frontFocusRequester,
                                         previousCardFocusRequester = filteredCards.getOrNull(index - 1)?.backFocusRequester,
-                                        playNoteEntranceAnimations = cardAnimationsEnabled
+                                        playNoteEntranceAnimations = cardAnimationsEnabled,
+                                        coachTipController = if (index == 0) bulkEditorTipController else null
                                     )
                                   }
                                 }

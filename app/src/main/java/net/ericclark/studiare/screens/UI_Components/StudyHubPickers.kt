@@ -55,13 +55,14 @@ fun CategoryPickerContent(
     modifier: Modifier = Modifier
 ) {
     val dimensions = LocalStudiareDimensions.current
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 32.dp),
+            .padding(horizontal = 32.dp, vertical = 24.dp),
         contentAlignment = Alignment.Center
     ) {
+        val buttonColumnWidth = (maxWidth * (2f / 3f)).coerceAtLeast(280.dp).coerceAtMost(maxWidth)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxWidth()
@@ -88,6 +89,10 @@ fun CategoryPickerContent(
 
             Spacer(Modifier.height(32.dp))
 
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.width(buttonColumnWidth)
+            ) {
             FilledTonalButton(
                 onClick = { onCategorySelected(StudyCategory.LEARN) },
                 modifier = Modifier
@@ -240,6 +245,7 @@ fun CategoryPickerContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
+            }
         }
     }
 }

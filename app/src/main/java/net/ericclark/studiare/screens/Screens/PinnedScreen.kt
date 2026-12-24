@@ -151,6 +151,7 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
 
     var sortShortcutsSheetTab by remember { mutableStateOf<net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab?>(null) }
     var editingCard by remember { mutableStateOf<Card?>(null) }
+    var viewingCard by remember { mutableStateOf<Card?>(null) }
     var showMoveDialogForCard by remember { mutableStateOf<Card?>(null) }
     var showUseTemplateDialogForCard by remember { mutableStateOf<Card?>(null) }
     var showClearDataConfirmForCard by remember { mutableStateOf<Card?>(null) }
@@ -590,7 +591,8 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                                 totalCards = 1,
                                 allTags = allTagDefinitions,
                                 toEditorState = { it.toEditorState() },
-                                onClick = { if (selection.inSelectionMode) selection.toggle("card-${card.id}") else editingCard = card },
+                                onClick = { if (selection.inSelectionMode) selection.toggle("card-${card.id}") else viewingCard = card },
+                                onEdit = { editingCard = card },
                                 selected = selection.isSelected("card-${card.id}"),
                                 onLongClick = { selection.enterWith("card-${card.id}") }
                             )
@@ -655,6 +657,22 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
             },
             onDismiss = { showDeleteDeckDialog = null },
             onBackupData = { showBackupExport = true }
+        )
+    }
+
+    viewingCard?.let { card ->
+        val tagLookup = remember(allTagDefinitions) { allTagDefinitions.associateBy { it.name } }
+        net.ericclark.studiare.FullScreenCardViewerDialog(
+            text = card.frontRichText ?: card.front,
+            isRichText = card.frontRichText != null,
+            notes = card.frontNotes,
+            tags = card.tags.mapNotNull { tagLookup[it] },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            onDismiss = { viewingCard = null },
+            backText = card.backRichText ?: card.back,
+            isBackRichText = card.backRichText != null,
+            backNotes = card.backNotes
         )
     }
 

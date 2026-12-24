@@ -352,18 +352,14 @@ class MainActivity : ComponentActivity() {
                 val showFirstTimeSetup by viewModel.showFirstTimeSetup.collectAsState()
                 val hasSeenFirstTimeSetup by viewModel.hasSeenFirstTimeSetup.collectAsState()
                 val showTutorial by viewModel.showTutorial.collectAsState()
-                val hasSeenTutorial by viewModel.hasSeenTutorial.collectAsState()
                 // null means "not yet loaded from DataStore" — wait for the real value so a
                 // returning user never sees first-launch dialogs flash open for a frame first.
+                // Studiare Guide (TutorialDialog) is now opened explicitly from Quick Setup's
+                // Tutorial button or Settings > Help rather than auto-opening after Get Started.
                 LaunchedEffect(hasSeenFirstTimeSetup) {
                     if (hasSeenFirstTimeSetup == false && !viewModel.hasDismissedFirstTimeSetupThisLaunch) {
                         viewModel.requestShowFirstTimeSetup()
                     }
-                }
-                // Wait for the first-time setup dialog to close before opening the tutorial so the
-                // two dialogs never stack on top of each other on a fresh install.
-                LaunchedEffect(hasSeenTutorial, showFirstTimeSetup) {
-                    if (hasSeenTutorial == false && !showFirstTimeSetup) viewModel.requestShowTutorial()
                 }
 
                 val mediaFolderUri by viewModel.mediaFolderUri.collectAsState()
@@ -456,7 +452,11 @@ class MainActivity : ComponentActivity() {
                             if (showFirstTimeSetup) {
                                 FirstTimeSetupDialog(
                                     viewModel = viewModel,
-                                    onDismiss = { viewModel.dismissFirstTimeSetup() }
+                                    onDismiss = { viewModel.dismissFirstTimeSetup() },
+                                    onOpenTutorial = {
+                                        viewModel.dismissFirstTimeSetup()
+                                        viewModel.requestShowTutorial()
+                                    }
                                 )
                             } else if (showTutorial) {
                                 TutorialDialog(onDismiss = { viewModel.dismissTutorial() })

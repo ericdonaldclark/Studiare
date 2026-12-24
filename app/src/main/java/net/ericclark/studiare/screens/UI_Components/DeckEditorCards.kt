@@ -226,7 +226,12 @@ fun CardEditor(
     onDelete: () -> Unit,
     onKnownClick: () -> Unit,
     onPinClick: () -> Unit,
-    /** Null hides the overflow menu entirely — used by [net.ericclark.studiare.screens.Dialogs.CardEditDialog]'s Create mode, where there's no saved card yet to clone or move. */
+    /** When non-null (Bulk Editor), moves Pin/Unpin into the overflow menu and puts a View Full
+     * Screen button in Pin's former top-bar slot. */
+    onViewFullScreen: (() -> Unit)? = null,
+    /** Null hides the overflow menu entirely (unless Pin is placed there via [onViewFullScreen]) —
+     * used by [net.ericclark.studiare.screens.Dialogs.CardEditDialog]'s Create mode, where there's
+     * no saved card yet to clone or move. */
     onCloneClick: (() -> Unit)? = null,
     onMoveClick: (() -> Unit)? = null,
     onUseTemplateClick: (() -> Unit)? = null,
@@ -261,7 +266,8 @@ fun CardEditor(
      * added" entrance animation, which was otherwise growing the scroll-pinned last card's height
      * mid-animation and reading as that card visibly jumping right after opening the screen.
      * Fields added afterward (via the "+" button, once this is already true) still animate in. */
-    playNoteEntranceAnimations: Boolean = true
+    playNoteEntranceAnimations: Boolean = true,
+    coachTipController: CoachTipController? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     val context = LocalContext.current
@@ -305,28 +311,47 @@ fun CardEditor(
                     )
                 }
                 Spacer(Modifier.width(iconSpacing))
-                val pinInteractionSource = remember { MutableInteractionSource() }
                 val isPinned = cardState.isPinned.value
-                TooltipIconButton(
-                    description = if (isPinned) getText(R.string.mark_as_not_pinned) else getText(R.string.mark_as_pinned),
-                    onClick = onPinClick,
-                    enabled = canDelete,
-                    interactionSource = pinInteractionSource,
-                    modifier = Modifier.pressSquish(pinInteractionSource, 0.85f)
-                ) {
-                    Icon(
-                        imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                        contentDescription = if (isPinned) getText(R.string.mark_as_not_pinned) else getText(R.string.mark_as_pinned),
-                        // See the Delete icon's tint comment above for why disabled isn't a dimmed
-                        // onSurface — but the enabled-and-unpinned case already uses plain
-                        // onSurfaceVariant below, so disabled needs its own dimming (0.6 alpha,
-                        // not 0.38) to still read as visually distinct from it while staying
-                        // legible in both themes.
-                        tint = if (!canDelete) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                            else if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                val movePinToOverflow = onViewFullScreen != null
+                if (onViewFullScreen != null) {
+                    val viewInteractionSource = remember { MutableInteractionSource() }
+                    TooltipIconButton(
+                        description = getText(R.string.view_full_screen),
+                        onClick = onViewFullScreen,
+                        enabled = canDelete,
+                        interactionSource = viewInteractionSource,
+                        modifier = Modifier.pressSquish(viewInteractionSource, 0.85f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.OpenInFull,
+                            contentDescription = getText(R.string.view_full_screen),
+                            tint = if (canDelete) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                        )
+                    }
+                } else {
+                    val pinInteractionSource = remember { MutableInteractionSource() }
+                    TooltipIconButton(
+                        description = if (isPinned) getText(R.string.mark_as_not_pinned) else getText(R.string.mark_as_pinned),
+                        onClick = onPinClick,
+                        enabled = canDelete,
+                        interactionSource = pinInteractionSource,
+                        modifier = Modifier.pressSquish(pinInteractionSource, 0.85f)
+                    ) {
+                        Icon(
+                            imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                            contentDescription = if (isPinned) getText(R.string.mark_as_not_pinned) else getText(R.string.mark_as_pinned),
+                            // See the Delete icon's tint comment above for why disabled isn't a dimmed
+                            // onSurface — but the enabled-and-unpinned case already uses plain
+                            // onSurfaceVariant below, so disabled needs its own dimming (0.6 alpha,
+                            // not 0.38) to still read as visually distinct from it while staying
+                            // legible in both themes.
+                            tint = if (!canDelete) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                else if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                if (onCloneClick != null || onMoveClick != null || onUseTemplateClick != null || onClearDataClick != null) {
+                if (movePinToOverflow || onCloneClick != null || onMoveClick != null || onUseTemplateClick != null || onClearDataClick != null) {
                     Spacer(Modifier.width(iconSpacing))
                     var showOverflowMenu by remember { mutableStateOf(false) }
                     Box {
@@ -343,6 +368,19 @@ fun CardEditor(
                             )
                         }
                         DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
+                            if (movePinToOverflow) {
+                                DropdownMenuItem(
+                                    text = { Text(if (isPinned) getText(R.string.mark_as_not_pinned) else getText(R.string.mark_as_pinned)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                            contentDescription = null,
+                                            tint = if (isPinned) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current
+                                        )
+                                    },
+                                    onClick = { showOverflowMenu = false; onPinClick() }
+                                )
+                            }
                             if (onCloneClick != null) {
                                 DropdownMenuItem(
                                     text = { Text(getText(R.string.clone)) },
@@ -398,10 +436,18 @@ fun CardEditor(
                             onOpenRichTextEditor("front", cardState.frontRichTextInfo.value ?: cardState.front.value, "Edit Front (Rich Text)")
                         },
                         actionIcon = {
-                            TooltipIconButton(description = getText(R.string.add_front_note), onClick = {
-                                cardState.frontNotes.value = cardState.frontNotes.value + NoteField(name = "", content = "", type = MediaType.PLAIN_TEXT)
-                            }) {
-                                Icon(Icons.Default.Add, contentDescription = getText(R.string.add_front_note), tint = MaterialTheme.colorScheme.primary)
+                            CoachTooltipAnchor(
+                                stepId = "card_editor_extra_fields",
+                                controller = coachTipController,
+                                positioning = androidx.compose.material3.TooltipAnchorPosition.Below,
+                                highlightShape = CircleShape,
+                                highlightContainerAlpha = 0.4f
+                            ) {
+                                TooltipIconButton(description = getText(R.string.add_front_note), onClick = {
+                                    cardState.frontNotes.value = cardState.frontNotes.value + NoteField(name = "", content = "", type = MediaType.PLAIN_TEXT)
+                                }) {
+                                    Icon(Icons.Default.Add, contentDescription = getText(R.string.add_front_note), tint = MaterialTheme.colorScheme.primary)
+                                }
                             }
                         },
                         normalizationType = normalizationType,

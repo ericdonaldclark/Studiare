@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
@@ -86,7 +87,8 @@ private enum class PlaygroundExperiment(val label: String) {
     ABOUT_REDESIGN("About Redesign"),
     PICK_AND_CHOOSE_REDESIGN("Pick & Choose Redesign"),
     COLUMN_LAYOUT("Column Layout"),
-    HORIZONTAL_TREE("Horizontal Tree")
+    HORIZONTAL_TREE("Horizontal Tree"),
+    RICH_TOOLTIPS("Rich Tooltips")
 }
 
 @Composable
@@ -131,6 +133,7 @@ fun UiPlaygroundScreen(navController: NavController, viewModel: FlashcardViewMod
                 PlaygroundExperiment.PICK_AND_CHOOSE_REDESIGN -> PickAndChooseRedesignPlayground()
                 PlaygroundExperiment.COLUMN_LAYOUT -> ColumnLayoutPlayground()
                 PlaygroundExperiment.HORIZONTAL_TREE -> HorizontalTreePlayground()
+                PlaygroundExperiment.RICH_TOOLTIPS -> RichTooltipsPlayground()
             }
         }
     }
@@ -2382,5 +2385,419 @@ private fun HorizontalTreeBranchLayout(
                 placeable.placeRelative(x = childX, y = childYs[index])
             }
         }
+    }
+}
+
+private data class PlaygroundRichTip(
+    val id: String,
+    val title: String,
+    val body: String
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RichTooltipsPlayground() {
+    val dimensions = LocalStudiareDimensions.current
+    val allTips = remember {
+        listOf(
+            PlaygroundRichTip(
+                id = "collections",
+                title = "Switch Collections",
+                body = "Tap the header to filter your decks by collection or manage custom collections."
+            ),
+            PlaygroundRichTip(
+                id = "search",
+                title = "Universal Search",
+                body = "Find decks, sets, cards, settings, and guide topics from one place."
+            ),
+            PlaygroundRichTip(
+                id = "options",
+                title = "Layout & Sort Options",
+                body = "Open the side panel to switch between Tiles and Tree views, adjust columns, or sort decks."
+            ),
+            PlaygroundRichTip(
+                id = "fab",
+                title = "Create or Import Decks",
+                body = "Tap + to create a new deck, import from Anki, CSV, or JSON, or export backups."
+            )
+        )
+    }
+
+    var singleTipMode by remember { mutableStateOf(false) }
+    val activeTips = if (singleTipMode) listOf(allTips.first()) else allTips
+    var activeStepIndex by remember { mutableStateOf<Int?>(0) }
+    var dismissedAll by remember { mutableStateOf(false) }
+    var replayNonce by remember { mutableIntStateOf(0) }
+
+    fun restart() {
+        dismissedAll = false
+        activeStepIndex = 0
+        replayNonce++
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(dimensions.paddingLarge),
+        verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
+    ) {
+        // Playground controls
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            FilterChip(
+                selected = !singleTipMode,
+                onClick = {
+                    singleTipMode = false
+                    restart()
+                },
+                label = { Text("4-Step Sequence") },
+                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+            )
+            FilterChip(
+                selected = singleTipMode,
+                onClick = {
+                    singleTipMode = true
+                    restart()
+                },
+                label = { Text("Single Tip") },
+                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+            )
+            Spacer(Modifier.weight(1f))
+            FilledTonalButton(
+                onClick = { restart() },
+                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Restart Tips")
+            }
+        }
+
+        val statusText = when {
+            dismissedAll -> "Status: Dismissed all (would turn off in-app tips)"
+            activeStepIndex == null -> "Status: Completed"
+            else -> "Status: Showing tip ${activeStepIndex!! + 1} of ${activeTips.size}"
+        }
+        Text(
+            text = statusText,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        // Mock Home-screen surface hosting the 4 anchored controls
+        Surface(
+            shape = RoundedCornerShape(dimensions.cornerRadiusLarge),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Mock top app bar
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        tonalElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                        ) {
+                            // Step 0: Collection switcher (centered)
+                            Box(modifier = Modifier.align(Alignment.Center)) {
+                                PlaygroundCoachTooltipAnchor(
+                                    tip = activeTips.getOrNull(0),
+                                    stepIndex = 0,
+                                    totalSteps = activeTips.size,
+                                    isActive = !dismissedAll && activeStepIndex == 0,
+                                    replayNonce = replayNonce,
+                                    positioning = TooltipAnchorPosition.Below,
+                                    onPrevious = { activeStepIndex = ((activeStepIndex ?: 0) - 1).coerceAtLeast(0) },
+                                    onNext = {
+                                        val next = (activeStepIndex ?: 0) + 1
+                                        activeStepIndex = if (next < activeTips.size) next else null
+                                    },
+                                    onDismissAll = {
+                                        dismissedAll = true
+                                        activeStepIndex = null
+                                    }
+                                ) { highlighted ->
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (highlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent,
+                                        border = if (highlighted) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "All Decks",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Icon(Icons.Default.ArrowDropDown, contentDescription = null)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Steps 1 & 2: Search & Options buttons on trailing edge
+                            Row(
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                PlaygroundCoachTooltipAnchor(
+                                    tip = activeTips.getOrNull(1),
+                                    stepIndex = 1,
+                                    totalSteps = activeTips.size,
+                                    isActive = !dismissedAll && activeStepIndex == 1,
+                                    replayNonce = replayNonce,
+                                    positioning = TooltipAnchorPosition.Below,
+                                    onPrevious = { activeStepIndex = 0 },
+                                    onNext = {
+                                        val next = 2
+                                        activeStepIndex = if (next < activeTips.size) next else null
+                                    },
+                                    onDismissAll = {
+                                        dismissedAll = true
+                                        activeStepIndex = null
+                                    }
+                                ) { highlighted ->
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (highlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else Color.Transparent,
+                                        border = if (highlighted) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+                                    ) {
+                                        IconButton(onClick = {}) {
+                                            Icon(Icons.Default.Search, contentDescription = null)
+                                        }
+                                    }
+                                }
+
+                                PlaygroundCoachTooltipAnchor(
+                                    tip = activeTips.getOrNull(2),
+                                    stepIndex = 2,
+                                    totalSteps = activeTips.size,
+                                    isActive = !dismissedAll && activeStepIndex == 2,
+                                    replayNonce = replayNonce,
+                                    positioning = TooltipAnchorPosition.Below,
+                                    onPrevious = { activeStepIndex = 1 },
+                                    onNext = {
+                                        val next = 3
+                                        activeStepIndex = if (next < activeTips.size) next else null
+                                    },
+                                    onDismissAll = {
+                                        dismissedAll = true
+                                        activeStepIndex = null
+                                    }
+                                ) { highlighted ->
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (highlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else Color.Transparent,
+                                        border = if (highlighted) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
+                                    ) {
+                                        IconButton(onClick = {}) {
+                                            Icon(Icons.Default.Tune, contentDescription = null)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Neutral placeholder deck tiles
+                    androidx.compose.foundation.layout.FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(dimensions.paddingLarge),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        repeat(4) {
+                            Surface(
+                                shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier
+                                    .width(200.dp)
+                                    .height(104.dp)
+                            ) {}
+                        }
+                    }
+                }
+
+                // Step 3: Add Deck FAB in bottom-right corner
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(dimensions.paddingLarge)
+                ) {
+                    PlaygroundCoachTooltipAnchor(
+                        tip = activeTips.getOrNull(3),
+                        stepIndex = 3,
+                        totalSteps = activeTips.size,
+                        isActive = !dismissedAll && activeStepIndex == 3,
+                        replayNonce = replayNonce,
+                        positioning = TooltipAnchorPosition.Above,
+                        onPrevious = { activeStepIndex = 2 },
+                        onNext = { activeStepIndex = null },
+                        onDismissAll = {
+                            dismissedAll = true
+                            activeStepIndex = null
+                        }
+                    ) { highlighted ->
+                        Surface(
+                            shape = RoundedCornerShape(dimensions.cornerRadiusLarge),
+                            border = if (highlighted) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                            color = Color.Transparent,
+                            modifier = Modifier.padding(if (highlighted) 2.dp else 0.dp)
+                        ) {
+                            FloatingActionButton(
+                                onClick = {},
+                                shape = RoundedCornerShape(dimensions.cornerRadiusLarge)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaygroundCoachTooltipAnchor(
+    tip: PlaygroundRichTip?,
+    stepIndex: Int,
+    totalSteps: Int,
+    isActive: Boolean,
+    replayNonce: Int,
+    positioning: TooltipAnchorPosition,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onDismissAll: () -> Unit,
+    content: @Composable (highlighted: Boolean) -> Unit
+) {
+    val tooltipState = rememberTooltipState(initialIsVisible = false, isPersistent = true)
+
+    LaunchedEffect(isActive, replayNonce) {
+        if (isActive && tip != null) {
+            tooltipState.show()
+        } else {
+            tooltipState.dismiss()
+        }
+    }
+
+    val showTooltip = isActive && tip != null
+    val tooltipShape = TooltipDefaults.richTooltipContainerShape
+    val tooltipColors = TooltipDefaults.richTooltipColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        actionContentColor = MaterialTheme.colorScheme.primary
+    )
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
+            positioning = positioning,
+            spacingBetweenTooltipAndAnchor = 8.dp
+        ),
+        tooltip = {
+            if (tip != null) {
+                RichTooltip(
+                    modifier = Modifier.border(
+                        width = 1.5.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                        shape = tooltipShape
+                    ),
+                    caretShape = TooltipDefaults.caretShape(),
+                    shape = tooltipShape,
+                    colors = tooltipColors,
+                    tonalElevation = 6.dp,
+                    shadowElevation = 12.dp,
+                    title = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = tip.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (totalSteps > 1) {
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = "${stepIndex + 1} of $totalSteps",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    },
+                    action = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    tooltipState.dismiss()
+                                    onDismissAll()
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text("Dismiss all")
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (totalSteps > 1) {
+                                TextButton(
+                                    onClick = onPrevious,
+                                    enabled = stepIndex > 0,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text("Previous")
+                                }
+                                TextButton(
+                                    onClick = {
+                                        if (stepIndex == totalSteps - 1) tooltipState.dismiss()
+                                        onNext()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(if (stepIndex == totalSteps - 1) "Done" else "Next")
+                                }
+                            } else {
+                                TextButton(
+                                    onClick = {
+                                        tooltipState.dismiss()
+                                        onNext()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text("Got it")
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text(text = tip.body, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        state = tooltipState,
+        enableUserInput = false
+    ) {
+        content(showTooltip && tooltipState.isVisible)
     }
 }

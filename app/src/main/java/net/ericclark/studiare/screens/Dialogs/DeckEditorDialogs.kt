@@ -109,7 +109,8 @@ fun CardEditDialog(
     mode: CardEditDialogMode,
     onCancel: () -> Unit,
     normalizationType: NormalizationType = NormalizationType.NONE,
-    textCorrections: TextCorrectionSettings = TextCorrectionSettings()
+    textCorrections: TextCorrectionSettings = TextCorrectionSettings(),
+    coachTipController: net.ericclark.studiare.screens.UI_Components.CoachTipController? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     val dialogSnackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
@@ -202,7 +203,8 @@ fun CardEditDialog(
                             coroutineScope = coroutineScope,
                             showInfoButton = false,
                             normalizationType = normalizationType,
-                            textCorrections = textCorrections
+                            textCorrections = textCorrections,
+                            coachTipController = coachTipController
                         )
                     }
 

@@ -38,8 +38,10 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -92,7 +94,8 @@ import net.ericclark.studiare.ui.theme.pressSquish
 @Composable
 fun FirstTimeSetupDialog(
     viewModel: FlashcardViewModel,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenTutorial: () -> Unit
 ) {
     val dimensions = LocalStudiareDimensions.current
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
@@ -103,6 +106,10 @@ fun FirstTimeSetupDialog(
     val themeMode by viewModel.themeMode.collectAsState()
     val useSystemTheme by viewModel.useSystemTheme.collectAsState()
     val spacingMode by viewModel.spacingMode.collectAsState()
+    val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
+    val inAppTipsEnabled = seenInAppTipGroups?.let { seen ->
+        !FlashcardViewModel.ALL_IN_APP_TIP_GROUPS.all { it in seen }
+    } ?: true
     val currentViewModeInt by viewModel.deckViewMode.collectAsState()
     val currentViewMode = if (currentViewModeInt == 1) DeckViewMode.TREE else DeckViewMode.GRID
     val treeLayoutPrefState by viewModel.treeLayoutModeState.collectAsState()
@@ -122,13 +129,23 @@ fun FirstTimeSetupDialog(
     var initialUseSystemTheme by remember { mutableStateOf(useSystemTheme) }
     var initialThemeMode by remember { mutableIntStateOf(themeMode) }
     var initialSpacingMode by remember { mutableIntStateOf(spacingMode) }
+    var initialShowInAppTips by remember { mutableStateOf(inAppTipsEnabled) }
     var initialDeckViewModeInt by remember { mutableIntStateOf(currentViewModeInt) }
     var initialTreeLayoutMode by remember { mutableStateOf(resolvedTreeLayoutMode) }
-    LaunchedEffect(useSystemTheme, themeMode, spacingMode, currentViewModeInt, resolvedTreeLayoutMode, hasUserEdited) {
+    LaunchedEffect(
+        useSystemTheme,
+        themeMode,
+        spacingMode,
+        inAppTipsEnabled,
+        currentViewModeInt,
+        resolvedTreeLayoutMode,
+        hasUserEdited
+    ) {
         if (!hasUserEdited) {
             initialUseSystemTheme = useSystemTheme
             initialThemeMode = themeMode
             initialSpacingMode = spacingMode
+            initialShowInAppTips = inAppTipsEnabled
             initialDeckViewModeInt = currentViewModeInt
             initialTreeLayoutMode = resolvedTreeLayoutMode
         }
@@ -137,6 +154,7 @@ fun FirstTimeSetupDialog(
         useSystemTheme != initialUseSystemTheme ||
             themeMode != initialThemeMode ||
             spacingMode != initialSpacingMode ||
+            inAppTipsEnabled != initialShowInAppTips ||
             currentViewModeInt != initialDeckViewModeInt ||
             resolvedTreeLayoutMode != initialTreeLayoutMode
         )
@@ -418,6 +436,36 @@ fun FirstTimeSetupDialog(
                     }
 
                     @Composable
+                    fun InAppTipsSection() {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = getText(R.string.setup_in_app_tips),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = getText(R.string.setup_in_app_tips_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            StudiareSwitch(
+                                checked = inAppTipsEnabled,
+                                onCheckedChange = { enabled ->
+                                    hasUserEdited = true
+                                    if (enabled) viewModel.resetInAppTips() else viewModel.dismissAllInAppTips()
+                                }
+                            )
+                        }
+                    }
+
+                    @Composable
                     fun ChangeLaterInfoCard() {
                         Surface(
                             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
@@ -519,6 +567,7 @@ fun FirstTimeSetupDialog(
                                     HorizontalDivider()
                                     SpacingSection()
                                     HorizontalDivider()
+                                    InAppTipsSection()
                                     ChangeLaterInfoCard()
                                 }
                                 Column(
@@ -534,6 +583,8 @@ fun FirstTimeSetupDialog(
                             SpacingSection()
                             HorizontalDivider()
                             HomeLayoutSection()
+                            HorizontalDivider()
+                            InAppTipsSection()
                             ChangeLaterInfoCard()
                         }
                     }
@@ -542,10 +593,9 @@ fun FirstTimeSetupDialog(
                     HorizontalDivider()
                     Spacer(Modifier.height(dimensions.spacingSmall))
 
-                    // Footer buttons
+                    // Footer buttons: Reset on the left, secondary Tutorial + primary Get Started on the right.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(
@@ -553,12 +603,24 @@ fun FirstTimeSetupDialog(
                                 viewModel.setUseSystemTheme(initialUseSystemTheme)
                                 viewModel.setThemeMode(initialThemeMode)
                                 viewModel.setSpacingMode(initialSpacingMode)
+                                if (initialShowInAppTips) viewModel.resetInAppTips() else viewModel.dismissAllInAppTips()
                                 viewModel.setDeckViewMode(initialDeckViewModeInt)
                                 viewModel.setTreeLayoutMode(initialTreeLayoutMode)
                             },
                             enabled = hasChanges
                         ) {
                             Text(getText(R.string.reset))
+                        }
+                        Spacer(Modifier.weight(1f))
+                        FilledTonalButton(
+                            onClick = onOpenTutorial,
+                            shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        ) {
+                            Text(getText(R.string.setup_tutorial_button))
                         }
                         Spacer(Modifier.width(8.dp))
                         Button(

@@ -76,7 +76,9 @@ internal fun SessionTileCarousel(
     onPin: (ActiveSession, String) -> Unit,
     onUnpin: (ActiveSession) -> Unit,
     onRename: (ActiveSession, String?) -> Unit,
-    selection: SelectionController
+    selection: SelectionController,
+    coachTipController: CoachTipController? = null,
+    anchorSessionId: String? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = dimensions.paddingSmall)) {
@@ -111,7 +113,8 @@ internal fun SessionTileCarousel(
                         selected = selection.isSelected("session-${session.id}"),
                         selectionMode = selection.inSelectionMode,
                         onToggleSelect = { selection.toggle("session-${session.id}") },
-                        onLongClick = { selection.enterWith("session-${session.id}") }
+                        onLongClick = { selection.enterWith("session-${session.id}") },
+                        coachTipController = if (anchorSessionId != null && session.id == anchorSessionId) coachTipController else null
                     )
                 }
             }
@@ -144,7 +147,9 @@ internal fun SessionTileGrid(
     onPin: (ActiveSession, String) -> Unit,
     onUnpin: (ActiveSession) -> Unit,
     onRename: (ActiveSession, String?) -> Unit,
-    selection: SelectionController
+    selection: SelectionController,
+    coachTipController: CoachTipController? = null,
+    anchorSessionId: String? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     FlowRow(
@@ -175,7 +180,8 @@ internal fun SessionTileGrid(
                     selected = selection.isSelected("session-${session.id}"),
                     selectionMode = selection.inSelectionMode,
                     onToggleSelect = { selection.toggle("session-${session.id}") },
-                    onLongClick = { selection.enterWith("session-${session.id}") }
+                    onLongClick = { selection.enterWith("session-${session.id}") },
+                    coachTipController = if (anchorSessionId != null && session.id == anchorSessionId) coachTipController else null
                 )
             }
         }
@@ -204,7 +210,8 @@ internal fun PresetCarousel(
     onChangeDeckSave: (SessionPreset, String) -> Unit,
     onChangeDeckPinAsNew: (SessionPreset, String, String?) -> Unit,
     modifier: Modifier = Modifier,
-    selection: SelectionController
+    selection: SelectionController,
+    coachTipController: CoachTipController? = null
 ) {
     if (presets.isEmpty()) return
     val dimensions = LocalStudiareDimensions.current
@@ -217,7 +224,7 @@ internal fun PresetCarousel(
             horizontalArrangement = Arrangement.spacedBy(dimensions.spacingMedium),
             contentPadding = PaddingValues(horizontal = dimensions.paddingSmall)
         ) {
-            itemsIndexed(items = presets, key = { _, preset -> preset.id }) { _, preset ->
+            itemsIndexed(items = presets, key = { _, preset -> preset.id }) { index, preset ->
                 Box(modifier = Modifier.width(360.dp)) {
                     SessionPresetCard(
                         preset = preset,
@@ -234,7 +241,8 @@ internal fun PresetCarousel(
                         selected = selection.isSelected("preset-${preset.id}"),
                         selectionMode = selection.inSelectionMode,
                         onToggleSelect = { selection.toggle("preset-${preset.id}") },
-                        onLongClick = { selection.enterWith("preset-${preset.id}") }
+                        onLongClick = { selection.enterWith("preset-${preset.id}") },
+                        coachTipController = if (index == 0) coachTipController else null
                     )
                 }
             }
@@ -310,7 +318,8 @@ fun SessionTile(
     selected: Boolean = false,
     selectionMode: Boolean = false,
     onToggleSelect: () -> Unit = {},
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    coachTipController: CoachTipController? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     var showMenu by remember { mutableStateOf(false) }
@@ -438,8 +447,16 @@ fun SessionTile(
                         Icon(Icons.Default.Info, contentDescription = getText(R.string.session_info), tint = MaterialTheme.colorScheme.secondary)
                     }
                     Box {
-                        TooltipIconButton(description = getText(R.string.session_options), onClick = { showMenu = true }, modifier = Modifier.size(36.dp)) {
-                            Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.session_options))
+                        CoachTooltipAnchor(
+                            stepId = "study_hub_session_menu",
+                            controller = coachTipController,
+                            positioning = androidx.compose.material3.TooltipAnchorPosition.Below,
+                            highlightShape = androidx.compose.foundation.shape.CircleShape,
+                            highlightContainerAlpha = 0.4f
+                        ) {
+                            TooltipIconButton(description = getText(R.string.session_options), onClick = { showMenu = true }, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.session_options))
+                            }
                         }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             DropdownMenuItem(text = { Text(getText(R.string.copy)) }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) }, onClick = { onCopy(); showMenu = false }, modifier = Modifier.defaultMinSize(minHeight = 56.dp))
@@ -658,7 +675,8 @@ fun SessionPresetCard(
     selected: Boolean = false,
     selectionMode: Boolean = false,
     onToggleSelect: () -> Unit = {},
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    coachTipController: CoachTipController? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
 
@@ -703,8 +721,16 @@ fun SessionPresetCard(
     // line, so the menu sits on that same row instead of alone above it with nothing beside it.
     val overflowMenu: @Composable () -> Unit = {
         Box {
-            TooltipIconButton(description = getText(R.string.session_options), onClick = { showMenu = true }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.session_options))
+            CoachTooltipAnchor(
+                stepId = "study_hub_preset_menu",
+                controller = coachTipController,
+                positioning = androidx.compose.material3.TooltipAnchorPosition.Below,
+                highlightShape = androidx.compose.foundation.shape.CircleShape,
+                highlightContainerAlpha = 0.4f
+            ) {
+                TooltipIconButton(description = getText(R.string.session_options), onClick = { showMenu = true }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.session_options))
+                }
             }
             DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                 DropdownMenuItem(
