@@ -84,11 +84,12 @@ internal fun computeDecksColumnSnapWidths(
     screenWidth: Dp,
     dimensions: StudiareDimensions,
     minPaneWidth: Dp = 320.dp,
-    dividerThickness: Dp = DividerDefaults.Thickness
+    dividerThickness: Dp = DividerDefaults.Thickness,
+    columnTileWidth: Dp = dimensions.deckTileWidth
 ): List<Dp> = buildList {
     var k = 1
     while (true) {
-        val width = dimensions.deckTileWidth * k +
+        val width = columnTileWidth * k +
             dimensions.spacingLarge * (k - 1) +
             dimensions.paddingLarge * 2
         if (screenWidth - dividerThickness - width < minPaneWidth) break

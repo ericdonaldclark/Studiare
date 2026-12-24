@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -55,6 +56,89 @@ import androidx.compose.material3.SplitButtonDefaults
 import androidx.navigation.NavController
 import androidx.compose.runtime.livedata.observeAsState
 import net.ericclark.studiare.screens.Dialogs.studyRouteFor
+
+/**
+ * Live content-measured sizing thresholds for [DeckListItem] and [SetListItem] at the current
+ * locale, density, typography, and font scale. Measuring the localized strings ("Study", "N Sets",
+ * "M Cards") via [androidx.compose.ui.text.rememberTextMeasurer] prevents wrapping/clipping in
+ * longer translations or larger system font scales without forcing oversized fixed card widths.
+ */
+internal data class DeckTileMetrics(
+    val studySplitWidth: Dp,
+    val setsPillWidth: Dp,
+    val fullActionsDeckWidth: Dp,
+    val minDeckTileWidth: Dp,
+    val minSetTileWidth: Dp
+)
+
+@Composable
+internal fun rememberDeckTileMetrics(dimensions: StudiareDimensions): DeckTileMetrics {
+    val density = LocalDensity.current
+    val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val studyText = getText(R.string.study)
+    val sampleSetsText = stringResource(R.string.sets_count_simple, 99)
+    val sampleCardsText = pluralStringResource(R.plurals.cards_count, 999, 999)
+    val studyLabelStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+    val setsLabelStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+    val cardsLabelStyle = MaterialTheme.typography.labelSmall
+
+    return remember(
+        dimensions,
+        density,
+        studyText,
+        sampleSetsText,
+        sampleCardsText,
+        studyLabelStyle,
+        setsLabelStyle,
+        cardsLabelStyle
+    ) {
+        val studyTextWidthDp = with(density) {
+            textMeasurer.measure(
+                text = studyText,
+                style = studyLabelStyle,
+                maxLines = 1,
+                softWrap = false
+            ).size.width.toDp()
+        }
+        val setsTextWidthDp = with(density) {
+            textMeasurer.measure(
+                text = sampleSetsText,
+                style = setsLabelStyle,
+                maxLines = 1,
+                softWrap = false
+            ).size.width.toDp()
+        }
+        val cardsTextWidthDp = with(density) {
+            textMeasurer.measure(
+                text = sampleCardsText,
+                style = cardsLabelStyle,
+                maxLines = 1,
+                softWrap = false
+            ).size.width.toDp()
+        }
+
+        // Leading button (16dp start + 12dp end padding + 20dp icon + 8dp spacing + label + 4dp safety)
+        // + 2dp split gap + 48dp trailing chevron button.
+        val studySplitWidth = 60.dp + studyTextWidthDp + 2.dp + 48.dp
+        // 12dp start + 16dp tree icon + 6dp gap + widest pill text line + 12dp end.
+        val setsPillWidth = 46.dp + maxOf(setsTextWidthDp, cardsTextWidthDp)
+        val cardHorizontalPadding = dimensions.paddingMedium.coerceAtLeast(dimensions.cornerRadiusMedium) * 2
+
+        val fullActionsDeckWidth = cardHorizontalPadding + 144.dp + dimensions.spacingSmall + studySplitWidth
+        val compactActionsDeckWidth = cardHorizontalPadding + 96.dp + dimensions.spacingSmall + studySplitWidth
+        val minTopRowDeckWidth = cardHorizontalPadding + 112.dp + dimensions.spacingSmall + setsPillWidth
+        val minDeckTileWidth = maxOf(compactActionsDeckWidth, minTopRowDeckWidth)
+        val minSetTileWidth = maxOf(dimensions.setTileWidth, cardHorizontalPadding + studySplitWidth + 4.dp)
+
+        DeckTileMetrics(
+            studySplitWidth = studySplitWidth,
+            setsPillWidth = setsPillWidth,
+            fullActionsDeckWidth = fullActionsDeckWidth,
+            minDeckTileWidth = minDeckTileWidth,
+            minSetTileWidth = minSetTileWidth
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,8 +179,10 @@ fun DeckListItem(
 
     val density = LocalDensity.current
     val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val tileMetrics = rememberDeckTileMetrics(dimensions)
     val mediumStyle = MaterialTheme.typography.headlineMedium.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph)
     val smallStyle = MaterialTheme.typography.headlineSmall.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph)
+    val compactTitleStyle = MaterialTheme.typography.titleLarge.copy(hyphens = Hyphens.Auto, lineBreak = LineBreak.Paragraph)
     // The reference — "the card size this tile already has today" — is Headline Small's own
     // 3-line height (2 * its line height; see the Playground's doc comment for the full
     // derivation of why 2x, not 3x, is the right reference), computed analytically from font
@@ -210,14 +296,24 @@ fun DeckListItem(
                     // (render at the larger size, then resize/rewrap down to Small a frame or two
                     // later) whenever a long title didn't fit Medium, confirmed on-device.
                     val maxWidthPx = with(density) { maxWidth.roundToPx() }
-                    val nameStyle = remember(titleText, maxWidthPx, mediumStyle, smallStyle) {
+                    val nameStyle = remember(titleText, maxWidthPx, mediumStyle, smallStyle, compactTitleStyle) {
                         val mediumFits = !textMeasurer.measure(
                             text = titleText,
                             style = mediumStyle,
                             maxLines = 3,
                             constraints = Constraints(maxWidth = maxWidthPx)
                         ).hasVisualOverflow
-                        if (mediumFits) mediumStyle else smallStyle
+                        if (mediumFits) {
+                            mediumStyle
+                        } else {
+                            val smallFits = !textMeasurer.measure(
+                                text = titleText,
+                                style = smallStyle,
+                                maxLines = 3,
+                                constraints = Constraints(maxWidth = maxWidthPx)
+                            ).hasVisualOverflow
+                            if (smallFits) smallStyle else compactTitleStyle
+                        }
                     }
                     if (fullPathTooltip != null) {
                         // Generations were skipped in titleText (e.g. "Nouns...Set 1") — always
@@ -286,12 +382,16 @@ fun DeckListItem(
                                     stringResource(R.string.sets_count_simple, setsCount),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                                 Text(
                                     pluralStringResource(R.plurals.cards_count, deck.totalCards, deck.totalCards),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -320,98 +420,136 @@ fun DeckListItem(
             Spacer(Modifier.height(dimensions.spacingSmall))
             Spacer(Modifier.height(gap))
 
-            // One line: the Study button never wraps. The flexible spacer on the left is what gives way on a
-            // narrow tile, so the space before the edit icon shrinks first.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Spacer(Modifier.weight(1f))
-                val editInteractionSource = remember { MutableInteractionSource() }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                TooltipIconButton(description = getText(R.string.edit),
-                    onClick = onEdit,
-                    interactionSource = editInteractionSource,
-                    modifier = Modifier.pressSquish(editInteractionSource, 0.85f)
-                ) {
-                    Icon(
-                        Icons.Default.Edit,
-                        getText(R.string.edit),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            // One line: the Study split button never wraps. When the card is too narrow for all
+            // three secondary icon buttons alongside the localized Study split button, Pin and
+            // Delete collapse into an overflow menu while Edit stays directly accessible.
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val pinLabel = if (deck.deck.parentDeckId == null) {
+                    if (deck.deck.isPinned) getText(R.string.unpin_deck) else getText(R.string.pin_deck)
+                } else {
+                    if (deck.deck.isPinned) getText(R.string.unpin_set) else getText(R.string.pin_set)
                 }
-
-                if (onTogglePin != null) {
-                    val pinInteractionSource = remember { MutableInteractionSource() }
-                    val pinTint by animateColorAsState(
-                        targetValue = if (deck.deck.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                        label = "pinColor"
-                    )
-                    val pinLabel = if (deck.deck.parentDeckId == null) {
-                        if (deck.deck.isPinned) getText(R.string.unpin_deck) else getText(R.string.pin_deck)
-                    } else {
-                        if (deck.deck.isPinned) getText(R.string.unpin_set) else getText(R.string.pin_set)
-                    }
-                    TooltipIconButton(
-                        description = pinLabel,
-                        onClick = onTogglePin,
-                        interactionSource = pinInteractionSource,
-                        modifier = Modifier.pressSquish(pinInteractionSource, 0.85f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PushPin,
-                            contentDescription = pinLabel,
-                            tint = pinTint
-                        )
-                    }
-                }
-
-                val deleteInteractionSource = remember { MutableInteractionSource() }
-                TooltipIconButton(description = getText(R.string.delete),
-                    onClick = onDelete,
-                    interactionSource = deleteInteractionSource,
-                    modifier = Modifier.pressSquish(deleteInteractionSource, 0.85f)
-                ) {
-                    Icon(
-                        Icons.Default.Delete,
-                        getText(R.string.delete),
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                }
-                }
-                StudySplitButton(
-                    onStudyMain = { onStudy(null) },
-                    onResumeSession = activeSession?.let { session -> { onResumeSession(session) } },
-                    onRestartSession = activeSession?.let { session -> { onRestartSession(session) } },
-                    onCreateSession = onCreateSession,
-                    enabled = deck.totalCards > 0,
+                val pinTint by animateColorAsState(
+                    targetValue = if (deck.deck.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                    label = "pinColor"
                 )
-                /*
-                val studyInteractionSource = remember { MutableInteractionSource() }
-                val isStudyPressed by studyInteractionSource.collectIsPressedAsState()
-                val studyScale by animateFloatAsState(
-                    targetValue = if (isStudyPressed) 0.95f else 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "studySquish"
-                )
-                Button(
-                    onClick = onStudy,
-                    interactionSource = studyInteractionSource,
-                    modifier = Modifier.scale(studyScale),
-                    enabled = deck.cards.isNotEmpty(),
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-                    shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                val fullRowNeededWidth = 144.dp + dimensions.spacingSmall + tileMetrics.studySplitWidth
+                val collapseSecondaryActions = onTogglePin != null && maxWidth < fullRowNeededWidth
+                var showDeckOverflow by remember { mutableStateOf(false) }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(getText(R.string.study))
+                    Spacer(Modifier.weight(1f))
+                    val editInteractionSource = remember { MutableInteractionSource() }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TooltipIconButton(
+                            description = getText(R.string.edit),
+                            onClick = onEdit,
+                            interactionSource = editInteractionSource,
+                            modifier = Modifier.pressSquish(editInteractionSource, 0.85f)
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                getText(R.string.edit),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (collapseSecondaryActions) {
+                            val moreInteractionSource = remember { MutableInteractionSource() }
+                            Box {
+                                TooltipIconButton(
+                                    description = getText(R.string.options_more),
+                                    onClick = { showDeckOverflow = true },
+                                    interactionSource = moreInteractionSource,
+                                    modifier = Modifier.pressSquish(moreInteractionSource, 0.85f)
+                                ) {
+                                    Icon(
+                                        Icons.Default.MoreVert,
+                                        getText(R.string.options_more),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showDeckOverflow,
+                                    onDismissRequest = { showDeckOverflow = false }
+                                ) {
+                                    if (onTogglePin != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(pinLabel) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PushPin,
+                                                    contentDescription = null,
+                                                    tint = if (deck.deck.isPinned) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                                                )
+                                            },
+                                            onClick = {
+                                                showDeckOverflow = false
+                                                onTogglePin()
+                                            }
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error
+                                            )
+                                        },
+                                        onClick = {
+                                            showDeckOverflow = false
+                                            onDelete()
+                                        }
+                                    )
+                                }
+                            }
+                        } else {
+                            if (onTogglePin != null) {
+                                val pinInteractionSource = remember { MutableInteractionSource() }
+                                TooltipIconButton(
+                                    description = pinLabel,
+                                    onClick = onTogglePin,
+                                    interactionSource = pinInteractionSource,
+                                    modifier = Modifier.pressSquish(pinInteractionSource, 0.85f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PushPin,
+                                        contentDescription = pinLabel,
+                                        tint = pinTint
+                                    )
+                                }
+                            }
+
+                            val deleteInteractionSource = remember { MutableInteractionSource() }
+                            TooltipIconButton(
+                                description = getText(R.string.delete),
+                                onClick = onDelete,
+                                interactionSource = deleteInteractionSource,
+                                modifier = Modifier.pressSquish(deleteInteractionSource, 0.85f)
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    getText(R.string.delete),
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                    StudySplitButton(
+                        onStudyMain = { onStudy(null) },
+                        onResumeSession = activeSession?.let { session -> { onResumeSession(session) } },
+                        onRestartSession = activeSession?.let { session -> { onRestartSession(session) } },
+                        onCreateSession = onCreateSession,
+                        enabled = deck.totalCards > 0,
+                    )
                 }
-                */
             }
         }
     }
@@ -441,15 +579,15 @@ fun SetListItem(
     val isFocused by interactionSource.collectIsFocusedAsState()
     val borderColor = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent
     var showOverflow by remember { mutableStateOf(false) }
+    val setTileWidth = rememberDeckTileMetrics(dimensions).minSetTileWidth
 
     SelectableTileOverlay(selected = selected, shape = RoundedCornerShape(dimensions.cornerRadiusMedium)) {
     Card(
         modifier = Modifier
-            // Width stays fixed for a uniform carousel row; height is now content-driven, same
-            // as DeckListItem, so both the content-to-button and button-to-bottom-edge gaps
-            // match the deck tile's exactly instead of stretching/compressing to fill a fixed
-            // height.
-            .width(dimensions.setTileWidth)
+            // Width stays independent of deckWidth so peeking set tiles continue to signal
+            // horizontal scrollability, while still expanding if needed for longer localized
+            // "Study" labels or larger font scales. Height remains content-driven.
+            .width(setTileWidth)
             .border(
                 if (isFocused) 6.dp else 0.dp,
                 borderColor,

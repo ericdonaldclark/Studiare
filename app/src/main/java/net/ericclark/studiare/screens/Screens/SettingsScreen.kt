@@ -2287,15 +2287,17 @@ private fun CustomizationCategoryContent(
     } else {
         androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
     }
+    val deckTileMetrics = net.ericclark.studiare.screens.UI_Components.rememberDeckTileMetrics(dimensions)
     val column1SnapWidths = remember(
         effectiveDecksWidth,
-        dimensions.deckTileWidth,
+        deckTileMetrics.fullActionsDeckWidth,
         dimensions.spacingLarge,
         dimensions.paddingLarge
     ) {
         net.ericclark.studiare.screens.UI_Components.computeDecksColumnSnapWidths(
             screenWidth = effectiveDecksWidth,
-            dimensions = dimensions
+            dimensions = dimensions,
+            columnTileWidth = deckTileMetrics.fullActionsDeckWidth
         )
     }
     val canSplitColumns = isDesktopWidth && column1SnapWidths.isNotEmpty()

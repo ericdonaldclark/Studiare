@@ -676,12 +676,14 @@ fun DeckListScreen(
         // (mirrors DeckSetGrid's own width->column formula in DecksScreenLayouts.kt, run in
         // reverse), generated only while column 2 still keeps at least minPaneWidth - "the other
         // side has at least one column of content" per the user's own framing of the requirement.
-        val column1SnapWidths = remember(screenWidth, dimensions.deckTileWidth, dimensions.spacingLarge, dimensions.paddingLarge) {
+        val deckTileMetrics = net.ericclark.studiare.screens.UI_Components.rememberDeckTileMetrics(dimensions)
+        val column1SnapWidths = remember(screenWidth, deckTileMetrics.fullActionsDeckWidth, dimensions.spacingLarge, dimensions.paddingLarge) {
             net.ericclark.studiare.screens.UI_Components.computeDecksColumnSnapWidths(
                 screenWidth = screenWidth,
                 dimensions = dimensions,
                 minPaneWidth = minPaneWidth,
-                dividerThickness = dividerThickness
+                dividerThickness = dividerThickness,
+                columnTileWidth = deckTileMetrics.fullActionsDeckWidth
             )
         }
         // Persisted as a stop *index* (not a raw width) so a later window resize re-snaps to the
