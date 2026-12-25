@@ -863,6 +863,8 @@
     <string name="stopwatch_display_frequency">Stopwatch Display Frequency</string>
     <string name="stopwatch_display_frequency_desc">How often the live elapsed-time stopwatch updates in the docked side panel on large screens.</string>
     <string name="change_update_frequency">Change Update Frequency</string>
+    <string name="stopwatch_hide">Hide stopwatch</string>
+    <string name="stopwatch_tap_to_unhide">Tap to unhide</string>
 
     <!-- StudySessionDialog: Cards tab -->
     <string name="number_of_cards">Number of Cards</string>

@@ -427,26 +427,72 @@ private val linearCardSequenceModes = setOf(
  * here comes from [StudyState]/[DeckWithCards] fields the app already tracks; nothing here is
  * invented (no streak/fastest-card stats — this app doesn't track those today).
  */
-fun LazyListScope.sessionProgressItems(state: StudyState, viewModel: FlashcardViewModel, cardsExpanded: Boolean, onCardsExpandedChange: (Boolean) -> Unit) {
-    val totalCount = state.shuffledCards.size
-    val attemptedCount = state.attemptedCardIds.size
-    // Ungraded modes (plain Flashcard Learn/Practice, Crossword, Memory, Word Search, Hangman...)
-    // never populate firstTryCorrectCount/incorrectCardIds at all, so there's nothing honest to
-    // show for "correct"/"incorrect" there - state.isGraded is the same per-session flag every
-    // mode already sets at session creation to mean exactly this.
+internal data class SessionRingProgress(
+    val totalCount: Int,
+    val correctCount: Int,
+    val incorrectCount: Int,
+    val completedCount: Int,
+    val remainingCount: Int,
+    val accuracyPercent: Int
+)
+
+/**
+ * Computes the ring-chart counts for any [StudyState], accounting for non-linear puzzle/grid modes
+ * (Crossword, Word Search, Memory, Matching) whose live progress is tracked in solved-word /
+ * matched-pair collections rather than [StudyState.furthestCardIndex].
+ */
+internal fun computeSessionRingProgress(state: StudyState): SessionRingProgress {
     val isGraded = state.isGraded
-    val correctCount = if (isGraded) state.firstTryCorrectCount else 0
-    val incorrectCount = if (isGraded) state.incorrectCardIds.size else 0
-    // furthestCardIndex advances on every card navigated to, regardless of whether the mode grades
-    // answers at all - this is what lets "completed"/"remaining" move for ungraded modes too, where
-    // attemptedCardIds never populates. "Completed" is whatever's been reached but has no
-    // correct/incorrect verdict - the whole ring for an ungraded session, or just the current card
-    // mid-grading for a graded one.
-    val reachedCount = (state.furthestCardIndex + 1).coerceIn(0, totalCount)
-    val completedCount = (reachedCount - correctCount - incorrectCount).coerceAtLeast(0)
-    val remainingCount = (totalCount - reachedCount).coerceAtLeast(0)
-    // Same formula StudyCompletionScreen uses for its own accuracy badge.
-    val accuracyPercent = if (totalCount == 0) 0 else (state.firstTryCorrectCount.toFloat() / totalCount * 100).roundToInt()
+    val (totalCount, reachedCount) = when (state.studyMode) {
+        SessionMode.CROSSWORD -> {
+            val total = if (state.crosswordWords.isNotEmpty()) state.crosswordWords.size else state.shuffledCards.size
+            total to state.completedWordIds.size.coerceIn(0, total)
+        }
+        SessionMode.WORD_SEARCH -> {
+            val total = if (state.wordSearchWords.isNotEmpty()) state.wordSearchWords.size else state.shuffledCards.size
+            total to state.wordSearchFoundWordIds.size.coerceIn(0, total)
+        }
+        SessionMode.MEMORY -> {
+            val total = state.shuffledCards.size
+            total to state.successfullyMatchedPairs.distinct().size.coerceIn(0, total)
+        }
+        SessionMode.MATCHING -> {
+            val total = state.shuffledCards.size
+            val matched = (state.currentCardIndex + state.successfullyMatchedPairs.distinct().size).coerceIn(0, total)
+            total to matched
+        }
+        else -> {
+            val total = state.shuffledCards.size
+            total to (state.furthestCardIndex + 1).coerceIn(0, total)
+        }
+    }
+
+    val correctCount = if (isGraded) state.firstTryCorrectCount.coerceIn(0, totalCount) else 0
+    val incorrectCount = if (isGraded) state.incorrectCardIds.size.coerceIn(0, (totalCount - correctCount).coerceAtLeast(0)) else 0
+    val gradedCount = correctCount + incorrectCount
+    val completedCount = (reachedCount - gradedCount).coerceAtLeast(0)
+    val remainingCount = (totalCount - maxOf(reachedCount, gradedCount)).coerceAtLeast(0)
+    val accuracyPercent = if (totalCount == 0) 0 else (correctCount.toFloat() / totalCount * 100).roundToInt()
+
+    return SessionRingProgress(
+        totalCount = totalCount,
+        correctCount = correctCount,
+        incorrectCount = incorrectCount,
+        completedCount = completedCount,
+        remainingCount = remainingCount,
+        accuracyPercent = accuracyPercent
+    )
+}
+
+fun LazyListScope.sessionProgressItems(state: StudyState, viewModel: FlashcardViewModel, cardsExpanded: Boolean, onCardsExpandedChange: (Boolean) -> Unit) {
+    val attemptedCount = state.attemptedCardIds.size
+    val isGraded = state.isGraded
+    val ring = computeSessionRingProgress(state)
+    val correctCount = ring.correctCount
+    val incorrectCount = ring.incorrectCount
+    val completedCount = ring.completedCount
+    val remainingCount = ring.remainingCount
+    val accuracyPercent = ring.accuracyPercent
     val avgSecondsPerCard = if (attemptedCount == 0) null else state.elapsedSeconds() / attemptedCount
 
     item { DetailedTimedSessionCard(state, viewModel) }

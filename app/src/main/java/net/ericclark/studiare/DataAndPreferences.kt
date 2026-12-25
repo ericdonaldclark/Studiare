@@ -113,6 +113,7 @@ class PreferenceManager(context: Context) {
         val SIDE_SHEET_ON_LEFT = booleanPreferencesKey("side_sheet_on_left")
         val STARTUP_TAB = intPreferencesKey("startup_tab")
         val STOPWATCH_DISPLAY_UPDATE_SECONDS = intPreferencesKey("stopwatch_display_update_seconds")
+        val HIDE_SESSION_STOPWATCH = booleanPreferencesKey("hide_session_stopwatch")
         val SHOW_PINNED_DECKS_FIRST = booleanPreferencesKey("show_pinned_decks_first")
         val PINNED_SCREEN_DECK_SORT_MODE = intPreferencesKey("pinned_screen_deck_sort_mode")
         val PINNED_SCREEN_CARD_SORT_MODE = intPreferencesKey("pinned_screen_card_sort_mode")
@@ -271,6 +272,7 @@ class PreferenceManager(context: Context) {
     // Default of 1 preserves today's unconditional every-second tick for anyone who's never opened
     // this setting.
     val stopwatchDisplayUpdateSecondsFlow: Flow<Int> = dataStore.data.map { it[STOPWATCH_DISPLAY_UPDATE_SECONDS] ?: 1 }.distinctUntilChanged()
+    val hideSessionStopwatchFlow: Flow<Boolean> = dataStore.data.map { it[HIDE_SESSION_STOPWATCH] ?: false }.distinctUntilChanged()
     val showPinnedDecksFirstFlow: Flow<Boolean> = dataStore.data.map { it[SHOW_PINNED_DECKS_FIRST] ?: true }.distinctUntilChanged()
     val pinnedScreenDeckSortModeFlow: Flow<Int> = dataStore.data.map { it[PINNED_SCREEN_DECK_SORT_MODE] ?: DeckSortMode.A_TO_Z.value }.distinctUntilChanged()
     val pinnedScreenCardSortModeFlow: Flow<Int> = dataStore.data.map { it[PINNED_SCREEN_CARD_SORT_MODE] ?: DeckSortMode.A_TO_Z.value }.distinctUntilChanged()
@@ -678,6 +680,7 @@ class PreferenceManager(context: Context) {
     suspend fun setSideSheetOnLeft(enabled: Boolean) { dataStore.edit { it[SIDE_SHEET_ON_LEFT] = enabled } }
     suspend fun setStartupTab(tab: Int) { dataStore.edit { it[STARTUP_TAB] = tab } }
     suspend fun setStopwatchDisplayUpdateSeconds(seconds: Int) { dataStore.edit { it[STOPWATCH_DISPLAY_UPDATE_SECONDS] = seconds } }
+    suspend fun setHideSessionStopwatch(hidden: Boolean) { dataStore.edit { it[HIDE_SESSION_STOPWATCH] = hidden } }
     suspend fun setShowPinnedDecksFirst(enabled: Boolean) { dataStore.edit { it[SHOW_PINNED_DECKS_FIRST] = enabled } }
     suspend fun setPinnedScreenDeckSortMode(mode: Int) { dataStore.edit { it[PINNED_SCREEN_DECK_SORT_MODE] = mode } }
     suspend fun setPinnedScreenCardSortMode(mode: Int) { dataStore.edit { it[PINNED_SCREEN_CARD_SORT_MODE] = mode } }
@@ -814,6 +817,7 @@ class PreferenceManager(context: Context) {
         DISABLE_CARD_FLIP_ANIMATIONS.name to "false",
         ALWAYS_OPEN_BULK_EDITOR.name to "false",
         SIDE_SHEET_ON_LEFT.name to "false",
+        HIDE_SESSION_STOPWATCH.name to "false",
         SHOW_PINNED_DECKS_FIRST.name to "true",
         PINNED_SCREEN_DECK_SORT_MODE.name to DeckSortMode.A_TO_Z.value.toString(),
         PINNED_SCREEN_CARD_SORT_MODE.name to DeckSortMode.A_TO_Z.value.toString(),

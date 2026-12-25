@@ -302,50 +302,13 @@ fun CrosswordScreen(
             )
 
             if (isLandscape) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f - listFraction)
-                            .fillMaxHeight()
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .clip(RoundedCornerShape(topEnd = dimensions.cornerRadiusLarge, bottomEnd = dimensions.cornerRadiusLarge))
-                    ) {
-                        CrosswordGridArea(state, viewModel, resetViewTrigger)
-                    }
-
-                    // Vertical Drag Handle for Side Sheet
-                    Box(
-                        modifier = Modifier
-                            .width(24.dp)
-                            .fillMaxHeight()
-                            .clickable {
-                                listFraction = if (listFraction > 0f) 0f else 0.4f
-                            }
-                            .pointerInput(Unit) {
-                                detectDragGestures { change, dragAmount ->
-                                    change.consume()
-                                    val deltaFraction = dragAmount.x / totalWidthPx
-                                    val proposedFraction = listFraction - deltaFraction
-
-                                    if (listFraction > 0f && proposedFraction < 0.10f) {
-                                        listFraction = 0f // Snap closed
-                                    } else if (listFraction == 0f && deltaFraction < 0) {
-                                        listFraction = 0.25f // Snap open
-                                    } else if (listFraction > 0f) {
-                                        listFraction = proposedFraction.coerceIn(0.10f, 0.8f)
-                                    }
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(4.dp)
-                                .height(48.dp)
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp))
-                        )
-                    }
-
+                val cluesOnLeft = !net.ericclark.studiare.LocalSideSheetOnLeft.current
+                val gridShape = if (cluesOnLeft) {
+                    RoundedCornerShape(topStart = dimensions.cornerRadiusLarge, bottomStart = dimensions.cornerRadiusLarge)
+                } else {
+                    RoundedCornerShape(topEnd = dimensions.cornerRadiusLarge, bottomEnd = dimensions.cornerRadiusLarge)
+                }
+                val cluePane: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
                     if (listFraction > 0f) {
                         Box(
                             modifier = Modifier
@@ -362,6 +325,65 @@ fun CrosswordScreen(
                                 downWords = downWords
                             )
                         }
+                    }
+                }
+                val dragHandle: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+                    // Vertical Drag Handle for Side Sheet
+                    Box(
+                        modifier = Modifier
+                            .width(24.dp)
+                            .fillMaxHeight()
+                            .clickable {
+                                listFraction = if (listFraction > 0f) 0f else 0.4f
+                            }
+                            .pointerInput(cluesOnLeft) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val deltaFraction = dragAmount.x / totalWidthPx
+                                    // Dragging toward the center always expands the clue pane.
+                                    val signedDelta = if (cluesOnLeft) deltaFraction else -deltaFraction
+                                    val proposedFraction = listFraction + signedDelta
+
+                                    if (listFraction > 0f && proposedFraction < 0.10f) {
+                                        listFraction = 0f // Snap closed
+                                    } else if (listFraction == 0f && signedDelta > 0f) {
+                                        listFraction = 0.25f // Snap open
+                                    } else if (listFraction > 0f) {
+                                        listFraction = proposedFraction.coerceIn(0.10f, 0.8f)
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(4.dp)
+                                .height(48.dp)
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), RoundedCornerShape(2.dp))
+                        )
+                    }
+                }
+                val gridPane: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f - listFraction)
+                            .fillMaxHeight()
+                            .clip(gridShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    ) {
+                        CrosswordGridArea(state, viewModel, resetViewTrigger)
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (cluesOnLeft) {
+                        cluePane()
+                        dragHandle()
+                        gridPane()
+                    } else {
+                        gridPane()
+                        dragHandle()
+                        cluePane()
                     }
                 }
             } else {

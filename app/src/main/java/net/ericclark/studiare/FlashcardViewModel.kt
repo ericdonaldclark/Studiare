@@ -992,6 +992,8 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     // moment later, same class of bug hasSeenTutorial's own nullable seed exists to avoid.
     val stopwatchDisplayUpdateSeconds: StateFlow<Int?> = preferenceManager.stopwatchDisplayUpdateSecondsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val hideSessionStopwatch: StateFlow<Boolean> = preferenceManager.hideSessionStopwatchFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     // Eagerly (not WhileSubscribed): these are read almost nowhere but Settings, so with
     // WhileSubscribed they'd all start their first real DataStore subscription together the
     // moment Settings first composes — ~10 flows launching their first collection at once was
@@ -2255,6 +2257,7 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     fun setSideSheetOnLeft(enabled: Boolean) { viewModelScope.launch { preferenceManager.setSideSheetOnLeft(enabled) } }
     fun setStartupTab(tab: StartupTab) { viewModelScope.launch { preferenceManager.setStartupTab(tab.value) } }
     fun setStopwatchDisplayUpdateSeconds(seconds: Int) { viewModelScope.launch { preferenceManager.setStopwatchDisplayUpdateSeconds(seconds) } }
+    fun setHideSessionStopwatch(hidden: Boolean) { viewModelScope.launch { preferenceManager.setHideSessionStopwatch(hidden) } }
     private fun markTutorialSeen() { viewModelScope.launch { preferenceManager.setHasSeenTutorial(true) } }
     fun setLastStudyCategory(category: StudyCategory) { viewModelScope.launch { preferenceManager.setLastStudyCategory(category.name) } }
     fun setSortTagsMode(mode: TagSortMode) { viewModelScope.launch { preferenceManager.setSortTagsMode(mode) } }
