@@ -186,6 +186,7 @@ class PreferenceManager(context: Context) {
         val CUSTOM_CATEGORY_ORDER = stringPreferencesKey("custom_category_order")
         // "\u001F"-joined, most recent first, capped at 10 — see FlashcardViewModel.addRecentSearch.
         val RECENT_SEARCHES = stringPreferencesKey("universal_search_recent_queries")
+        val SETTINGS_RECENT_SEARCHES = stringPreferencesKey("settings_search_recent_queries")
         val PRESET_POSITION = intPreferencesKey("preset_position")
         val USE_CUSTOM_MODE_ORDER = booleanPreferencesKey("use_custom_mode_order")
         val CUSTOM_MODE_ORDER = stringPreferencesKey("custom_mode_order")
@@ -353,6 +354,9 @@ class PreferenceManager(context: Context) {
     val recentSearchesFlow: Flow<List<String>> = dataStore.data
         .map { it[RECENT_SEARCHES]?.split("\u001F")?.filter { s -> s.isNotBlank() } ?: emptyList() }
         .distinctUntilChanged()
+    val settingsRecentSearchesFlow: Flow<List<String>> = dataStore.data
+        .map { it[SETTINGS_RECENT_SEARCHES]?.split("\u001F")?.filter { s -> s.isNotBlank() } ?: emptyList() }
+        .distinctUntilChanged()
     val presetPositionFlow: Flow<Int> = dataStore.data.map { it[PRESET_POSITION] ?: PresetPosition.FIRST.value }.distinctUntilChanged()
     val mediaFolderUriFlow: Flow<String?> = dataStore.data.map { it[MEDIA_FOLDER_URI] }.distinctUntilChanged()
     // Overrides modeSortMode/modeSortDirection (but not groupByMode) when enabled - same "custom
@@ -511,6 +515,9 @@ class PreferenceManager(context: Context) {
     }
     suspend fun setRecentSearches(queries: List<String>) {
         dataStore.edit { settings -> settings[RECENT_SEARCHES] = queries.joinToString("\u001F") }
+    }
+    suspend fun setSettingsRecentSearches(queries: List<String>) {
+        dataStore.edit { settings -> settings[SETTINGS_RECENT_SEARCHES] = queries.joinToString("\u001F") }
     }
     suspend fun setPresetPosition(position: Int) {
         dataStore.edit { settings -> settings[PRESET_POSITION] = position }

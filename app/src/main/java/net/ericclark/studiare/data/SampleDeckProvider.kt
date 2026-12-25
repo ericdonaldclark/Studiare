@@ -21,7 +21,7 @@ import net.ericclark.studiare.components.getText
  */
 object SampleDeckProvider {
 
-    private const val ROOT_DECK_ID = "sample-deck-showcase"
+    internal const val ROOT_DECK_ID = "sample-deck-showcase"
     private const val SET_ID = "sample-deck-showcase-idioms-set"
 
     /** Returns the decks (root + nested set) and their cards, ready to insert via [DeckDao]/[CardDao]. */

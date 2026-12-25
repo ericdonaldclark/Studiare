@@ -151,6 +151,21 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun clearRecentSearches() { viewModelScope.launch { preferenceManager.setRecentSearches(emptyList()) } }
 
+    // --- Settings search "recent searches" (separate from Universal Search) ---
+    val settingsRecentSearches: StateFlow<List<String>> = preferenceManager.settingsRecentSearchesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun addSettingsRecentSearch(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val updated = (listOf(trimmed) + settingsRecentSearches.value.filterNot { it.equals(trimmed, ignoreCase = true) }).take(10)
+            preferenceManager.setSettingsRecentSearches(updated)
+        }
+    }
+
+    fun clearSettingsRecentSearches() { viewModelScope.launch { preferenceManager.setSettingsRecentSearches(emptyList()) } }
+
     // --- Media storage folder ---
     /** The user-granted shared-storage folder (a SAF tree Uri, as a string) new card media is
      * copied into, or null if no folder has been granted yet (or the grant was revoked) — see

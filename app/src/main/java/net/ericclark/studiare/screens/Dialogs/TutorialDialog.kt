@@ -215,7 +215,13 @@ fun StudiareGuideContent(
             )
         )
     )
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { guideCards.size })
+    val initialConceptPage = startTopicId
+        ?.takeIf { it.startsWith("concept:") }
+        ?.removePrefix("concept:")
+        ?.toIntOrNull()
+        ?.coerceIn(0, guideCards.lastIndex)
+        ?: 0
+    val pagerState = rememberPagerState(initialPage = initialConceptPage, pageCount = { guideCards.size })
     val coroutineScope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val topicOffsets = remember { mutableStateMapOf<String, Int>() }

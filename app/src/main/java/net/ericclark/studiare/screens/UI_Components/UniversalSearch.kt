@@ -98,8 +98,23 @@ fun rememberSearchCandidates(viewModel: FlashcardViewModel): List<SearchCandidat
     val tags by viewModel.tags.collectAsState()
     val templateSets by viewModel.templateSets.collectAsState()
     val isDebug = BuildConfig.DEBUG
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
 
-    return remember(allDecksWithCards, tags, templateSets, isDebug) {
+    return remember(allDecksWithCards, tags, templateSets, isDebug, context, configuration) {
+        fun text(resId: Int) = net.ericclark.studiare.components.getText(context, resId)
+        val homeLabel = text(R.string.home)
+        val settingsLabel = text(R.string.settings)
+        val tagsTemplatesLabel = text(R.string.tags_and_templates)
+        val nameFieldLabel = text(R.string.search_field_name)
+        val descFieldLabel = text(R.string.search_field_description)
+        val frontFieldLabel = text(R.string.front)
+        val backFieldLabel = text(R.string.back)
+        val tagsFieldLabel = text(R.string.tags_section_title)
+        val cardLabel = text(R.string.search_type_card)
+        val tagFieldLabel = text(R.string.search_field_tag)
+        val templateFieldLabel = text(R.string.search_field_template)
+
         val allDecks = allDecksWithCards.map { it.deck }
         fun navigationPathFor(deck: Deck): List<String> {
             val chain = mutableListOf(deck)
@@ -109,7 +124,7 @@ fun rememberSearchCandidates(viewModel: FlashcardViewModel): List<SearchCandidat
                 chain.add(0, parent)
                 current = parent
             }
-            return listOf("Home") + chain.map { it.name }
+            return listOf(homeLabel) + chain.map { it.name }
         }
 
         val candidates = mutableListOf<SearchCandidate>()
@@ -121,27 +136,27 @@ fun rememberSearchCandidates(viewModel: FlashcardViewModel): List<SearchCandidat
                 id = deck.id,
                 name = deck.name,
                 fields = listOfNotNull(
-                    SearchField("Name", deck.name),
-                    deck.description.takeIf { it.isNotBlank() }?.let { SearchField("Description", it) }
+                    SearchField(nameFieldLabel, deck.name),
+                    deck.description.takeIf { it.isNotBlank() }?.let { SearchField(descFieldLabel, it) }
                 ),
                 navigationPath = navigationPathFor(deck)
             )
             deckWithCards.cards.forEach { card ->
                 val cardFields = mutableListOf<SearchField>()
-                if (card.front.isNotBlank()) cardFields += SearchField("Front", card.front)
-                if (card.back.isNotBlank()) cardFields += SearchField("Back", card.back)
+                if (card.front.isNotBlank()) cardFields += SearchField(frontFieldLabel, card.front)
+                if (card.back.isNotBlank()) cardFields += SearchField(backFieldLabel, card.back)
                 card.frontNotes.forEach { if (it.content.isNotBlank()) cardFields += SearchField(it.name, it.content) }
                 card.backNotes.forEach { if (it.content.isNotBlank()) cardFields += SearchField(it.name, it.content) }
-                card.tags.forEach { cardFields += SearchField("Tags", it) }
+                card.tags.forEach { cardFields += SearchField(tagsFieldLabel, it) }
                 candidates += SearchCandidate(
                     // "<deckId>:<cardId>" — carries the owning deck along so navigating to it
                     // doesn't need to re-derive it from Deck.cardIds, which isn't always kept
                     // perfectly in sync with the card's own ownerDeckId.
                     type = SearchResultType.CARD,
                     id = "${deck.id}:${card.id}",
-                    name = card.front.ifBlank { card.back.ifBlank { "Card" } },
+                    name = card.front.ifBlank { card.back.ifBlank { cardLabel } },
                     fields = cardFields,
-                    navigationPath = navigationPathFor(deck) + "Card"
+                    navigationPath = navigationPathFor(deck) + cardLabel
                 )
             }
         }
@@ -151,8 +166,8 @@ fun rememberSearchCandidates(viewModel: FlashcardViewModel): List<SearchCandidat
                 type = SearchResultType.TAG,
                 id = tag.id,
                 name = tag.name,
-                fields = listOf(SearchField("Tag", tag.name)),
-                navigationPath = listOf("Settings", "Tags & Templates", tag.name)
+                fields = listOf(SearchField(tagFieldLabel, tag.name)),
+                navigationPath = listOf(settingsLabel, tagsTemplatesLabel, tag.name)
             )
         }
         templateSets.forEach { template ->
@@ -160,8 +175,8 @@ fun rememberSearchCandidates(viewModel: FlashcardViewModel): List<SearchCandidat
                 type = SearchResultType.TEMPLATE,
                 id = template.id,
                 name = template.name,
-                fields = listOf(SearchField("Template", template.name)),
-                navigationPath = listOf("Settings", "Tags & Templates", template.name)
+                fields = listOf(SearchField(templateFieldLabel, template.name)),
+                navigationPath = listOf(settingsLabel, tagsTemplatesLabel, template.name)
             )
         }
 
@@ -171,31 +186,51 @@ fun rememberSearchCandidates(viewModel: FlashcardViewModel): List<SearchCandidat
 
 /** Resolves [SettingsSearchRegistry] (string resources) and [TutorialSearchRegistry] into
  * candidates — kept separate from [rememberSearchCandidates] since almost nothing it reads changes
- * at runtime (the one exception, [SettingsSearchEntry.desktopWidthOnly], does, via
- * [net.ericclark.studiare.LocalIsDesktopWidth], since a window can resize/fold live), but both
- * lists are merged by the caller before matching. */
+ * at runtime (except [SettingsSearchEntry.desktopWidthOnly] via [net.ericclark.studiare.LocalIsDesktopWidth]
+ * and locale/configuration changes), but both lists are merged by the caller before matching. */
 @Composable
 fun rememberStaticSearchCandidates(): List<SearchCandidate> {
     val isDebug = BuildConfig.DEBUG
     val context = androidx.compose.ui.platform.LocalContext.current
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     // Mirrors the exact same gate the stopwatch display-frequency Settings row uses for its own
     // visibility, so a row search can't find that it can't actually open right now never shows up
     // here either.
     val isDesktopWidth = net.ericclark.studiare.LocalIsDesktopWidth.current
-    return remember(isDebug, isDesktopWidth, context) {
+    return remember(isDebug, isDesktopWidth, context, configuration) {
         fun text(resId: Int) = net.ericclark.studiare.components.getText(context, resId)
+        val settingsRootLabel = text(R.string.settings)
+        val settingFieldLabel = text(R.string.search_field_setting)
+        val optionsFieldLabel = text(R.string.search_field_options)
+        val descFieldLabel = text(R.string.search_field_description)
+        val topicFieldLabel = text(R.string.search_field_topic)
+        val guideTitleLabel = text(R.string.studiare_guide_title)
+        val conceptsHeaderLabel = text(R.string.guide_search_concepts_header)
+        val exploreHeaderLabel = text(R.string.guide_explore_title)
+
         val settings = SettingsSearchRegistry
             .filter { !it.debugOnly || isDebug }
             .filter { !it.desktopWidthOnly || isDesktopWidth }
             .map { entry ->
                 val label = text(entry.labelResId)
+                val fields = buildList {
+                    add(SearchField(settingFieldLabel, label))
+                    if (entry.optionResIds.isNotEmpty()) {
+                        val optionNames = entry.optionResIds.map { text(it) }.distinct().joinToString(", ")
+                        if (optionNames.isNotBlank()) add(SearchField(optionsFieldLabel, optionNames))
+                    }
+                    entry.descriptionResId?.let { descResId ->
+                        val desc = text(descResId)
+                        if (desc.isNotBlank()) add(SearchField(descFieldLabel, desc))
+                    }
+                }
                 SearchCandidate(
                     type = SearchResultType.SETTING,
                     id = "${entry.categoryId}:${entry.subCategoryId}:${entry.labelResId}",
                     name = label,
-                    fields = listOf(SearchField("Setting", label)),
+                    fields = fields,
                     navigationPath = listOfNotNull(
-                        "Settings",
+                        settingsRootLabel,
                         text(entry.categoryTitleResId),
                         entry.subCategoryTitleResId?.let { text(it) }
                     )
@@ -203,15 +238,20 @@ fun rememberStaticSearchCandidates(): List<SearchCandidate> {
             }
         val tutorial = TutorialSearchRegistry.map { entry ->
             val title = text(entry.titleResId)
+            val combinedBody = entry.bodyResIds.joinToString(" ") { text(it) }
             SearchCandidate(
                 type = SearchResultType.TUTORIAL,
                 id = entry.topicId,
                 name = title,
                 fields = listOf(
-                    SearchField("Topic", title),
-                    SearchField("Description", text(entry.bodyResId))
+                    SearchField(topicFieldLabel, title),
+                    SearchField(descFieldLabel, combinedBody)
                 ),
-                navigationPath = listOf("Tutorial", "Explore More", title)
+                navigationPath = listOf(
+                    guideTitleLabel,
+                    if (entry.isCoreConcept) conceptsHeaderLabel else exploreHeaderLabel,
+                    title
+                )
             )
         }
         settings + tutorial
@@ -227,7 +267,8 @@ fun UniversalSearchOverlay(
     onClearRecentSearches: () -> Unit,
     onSearchCommitted: (String) -> Unit,
     onNavigate: (SearchResult) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    scopeSubtitle: String = getText(R.string.universal_search_scope)
 ) {
     val dimensions = LocalStudiareDimensions.current
     var query by remember { mutableStateOf("") }
@@ -290,7 +331,13 @@ fun UniversalSearchOverlay(
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
-                        placeholder = { Text(getText(R.string.universal_search)) },
+                        placeholder = {
+                            Text(
+                                text = scopeSubtitle.ifBlank { getText(R.string.universal_search) },
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         trailingIcon = {
@@ -358,6 +405,20 @@ fun UniversalSearchOverlay(
 @Composable
 private fun SearchResultRow(result: SearchResult, onClick: () -> Unit) {
     val dimensions = LocalStudiareDimensions.current
+    val nameFieldLabel = getText(R.string.search_field_name)
+    val settingFieldLabel = getText(R.string.search_field_setting)
+    val topicFieldLabel = getText(R.string.search_field_topic)
+    val typeBadgeLabel = getText(
+        when (result.type) {
+            SearchResultType.DECK -> R.string.search_type_deck
+            SearchResultType.SET -> R.string.search_type_set
+            SearchResultType.CARD -> R.string.search_type_card
+            SearchResultType.TAG -> R.string.search_type_tag
+            SearchResultType.TEMPLATE -> R.string.search_type_template
+            SearchResultType.SETTING -> R.string.search_type_setting
+            SearchResultType.TUTORIAL -> R.string.search_type_help
+        }
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -372,14 +433,16 @@ private fun SearchResultRow(result: SearchResult, onClick: () -> Unit) {
                 color = MaterialTheme.colorScheme.secondaryContainer
             ) {
                 Text(
-                    result.type.name.lowercase().replaceFirstChar { it.uppercase() },
+                    typeBadgeLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                 )
             }
         }
-        if (result.matchedField != "Name" || result.matchedText != result.name) {
+        val isRedundantPrimaryMatch = result.matchedText == result.name &&
+            (result.matchedField == nameFieldLabel || result.matchedField == settingFieldLabel || result.matchedField == topicFieldLabel)
+        if (!isRedundantPrimaryMatch) {
             Text(
                 text = buildBoldedMatch(result.matchedField, result.matchedText, result.matchRange),
                 style = MaterialTheme.typography.bodyMedium,
