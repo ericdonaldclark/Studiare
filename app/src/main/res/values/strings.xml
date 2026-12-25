@@ -1095,6 +1095,8 @@
     <string name="media_file_conflict_rename">Keep Both (Rename)</string>
     <string name="media_file_conflict_overwrite">Overwrite</string>
     <string name="media_file_conflict_skip">Skip</string>
+    <string name="media_file_conflict_keep_existing">Keep Existing</string>
+    <string name="media_unavailable">Media file unavailable</string>
     <string name="anki_media_conflict_title">Some files already exist</string>
     <plurals name="anki_media_conflict_text">
         <item quantity="one">This import has 1 media file that already exists in its destination deck folder.</item>
@@ -1103,6 +1105,7 @@
     <string name="anki_media_conflict_applies_to_all">Whatever you choose below applies to all of them.</string>
     <string name="cancel_import">Cancel Import</string>
     <string name="import_cancelled">Import cancelled</string>
+    <string name="import_completed">Import complete</string>
     <string name="retention_header">Retention</string>
     <string name="retention_desc">How many recent backups to keep before older ones are automatically deleted.</string>
     <string name="backup_retention_count">Last %1$d</string>
@@ -1416,6 +1419,7 @@
     <string name="correct">Correct</string>
     <string name="flip_card">Flip Card</string>
     <string name="view_full_screen">View Full Screen</string>
+    <string name="exit_full_screen">Exit Full Screen</string>
     <string name="check_answer">Check Answer</string>
 
     <!-- HangmanMode -->

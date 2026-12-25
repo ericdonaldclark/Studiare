@@ -3,6 +3,7 @@ package net.ericclark.studiare
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -10,6 +11,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -660,7 +663,7 @@ fun AnkiMediaConflictDialog(
                         onClick = onSkip,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                    ) { Text(getText(R.string.media_file_conflict_skip)) }
+                    ) { Text(getText(R.string.media_file_conflict_keep_existing)) }
                     TextButton(
                         onClick = onCancel,
                         modifier = Modifier.fillMaxWidth(),
@@ -693,18 +696,63 @@ fun FullScreenCardViewerDialog(
     isBackRichText: Boolean = false,
     backNotes: List<NoteField> = emptyList()
 ) {
+    val dimensions = LocalStudiareDimensions.current
+    val windowWidthSizeClass = LocalWindowWidthSizeClass.current
+    val isCompactWidth = windowWidthSizeClass == WindowWidthSizeClass.Compact
     val hasBackSide = backText != null || backNotes.isNotEmpty()
     var showingBack by remember(text, backText) { mutableStateOf(false) }
-    val activeText = if (hasBackSide && showingBack) backText.orEmpty() else text
-    val activeIsRichText = if (hasBackSide && showingBack) isBackRichText else isRichText
-    val activeNotes = if (hasBackSide && showingBack) backNotes else notes
+    var isExpandedFullScreen by remember(text, backText) { mutableStateOf(false) }
+    val useFullScreen = isCompactWidth || isExpandedFullScreen
     val topSafePadding = rememberDesktopSafeDialogTopPadding()
 
-    // Bypasses AnimatedDialog (a full-screen, non-animated viewer doesn't need the fade), so it
-    // needs its own copy of the "debug overlay shares this dialog's window" fix.
+    // Use the exact same vertical 3D flip animation (rotationX + MediumBouncy/Low spring +
+    // LocalCardFlipAnimated) that study-session flashcards use in CommonFlashcard.
+    val rotationX = remember(text, backText) { androidx.compose.animation.core.Animatable(0f) }
+    val animateFlip = net.ericclark.studiare.ui.theme.LocalCardFlipAnimated.current
+    LaunchedEffect(showingBack) {
+        val target = if (showingBack) 180f else 0f
+        if (animateFlip) {
+            rotationX.animateTo(
+                targetValue = target,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessLow
+                )
+            )
+        } else {
+            rotationX.snapTo(target)
+        }
+    }
+    val isXFlipped = ((kotlin.math.abs(rotationX.value) + 90f) / 180f).toInt() % 2 != 0
+    val visualShowingBack = hasBackSide && isXFlipped
+    val activeText = if (visualShowingBack) backText.orEmpty() else text
+    val activeIsRichText = if (visualShowingBack) isBackRichText else isRichText
+    val activeNotes = if (visualShowingBack) backNotes else notes
+
+    // Size the modal card consistently across Front and Back so flipping never causes the card
+    // frame to jump size mid-rotation.
+    val allNotes = remember(notes, backNotes) { notes + backNotes }
+    val longestTextLength = remember(text, backText) { maxOf(text.length, backText?.length ?: 0) }
+    val isLargeCard = remember(allNotes, longestTextLength) {
+        val hasVisualMedia = allNotes.any { it.type == MediaType.IMAGE || it.type == MediaType.VIDEO }
+        val hasRichNotes = allNotes.size >= 3 || allNotes.any { it.content.length > 140 }
+        hasVisualMedia || hasRichNotes || longestTextLength > 160
+    }
+
+    val scrollState = rememberScrollState()
+    LaunchedEffect(visualShowingBack) {
+        scrollState.scrollTo(0)
+    }
+
+    // Bypasses AnimatedDialog (the card itself provides its own 3D flip & scrim), so it needs its
+    // own copy of the "debug overlay shares this dialog's window" fix.
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = !useFullScreen
+        )
     ) {
         val view = LocalView.current
         val dialogWindow = remember(view) {
@@ -723,184 +771,423 @@ fun FullScreenCardViewerDialog(
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize().background(containerColor)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = topSafePadding + 72.dp, bottom = 48.dp, start = 24.dp, end = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(if (useFullScreen) containerColor else Color.Black.copy(alpha = 0.55f))
+                .then(
+                    if (!useFullScreen) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismiss
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .then(
+                    if (!useFullScreen) {
+                        Modifier
+                            .padding(top = topSafePadding)
+                            .padding(horizontal = 24.dp, vertical = 20.dp)
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            val viewportHeight = maxHeight
+            val minCardHeight = if (isLargeCard) 420.dp else 320.dp
+            val maxCardHeight = (viewportHeight * if (isLargeCard) 0.90f else 0.78f)
+                .coerceAtLeast(minCardHeight)
+            val maxCardWidth = if (isLargeCard) 960.dp else 560.dp
+            val minBodyHeight = (minCardHeight - 76.dp).coerceAtLeast(180.dp)
+            val maxBodyHeight = (maxCardHeight - 76.dp).coerceAtLeast(minBodyHeight)
+
+            val cardModifier = if (useFullScreen) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier
+                    .widthIn(min = 320.dp, max = maxCardWidth)
+                    .fillMaxWidth()
+                    .heightIn(min = minCardHeight, max = maxCardHeight)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+            }
+
+            Surface(
+                modifier = cardModifier
+                    .graphicsLayer {
+                        this.rotationX = rotationX.value
+                        cameraDistance = 12f * density
+                    },
+                shape = if (useFullScreen) RoundedCornerShape(0.dp) else RoundedCornerShape(dimensions.cornerRadiusDialog),
+                color = containerColor,
+                contentColor = contentColor,
+                shadowElevation = if (useFullScreen) 0.dp else 12.dp,
+                border = if (useFullScreen) null else BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                )
             ) {
-                if (activeIsRichText) {
-                    val state = rememberRichTextState()
-                    LaunchedEffect(activeText) { state.setHtml(activeText) }
-                    RichText(state = state, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center, color = contentColor)
-                } else {
-                    Text(text = activeText, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center, color = contentColor)
-                }
-
-                val textNotes = activeNotes.filter { it.type == MediaType.PLAIN_TEXT || it.type == MediaType.RICH_TEXT || it.type == MediaType.HTML || it.type == MediaType.WEB_LINK }
-                val mediaNotes = activeNotes.filter { it.type == MediaType.IMAGE || it.type == MediaType.VIDEO || it.type == MediaType.AUDIO }
-
-                if (textNotes.isNotEmpty() || mediaNotes.isNotEmpty()) Spacer(Modifier.height(32.dp))
-
-                textNotes.forEach { note ->
-                    when (note.type) {
-                        MediaType.PLAIN_TEXT -> {
-                            Text(
-                                text = "${note.name}\n${note.content}",
-                                style = MaterialTheme.typography.titleLarge,
-                                fontStyle = FontStyle.Italic,
-                                textAlign = TextAlign.Center,
-                                color = contentColor.copy(alpha = 0.85f)
-                            )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (useFullScreen) Modifier.fillMaxSize() else Modifier)
+                        .graphicsLayer {
+                            // Counteract the vertical flip past 90° so text and controls stay upright.
+                            if (isXFlipped) this.rotationX = 180f
                         }
-                        MediaType.RICH_TEXT, MediaType.HTML -> {
-                            val state = rememberRichTextState()
-                            LaunchedEffect(note.content) { state.setHtml(note.content) }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(note.name, style = MaterialTheme.typography.labelMedium, color = contentColor.copy(alpha = 0.6f))
-                                RichText(state = state, style = MaterialTheme.typography.titleLarge, color = contentColor.copy(alpha = 0.85f))
+                ) {
+                    // Header row: centered Front/Back flip toggle + top-end Expand (on wide screens) and Close buttons.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                top = if (useFullScreen) topSafePadding + 12.dp else 14.dp,
+                                start = 16.dp,
+                                end = 16.dp,
+                                bottom = 6.dp
+                            )
+                            .defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        if (hasBackSide) {
+                            Box(modifier = Modifier.align(Alignment.Center)) {
+                                net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup(
+                                    items = listOf(false, true),
+                                    selected = showingBack,
+                                    onSelected = { showingBack = it },
+                                    labelFor = { isBack -> getText(if (isBack) R.string.back else R.string.front) },
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                                    modifier = Modifier.width(IntrinsicSize.Min)
+                                )
                             }
                         }
-                        MediaType.WEB_LINK -> {
-                            Text(
-                                text = "${note.name}\n${note.content}",
-                                style = MaterialTheme.typography.titleLarge,
-                                textAlign = TextAlign.Center,
-                                color = MaterialTheme.colorScheme.tertiary,
-                                textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
-                            )
-                        }
-                        else -> {}
-                    }
-                    Spacer(Modifier.height(24.dp))
-                }
 
-                mediaNotes.forEach { note ->
-                    Text(note.name, style = MaterialTheme.typography.labelMedium, color = contentColor.copy(alpha = 0.6f))
-                    Spacer(Modifier.height(8.dp))
-                    when (note.type) {
-                        MediaType.IMAGE -> {
-                            AsyncImage(
-                                model = note.content,
-                                contentDescription = note.name,
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
-                                contentScale = ContentScale.Fit
-                            )
-                        }
-                        MediaType.VIDEO -> {
-                            androidx.compose.ui.viewinterop.AndroidView(
-                                factory = { context ->
-                                    android.widget.VideoView(context).apply {
-                                        // Uri.parse (not setVideoPath) so a shared-folder `content://`
-                                        // Uri resolves through the app's own granted permission, not
-                                        // just a plain internal-storage file path.
-                                        setVideoURI(android.net.Uri.parse(note.content))
-                                        val mediaController = android.widget.MediaController(context)
-                                        mediaController.setAnchorView(this)
-                                        setMediaController(mediaController)
-                                        start()
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth().height(240.dp)
-                            )
-                        }
-                        MediaType.AUDIO -> {
-                            var isPlaying by remember(note.content) { mutableStateOf(false) }
-                            val mediaPlayer = remember(note.content) { android.media.MediaPlayer() }
-                            val audioContext = LocalContext.current
-                            DisposableEffect(note.content) {
-                                try {
-                                    // setDataSource(Context, Uri) (not the String overload) so a
-                                    // shared-folder `content://` Uri resolves via ContentResolver
-                                    // under this app's own granted permission.
-                                    mediaPlayer.setDataSource(audioContext, android.net.Uri.parse(note.content))
-                                    mediaPlayer.prepare()
-                                } catch (e: Exception) { e.printStackTrace() }
-                                onDispose { mediaPlayer.release() }
+                        Row(
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (!isCompactWidth) {
+                                val toggleDesc = getText(
+                                    if (isExpandedFullScreen) R.string.exit_full_screen else R.string.view_full_screen
+                                )
+                                TooltipIconButton(
+                                    description = toggleDesc,
+                                    onClick = { isExpandedFullScreen = !isExpandedFullScreen }
+                                ) {
+                                    Icon(
+                                        imageVector = if (isExpandedFullScreen) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
+                                        contentDescription = toggleDesc,
+                                        tint = contentColor
+                                    )
+                                }
                             }
                             TooltipIconButton(
-                                description = getText(R.string.play_pause),
-                                onClick = {
-                                    if (mediaPlayer.isPlaying) {
-                                        mediaPlayer.pause()
-                                        isPlaying = false
-                                    } else {
-                                        mediaPlayer.start()
-                                        isPlaying = true
-                                    }
-                                },
-                                modifier = Modifier.size(64.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
+                                description = getText(R.string.close_capitalized),
+                                onClick = onDismiss
                             ) {
                                 Icon(
-                                    imageVector = if (isPlaying) Icons.Default.Clear else Icons.Default.PlayArrow,
-                                    contentDescription = getText(R.string.play_pause),
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(36.dp)
+                                    Icons.Default.Close,
+                                    contentDescription = getText(R.string.close_capitalized),
+                                    tint = contentColor
                                 )
                             }
                         }
-                        else -> {}
                     }
-                    Spacer(Modifier.height(24.dp))
-                }
 
-                if (tags.isNotEmpty()) {
-                    @OptIn(ExperimentalLayoutApi::class)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                        modifier = Modifier.fillMaxWidth()
+                    // Centered single-column body: vertically centers short cards and scrolls
+                    // smoothly from the top when content exceeds the available card height.
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (useFullScreen) {
+                                    Modifier.weight(1f)
+                                } else {
+                                    Modifier.heightIn(min = minBodyHeight, max = maxBodyHeight)
+                                }
+                            )
                     ) {
-                        tags.forEach { tag ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = parseHexColor(tag.color),
-                                contentColor = Color.White
-                            ) {
-                                Text(
-                                    text = tag.name,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                        val contentMinHeight = if (useFullScreen) maxHeight else minBodyHeight
+                        val textNotes = activeNotes.filter {
+                            it.type == MediaType.PLAIN_TEXT || it.type == MediaType.RICH_TEXT || it.type == MediaType.HTML || it.type == MediaType.WEB_LINK
+                        }
+                        val mediaNotes = activeNotes.filter {
+                            it.type == MediaType.IMAGE || it.type == MediaType.VIDEO || it.type == MediaType.AUDIO
+                        }
+                        val mainTextStyle = if (textNotes.isEmpty() && mediaNotes.isEmpty() && activeText.length <= 40) {
+                            MaterialTheme.typography.displaySmall
+                        } else {
+                            MaterialTheme.typography.headlineLarge
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(scrollState)
+                                .heightIn(min = contentMinHeight)
+                                .padding(
+                                    top = 12.dp,
+                                    bottom = if (useFullScreen) 48.dp else 28.dp,
+                                    start = 24.dp,
+                                    end = 24.dp
+                                ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            if (activeIsRichText) {
+                                val state = rememberRichTextState()
+                                LaunchedEffect(activeText) { state.setHtml(activeText) }
+                                RichText(state = state, style = mainTextStyle, textAlign = TextAlign.Center, color = contentColor)
+                            } else {
+                                Text(text = activeText, style = mainTextStyle, textAlign = TextAlign.Center, color = contentColor)
+                            }
+
+                            if (textNotes.isNotEmpty() || mediaNotes.isNotEmpty()) Spacer(Modifier.height(28.dp))
+
+                            textNotes.forEach { note ->
+                                when (note.type) {
+                                    MediaType.PLAIN_TEXT -> {
+                                        Text(
+                                            text = "${note.name}\n${note.content}",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontStyle = FontStyle.Italic,
+                                            textAlign = TextAlign.Center,
+                                            color = contentColor.copy(alpha = 0.85f)
+                                        )
+                                    }
+                                    MediaType.RICH_TEXT, MediaType.HTML -> {
+                                        val state = rememberRichTextState()
+                                        LaunchedEffect(note.content) { state.setHtml(note.content) }
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(note.name, style = MaterialTheme.typography.labelMedium, color = contentColor.copy(alpha = 0.6f))
+                                            RichText(state = state, style = MaterialTheme.typography.titleLarge, color = contentColor.copy(alpha = 0.85f))
+                                        }
+                                    }
+                                    MediaType.WEB_LINK -> {
+                                        Text(
+                                            text = "${note.name}\n${note.content}",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            textAlign = TextAlign.Center,
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                            textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
+                                        )
+                                    }
+                                    else -> {}
+                                }
+                                Spacer(Modifier.height(20.dp))
+                            }
+
+                            mediaNotes.forEach { note ->
+                                Text(note.name, style = MaterialTheme.typography.labelMedium, color = contentColor.copy(alpha = 0.6f))
+                                Spacer(Modifier.height(8.dp))
+                                when (note.type) {
+                                    MediaType.IMAGE -> {
+                                        var imageLoadFailed by remember(note.id, note.content) { mutableStateOf(false) }
+                                        if (imageLoadFailed) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.padding(vertical = 12.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.BrokenImage,
+                                                    contentDescription = null,
+                                                    tint = contentColor.copy(alpha = 0.6f)
+                                                )
+                                                Text(
+                                                    text = getText(R.string.media_unavailable),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = contentColor.copy(alpha = 0.7f)
+                                                )
+                                            }
+                                        } else {
+                                            AsyncImage(
+                                                model = note.content,
+                                                contentDescription = note.name,
+                                                onError = { imageLoadFailed = true },
+                                                onSuccess = { imageLoadFailed = false },
+                                                modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                                                contentScale = ContentScale.Fit
+                                            )
+                                        }
+                                    }
+                                    MediaType.VIDEO -> {
+                                        var videoLoadFailed by remember(note.id, note.content) { mutableStateOf(false) }
+                                        if (videoLoadFailed) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.padding(vertical = 12.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.ErrorOutline,
+                                                    contentDescription = null,
+                                                    tint = contentColor.copy(alpha = 0.6f)
+                                                )
+                                                Text(
+                                                    text = getText(R.string.media_unavailable),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = contentColor.copy(alpha = 0.7f)
+                                                )
+                                            }
+                                        } else {
+                                            androidx.compose.ui.viewinterop.AndroidView(
+                                                factory = { context ->
+                                                    android.widget.VideoView(context).apply {
+                                                        setOnErrorListener { _, _, _ ->
+                                                            videoLoadFailed = true
+                                                            true
+                                                        }
+                                                        // Uri.parse (not setVideoPath) so a shared-folder `content://`
+                                                        // Uri resolves through the app's own granted permission, not
+                                                        // just a plain internal-storage file path.
+                                                        setVideoURI(android.net.Uri.parse(note.content))
+                                                        val mediaController = android.widget.MediaController(context)
+                                                        mediaController.setAnchorView(this)
+                                                        setMediaController(mediaController)
+                                                        start()
+                                                    }
+                                                },
+                                                modifier = Modifier.fillMaxWidth().height(240.dp)
+                                            )
+                                        }
+                                    }
+                                    MediaType.AUDIO -> {
+                                        var isPlaying by remember(note.id, note.content) { mutableStateOf(false) }
+                                        var isPrepared by remember(note.id, note.content) { mutableStateOf(false) }
+                                        var audioLoadFailed by remember(note.id, note.content) { mutableStateOf(false) }
+                                        val mediaPlayer = remember(note.id, note.content) { android.media.MediaPlayer() }
+                                        val audioContext = LocalContext.current
+                                        DisposableEffect(note.id, note.content) {
+                                            mediaPlayer.setOnCompletionListener {
+                                                isPlaying = false
+                                            }
+                                            mediaPlayer.setOnErrorListener { _, _, _ ->
+                                                isPlaying = false
+                                                isPrepared = false
+                                                audioLoadFailed = true
+                                                true
+                                            }
+                                            try {
+                                                if (note.content.isBlank()) {
+                                                    audioLoadFailed = true
+                                                } else {
+                                                    // setDataSource(Context, Uri) (not the String overload) so a
+                                                    // shared-folder `content://` Uri resolves via ContentResolver
+                                                    // under this app's own granted permission.
+                                                    mediaPlayer.setDataSource(audioContext, android.net.Uri.parse(note.content))
+                                                    mediaPlayer.prepare()
+                                                    isPrepared = true
+                                                    audioLoadFailed = false
+                                                }
+                                            } catch (e: Exception) {
+                                                net.ericclark.studiare.components.AppLogger.e(
+                                                    "FullScreenCardViewer",
+                                                    "Failed to load audio note: ${note.content}",
+                                                    e
+                                                )
+                                                isPrepared = false
+                                                audioLoadFailed = true
+                                            }
+                                            onDispose {
+                                                runCatching {
+                                                    if (mediaPlayer.isPlaying) mediaPlayer.stop()
+                                                }
+                                                runCatching { mediaPlayer.release() }
+                                            }
+                                        }
+                                        if (audioLoadFailed) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.padding(vertical = 8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.ErrorOutline,
+                                                    contentDescription = null,
+                                                    tint = contentColor.copy(alpha = 0.6f)
+                                                )
+                                                Text(
+                                                    text = getText(R.string.media_unavailable),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = contentColor.copy(alpha = 0.7f)
+                                                )
+                                            }
+                                        } else {
+                                            TooltipIconButton(
+                                                description = getText(R.string.play_pause),
+                                                enabled = isPrepared,
+                                                onClick = {
+                                                    if (!isPrepared) return@TooltipIconButton
+                                                    try {
+                                                        if (mediaPlayer.isPlaying) {
+                                                            mediaPlayer.pause()
+                                                            isPlaying = false
+                                                        } else {
+                                                            mediaPlayer.start()
+                                                            isPlaying = true
+                                                        }
+                                                    } catch (e: IllegalStateException) {
+                                                        net.ericclark.studiare.components.AppLogger.e(
+                                                            "FullScreenCardViewer",
+                                                            "Audio playback failed",
+                                                            e
+                                                        )
+                                                        isPlaying = false
+                                                        isPrepared = false
+                                                        audioLoadFailed = true
+                                                    }
+                                                },
+                                                modifier = Modifier.size(64.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                                    contentDescription = getText(R.string.play_pause),
+                                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.size(36.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    else -> {}
+                                }
+                                Spacer(Modifier.height(20.dp))
+                            }
+
+                            if (tags.isNotEmpty()) {
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    tags.forEach { tag ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = parseHexColor(tag.color),
+                                            contentColor = Color.White
+                                        ) {
+                                            Text(
+                                                text = tag.name,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Front/Back flip toggle when both sides are supplied (e.g. from editors / Pinned).
-            if (hasBackSide) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = topSafePadding + 12.dp)
-                ) {
-                    net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup(
-                        items = listOf(false, true),
-                        selected = showingBack,
-                        onSelected = { showingBack = it },
-                        labelFor = { isBack -> getText(if (isBack) R.string.back else R.string.front) },
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        modifier = Modifier.width(IntrinsicSize.Min)
-                    )
-                }
-            }
-
-            // Close button — composed last so it draws above the scrollable content beneath it.
-            TooltipIconButton(
-                description = getText(R.string.close_capitalized),
-                onClick = onDismiss,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = topSafePadding + 12.dp, end = 16.dp)
-            ) {
-                Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized), tint = contentColor)
-            }
             if (LocalShowSizeOverlay.current) {
-                // TopStart here, not TopEnd like everywhere else — the close button above already
-                // occupies this screen's top-end corner.
                 WindowSizeOverlay(Modifier.align(Alignment.TopStart))
             }
         }

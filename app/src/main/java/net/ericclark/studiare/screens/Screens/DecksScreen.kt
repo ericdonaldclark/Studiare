@@ -553,6 +553,13 @@ fun DeckListScreen(
         }
     }
 
+    LaunchedEffect(viewModel.importCompleted) {
+        if (viewModel.importCompleted) {
+            viewModel.clearImportCompleted()
+            snackbarHostState.showSnackbar(getText(context, R.string.import_completed))
+        }
+    }
+
     // Returning to this screen via NavHost's popEnterTransition re-disposes and freshly
     // recomposes this whole composable — and since deckGroups is already cached in the
     // long-lived ViewModel, stableScreenState below resolves straight to 2 (loading

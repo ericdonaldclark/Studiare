@@ -275,6 +275,7 @@ class ImportExportManager(
     private val saveTagsLocally: (List<TagDefinition>) -> Unit,
     private val saveTemplateSetsLocally: (List<TemplateSet>) -> Unit,
     private val onError: (String) -> Unit = {},
+    private val onImportCompleted: () -> Unit = {},
     /** Called when an Anki import's media-conflict detection pass finds at least one file that
      * would collide with one already in its destination deck folder. [resolve] must eventually
      * be invoked with the single resolution to apply to every conflicting file in this import —
@@ -573,8 +574,12 @@ class ImportExportManager(
                     importParsedData(others, confirmationData.allParsedCards, remapping)
                 }
                 Log.d(TAG, "Overwrite import complete")
+                if (chosenDecks.isNotEmpty()) {
+                    withContext(Dispatchers.Main) { onImportCompleted() }
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Overwrite import failed", e)
+                withContext(Dispatchers.Main) { onError(e.message ?: "Import failed") }
             } finally {
                 withContext(Dispatchers.Main) { onProcessingChanged(false) }
             }
@@ -1657,8 +1662,8 @@ class ImportExportManager(
                         copied?.let { resolvedCache[relPath] = it }
                         copied
                     }
-                    // A skip or a failed copy leaves the original "media/..." path in place —
-                    // acceptable degradation, same as Anki import leaving an unresolved src on skip.
+                    // ConflictResolution.SKIP returns the existing file's content:// Uri, so only
+                    // a missing staged entry or a genuine write failure leaves the raw path intact.
                     if (newUri != null) noteObj.put("content", newUri)
                 }
 

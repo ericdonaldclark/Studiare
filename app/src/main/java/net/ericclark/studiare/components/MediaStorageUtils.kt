@@ -101,14 +101,50 @@ object MediaStorageUtils {
     }
 
     /**
+     * Infers a MIME type from [fileName]'s extension (case-insensitive) for cases like `file://`
+     * staging URIs where [android.content.ContentResolver.getType] returns `null`.
+     */
+    internal fun mimeTypeForExtension(fileName: String): String {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        if (ext.isEmpty()) return "application/octet-stream"
+        return when (ext) {
+            "mp3" -> "audio/mpeg"
+            "m4a", "aac" -> "audio/mp4"
+            "ogg", "oga" -> "audio/ogg"
+            "opus" -> "audio/opus"
+            "wav" -> "audio/wav"
+            "flac" -> "audio/flac"
+            "png" -> "image/png"
+            "jpg", "jpeg" -> "image/jpeg"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            "svg" -> "image/svg+xml"
+            "mp4", "m4v" -> "video/mp4"
+            "webm" -> "video/webm"
+            "mkv" -> "video/x-matroska"
+            else -> runCatching {
+                android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            }.getOrNull() ?: "application/octet-stream"
+        }
+    }
+
+    private fun resolveMimeType(context: Context, sourceUri: Uri, fileName: String): String {
+        val fromResolver = context.contentResolver.getType(sourceUri)
+            ?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+        return fromResolver ?: mimeTypeForExtension(fileName)
+    }
+
+    /**
      * Copies [sourceUri]'s bytes into [fileName] inside [deckName]'s subfolder of the
-     * user-granted shared folder [folderUriString] points at, and returns the new file's
-     * `content://` Uri as a string — or null if no folder is granted, the copy failed, or
-     * [resolution] is [ConflictResolution.SKIP]. [resolution] only matters when [fileName]
-     * already exists there: [ConflictResolution.OVERWRITE] replaces it, [ConflictResolution.RENAME]
-     * picks a free "name (2).ext"-style alternative, [ConflictResolution.SKIP] does nothing and
-     * returns null, and null (the default) assumes the caller already confirmed there's no
-     * conflict (via [findExistingFile]) and just writes [fileName] as given.
+     * user-granted shared folder [folderUriString] points at, and returns the resulting file's
+     * `content://` Uri as a string — or null if no folder is granted or the copy failed.
+     * [resolution] only matters when [fileName] already exists there:
+     * - [ConflictResolution.SKIP] keeps the existing file untouched and returns its `content://`
+     *   Uri so imports still link to the existing file instead of leaving broken archive paths.
+     * - [ConflictResolution.OVERWRITE] replaces the existing file.
+     * - [ConflictResolution.RENAME] picks a free "name (2).ext"-style alternative.
+     * - `null` (the default) assumes the caller already confirmed there's no conflict (via
+     *   [findExistingFile]) and just writes [fileName] as given.
      */
     fun copyMediaToStorage(
         context: Context,
@@ -120,12 +156,12 @@ object MediaStorageUtils {
     ): String? {
         if (folderUriString == null || !hasPersistedFolderAccess(context, folderUriString)) return null
         val deckFolder = getOrCreateDeckFolder(context, folderUriString, deckName) ?: return null
-        val mimeType = context.contentResolver.getType(sourceUri) ?: "application/octet-stream"
+        val mimeType = resolveMimeType(context, sourceUri, fileName)
 
         val existing = deckFolder.findFile(fileName)
         val targetName = when {
             existing == null -> fileName
-            resolution == ConflictResolution.SKIP -> return null
+            resolution == ConflictResolution.SKIP -> return existing.uri.toString()
             resolution == ConflictResolution.OVERWRITE -> { existing.delete(); fileName }
             resolution == ConflictResolution.RENAME -> uniqueFileName(deckFolder, fileName)
             else -> fileName

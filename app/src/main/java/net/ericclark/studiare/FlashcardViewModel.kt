@@ -372,7 +372,8 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
             saveCardToFirestore = { card -> cardDao.insertOrUpdate(card.copy(isPendingSync = true)) },
             saveTagsLocally = { tagsToSave -> tagDao.insertOrUpdateAll(tagsToSave.map { it.copy(isPendingSync = true) }) },
             saveTemplateSetsLocally = { templateSetsToSave -> templateSetDao.insertOrUpdateAll(templateSetsToSave.map { it.copy(isPendingSync = true) }) },
-            onError = { importError = it }
+            onError = { importError = it },
+            onImportCompleted = { importCompleted = true }
         )
     }
 
@@ -731,6 +732,13 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun reportImportError(message: String) {
         importError = message
+    }
+
+    var importCompleted by mutableStateOf(false)
+        private set
+
+    fun clearImportCompleted() {
+        importCompleted = false
     }
 
     // UI State Flows
