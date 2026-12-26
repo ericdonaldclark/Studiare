@@ -800,7 +800,7 @@ fun StudySplitButton(
     onStudyMain: () -> Unit,
     onResumeSession: (() -> Unit)? = null,
     onRestartSession: (() -> Unit)? = null,
-    onCreateSession: () -> Unit = {},
+    onCreateSession: (() -> Unit)? = {},
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     includeText: Boolean = true
@@ -925,11 +925,13 @@ fun StudySplitButton(
                 enabled = onRestartSession != null,
                 onClick = { expanded = false; onRestartSession?.invoke() }
             )
-            DropdownMenuItem(
-                text = { Text(getText(R.string.create_session_label)) },
-                leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
-                onClick = { expanded = false; onCreateSession() }
-            )
+            if (onCreateSession != null) {
+                DropdownMenuItem(
+                    text = { Text(getText(R.string.create_session_label)) },
+                    leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    onClick = { expanded = false; onCreateSession() }
+                )
+            }
         }
     }
 }

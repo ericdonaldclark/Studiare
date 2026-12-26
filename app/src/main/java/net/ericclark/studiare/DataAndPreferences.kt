@@ -187,9 +187,10 @@ class PreferenceManager(context: Context) {
         val SESSION_TILE_SORT_DIRECTION = stringPreferencesKey("session_tile_sort_direction")
         val USE_CUSTOM_CATEGORY_ORDER = booleanPreferencesKey("use_custom_category_order")
         val CUSTOM_CATEGORY_ORDER = stringPreferencesKey("custom_category_order")
-        // "\u001F"-joined, most recent first, capped at 10 — see FlashcardViewModel.addRecentSearch.
+        // "\u001F"-joined, most recent first — see FlashcardViewModel (recent searches / items).
         val RECENT_SEARCHES = stringPreferencesKey("universal_search_recent_queries")
-        val SETTINGS_RECENT_SEARCHES = stringPreferencesKey("settings_search_recent_queries")
+        val RECENT_SEARCH_ITEMS = stringPreferencesKey("universal_search_recent_items")
+        val SETTINGS_RECENT_ITEMS = stringPreferencesKey("settings_search_recent_items")
         val PRESET_POSITION = intPreferencesKey("preset_position")
         val USE_CUSTOM_MODE_ORDER = booleanPreferencesKey("use_custom_mode_order")
         val CUSTOM_MODE_ORDER = stringPreferencesKey("custom_mode_order")
@@ -360,8 +361,11 @@ class PreferenceManager(context: Context) {
     val recentSearchesFlow: Flow<List<String>> = dataStore.data
         .map { it[RECENT_SEARCHES]?.split("\u001F")?.filter { s -> s.isNotBlank() } ?: emptyList() }
         .distinctUntilChanged()
-    val settingsRecentSearchesFlow: Flow<List<String>> = dataStore.data
-        .map { it[SETTINGS_RECENT_SEARCHES]?.split("\u001F")?.filter { s -> s.isNotBlank() } ?: emptyList() }
+    val recentSearchItemsFlow: Flow<List<net.ericclark.studiare.search.RecentSearchItemKey>> = dataStore.data
+        .map { net.ericclark.studiare.search.RecentSearchItemKey.decodeList(it[RECENT_SEARCH_ITEMS]) }
+        .distinctUntilChanged()
+    val settingsRecentItemsFlow: Flow<List<net.ericclark.studiare.search.RecentSearchItemKey>> = dataStore.data
+        .map { net.ericclark.studiare.search.RecentSearchItemKey.decodeList(it[SETTINGS_RECENT_ITEMS]) }
         .distinctUntilChanged()
     val presetPositionFlow: Flow<Int> = dataStore.data.map { it[PRESET_POSITION] ?: PresetPosition.FIRST.value }.distinctUntilChanged()
     val mediaFolderUriFlow: Flow<String?> = dataStore.data.map { it[MEDIA_FOLDER_URI] }.distinctUntilChanged()
@@ -522,8 +526,11 @@ class PreferenceManager(context: Context) {
     suspend fun setRecentSearches(queries: List<String>) {
         dataStore.edit { settings -> settings[RECENT_SEARCHES] = queries.joinToString("\u001F") }
     }
-    suspend fun setSettingsRecentSearches(queries: List<String>) {
-        dataStore.edit { settings -> settings[SETTINGS_RECENT_SEARCHES] = queries.joinToString("\u001F") }
+    suspend fun setRecentSearchItems(items: List<net.ericclark.studiare.search.RecentSearchItemKey>) {
+        dataStore.edit { settings -> settings[RECENT_SEARCH_ITEMS] = net.ericclark.studiare.search.RecentSearchItemKey.encodeList(items) }
+    }
+    suspend fun setSettingsRecentItems(items: List<net.ericclark.studiare.search.RecentSearchItemKey>) {
+        dataStore.edit { settings -> settings[SETTINGS_RECENT_ITEMS] = net.ericclark.studiare.search.RecentSearchItemKey.encodeList(items) }
     }
     suspend fun setPresetPosition(position: Int) {
         dataStore.edit { settings -> settings[PRESET_POSITION] = position }

@@ -209,15 +209,10 @@ private fun SessionSheetModal(
                 // decorFitsSystemWindows(false) fix makes the real inset available, but some
                 // desktop/emulator environments still report captionBar as 0dp even then, so this
                 // also guarantees a minimum top offset rather than trusting the inset alone.
-                modifier = run {
-                    val isDesktopForInsets = net.ericclark.studiare.LocalIsDesktopWidth.current
-                    val safeTopInsetForSheet = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
-                    val sheetTopPadding = if (isDesktopForInsets) maxOf(safeTopInsetForSheet, 40.dp) else safeTopInsetForSheet
-                    Modifier
-                        .fillMaxSize()
-                        .padding(top = sheetTopPadding)
-                        .padding(dimensions.paddingLarge)
-                }
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = net.ericclark.studiare.rememberDesktopSafeDialogTopPadding())
+                    .padding(dimensions.paddingLarge)
             )
         }
     }

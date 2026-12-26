@@ -35,15 +35,21 @@ import net.ericclark.studiare.BuildConfig
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.PaneDestination
 import net.ericclark.studiare.R
+import net.ericclark.studiare.components.MaterialSymbol
+import net.ericclark.studiare.components.MaterialSymbols
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.Deck
+import net.ericclark.studiare.search.RecentSearchItemKey
 import net.ericclark.studiare.search.SearchCandidate
 import net.ericclark.studiare.search.SearchField
 import net.ericclark.studiare.search.SearchResult
 import net.ericclark.studiare.search.SearchResultType
 import net.ericclark.studiare.search.SettingsSearchRegistry
 import net.ericclark.studiare.search.TutorialSearchRegistry
+import net.ericclark.studiare.search.directRouteForSettingSearchId
+import net.ericclark.studiare.search.resolveRecentSearchItems
 import net.ericclark.studiare.search.searchCandidates
+import net.ericclark.studiare.search.toDirectSearchResult
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 
 /** Compact-width entry point — sits immediately to the left of whatever side-sheet button is
@@ -263,9 +269,12 @@ fun rememberStaticSearchCandidates(): List<SearchCandidate> {
 @Composable
 fun UniversalSearchOverlay(
     candidates: List<SearchCandidate>,
-    recentSearches: List<String>,
-    onClearRecentSearches: () -> Unit,
-    onSearchCommitted: (String) -> Unit,
+    recentItems: List<RecentSearchItemKey>,
+    onClearRecentItems: () -> Unit,
+    onItemSelected: (SearchResult) -> Unit,
+    recentSearches: List<String> = emptyList(),
+    onClearRecentSearches: (() -> Unit)? = null,
+    onSearchCommitted: ((String) -> Unit)? = null,
     onNavigate: (SearchResult) -> Unit,
     onDismiss: () -> Unit,
     scopeSubtitle: String = getText(R.string.universal_search_scope)
@@ -285,20 +294,29 @@ fun UniversalSearchOverlay(
 
     val results = remember(debouncedQuery, candidates) { searchCandidates(debouncedQuery, candidates) }
     val grouped = remember(results) { results.groupBy { it.type } }
+    val resolvedRecentItems = remember(recentItems, candidates) {
+        resolveRecentSearchItems(recentItems, candidates)
+    }
     val typeOrder = listOf(
         SearchResultType.DECK, SearchResultType.SET, SearchResultType.CARD, SearchResultType.TAG,
         SearchResultType.TEMPLATE, SearchResultType.SETTING, SearchResultType.TUTORIAL
     )
 
     fun selectResult(result: SearchResult) {
-        onSearchCommitted(debouncedQuery)
+        onSearchCommitted?.invoke(debouncedQuery.ifBlank { query })
+        onItemSelected(result)
         onNavigate(result)
         onDismiss()
     }
 
-    val isDesktop = net.ericclark.studiare.LocalIsDesktopWidth.current
-    val safeTopInset = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
-    val topPadding = if (isDesktop) maxOf(safeTopInset, 40.dp) else safeTopInset
+    fun selectRecentItem(candidate: SearchCandidate) {
+        val result = candidate.toDirectSearchResult()
+        onItemSelected(result)
+        onNavigate(result)
+        onDismiss()
+    }
+
+    val topPadding = net.ericclark.studiare.rememberDesktopSafeDialogTopPadding()
 
     AnimatedDialog(
         onDismissRequest = onDismiss,
@@ -351,36 +369,79 @@ fun UniversalSearchOverlay(
                     )
                 }
                 if (query.isBlank()) {
-                    if (recentSearches.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.paddingMedium)
-                        ) {
-                            Text(
-                                getText(R.string.recent_searches),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = onClearRecentSearches) { Text(getText(R.string.clear)) }
-                        }
+                    val showRecentSearches = recentSearches.isNotEmpty() && onClearRecentSearches != null
+                    if (resolvedRecentItems.isNotEmpty() || showRecentSearches) {
                         LazyColumn(modifier = Modifier.fillMaxSize()) {
-                            items(recentSearches) { recent ->
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { query = recent }
-                                        .padding(horizontal = dimensions.paddingMedium, vertical = dimensions.paddingSmall)
-                                ) {
-                                    Icon(
-                                        Icons.Default.Search,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp)
+                            if (resolvedRecentItems.isNotEmpty()) {
+                                item(key = "header:recent_items") {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.paddingMedium)
+                                    ) {
+                                        Text(
+                                            getText(R.string.recent_items),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(onClick = onClearRecentItems) { Text(getText(R.string.clear)) }
+                                    }
+                                }
+                                items(
+                                    items = resolvedRecentItems,
+                                    key = { "recent-item:${it.type.name}:${it.id}" }
+                                ) { candidate ->
+                                    RecentItemRow(
+                                        candidate = candidate,
+                                        onClick = { selectRecentItem(candidate) }
                                     )
-                                    Spacer(Modifier.width(dimensions.spacingSmall))
-                                    Text(recent, style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
+                            if (showRecentSearches) {
+                                if (resolvedRecentItems.isNotEmpty()) {
+                                    item(key = "divider:recent_sections") {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(
+                                                horizontal = dimensions.paddingMedium,
+                                                vertical = dimensions.spacingSmall
+                                            )
+                                        )
+                                    }
+                                }
+                                item(key = "header:recent_searches") {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.paddingMedium)
+                                    ) {
+                                        Text(
+                                            getText(R.string.recent_searches),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(onClick = onClearRecentSearches) { Text(getText(R.string.clear)) }
+                                    }
+                                }
+                                items(
+                                    items = recentSearches,
+                                    key = { "recent-query:$it" }
+                                ) { recent ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { query = recent }
+                                            .padding(horizontal = dimensions.paddingMedium, vertical = dimensions.paddingSmall)
+                                    ) {
+                                        MaterialSymbol(
+                                            codepoint = MaterialSymbols.YOUTUBE_SEARCHED_FOR,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            size = 18.dp
+                                        )
+                                        Spacer(Modifier.width(dimensions.spacingSmall))
+                                        Text(recent, style = MaterialTheme.typography.bodyLarge)
+                                    }
                                 }
                             }
                         }
@@ -403,22 +464,71 @@ fun UniversalSearchOverlay(
 }
 
 @Composable
+private fun searchResultTypeLabel(type: SearchResultType): String = getText(
+    when (type) {
+        SearchResultType.DECK -> R.string.search_type_deck
+        SearchResultType.SET -> R.string.search_type_set
+        SearchResultType.CARD -> R.string.search_type_card
+        SearchResultType.TAG -> R.string.search_type_tag
+        SearchResultType.TEMPLATE -> R.string.search_type_template
+        SearchResultType.SETTING -> R.string.search_type_setting
+        SearchResultType.TUTORIAL -> R.string.search_type_help
+    }
+)
+
+@Composable
+private fun RecentItemRow(candidate: SearchCandidate, onClick: () -> Unit) {
+    val dimensions = LocalStudiareDimensions.current
+    val typeBadgeLabel = searchResultTypeLabel(candidate.type)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = dimensions.paddingMedium, vertical = dimensions.paddingSmall)
+    ) {
+        MaterialSymbol(
+            codepoint = MaterialSymbols.HISTORY,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            size = 18.dp
+        )
+        Spacer(Modifier.width(dimensions.spacingSmall))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(candidate.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(dimensions.spacingSmall))
+                Surface(
+                    shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        typeBadgeLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            if (candidate.navigationPath.isNotEmpty()) {
+                Text(
+                    text = candidate.navigationPath.joinToString(" > "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SearchResultRow(result: SearchResult, onClick: () -> Unit) {
     val dimensions = LocalStudiareDimensions.current
     val nameFieldLabel = getText(R.string.search_field_name)
     val settingFieldLabel = getText(R.string.search_field_setting)
     val topicFieldLabel = getText(R.string.search_field_topic)
-    val typeBadgeLabel = getText(
-        when (result.type) {
-            SearchResultType.DECK -> R.string.search_type_deck
-            SearchResultType.SET -> R.string.search_type_set
-            SearchResultType.CARD -> R.string.search_type_card
-            SearchResultType.TAG -> R.string.search_type_tag
-            SearchResultType.TEMPLATE -> R.string.search_type_template
-            SearchResultType.SETTING -> R.string.search_type_setting
-            SearchResultType.TUTORIAL -> R.string.search_type_help
-        }
-    )
+    val typeBadgeLabel = searchResultTypeLabel(result.type)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -511,16 +621,21 @@ fun navigateToSearchResult(
             navController.navigate("settings")
         }
         SearchResultType.SETTING -> {
-            val parts = result.id.split(":")
-            val categoryId = parts.getOrNull(0)
-            val subCategoryId = parts.getOrNull(1)?.takeIf { it != "null" }
-            viewModel.setSettingsOpenAppToolsSubCategoryId(subCategoryId)
-            viewModel.setSettingsOpenCategoryId(categoryId)
-            // result.id is already "<categoryId>:<subCategoryId or 'null'>:<labelResId>" (see
-            // rememberStaticSearchCandidates) — the exact id each row's own
-            // rememberSettingsRowHighlight(...) call checks itself against.
-            viewModel.setPendingHighlight("settings-row", result.id)
-            navController.navigate("settings")
+            val directRoute = directRouteForSettingSearchId(result.id)
+            if (directRoute != null) {
+                navController.navigate(directRoute)
+            } else {
+                val parts = result.id.split(":")
+                val categoryId = parts.getOrNull(0)
+                val subCategoryId = parts.getOrNull(1)?.takeIf { it != "null" }
+                viewModel.setSettingsOpenAppToolsSubCategoryId(subCategoryId)
+                viewModel.setSettingsOpenCategoryId(categoryId)
+                // result.id is already "<categoryId>:<subCategoryId or 'null'>:<labelResId>" (see
+                // rememberStaticSearchCandidates) — the exact id each row's own
+                // rememberSettingsRowHighlight(...) call checks itself against.
+                viewModel.setPendingHighlight("settings-row", result.id)
+                navController.navigate("settings")
+            }
         }
         SearchResultType.TUTORIAL -> onOpenTutorialTopic(result.id)
     }

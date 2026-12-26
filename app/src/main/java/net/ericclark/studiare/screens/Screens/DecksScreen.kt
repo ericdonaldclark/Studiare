@@ -317,8 +317,12 @@ fun DeckListScreen(
         val searchCandidates = net.ericclark.studiare.screens.UI_Components.rememberSearchCandidates(viewModel) +
             net.ericclark.studiare.screens.UI_Components.rememberStaticSearchCandidates()
         val recentSearches by viewModel.recentSearches.collectAsState()
+        val recentSearchItems by viewModel.recentSearchItems.collectAsState()
         net.ericclark.studiare.screens.UI_Components.UniversalSearchOverlay(
             candidates = searchCandidates,
+            recentItems = recentSearchItems,
+            onClearRecentItems = { viewModel.clearRecentSearchItems() },
+            onItemSelected = { result -> viewModel.addRecentSearchItem(result.type, result.id) },
             recentSearches = recentSearches,
             onClearRecentSearches = { viewModel.clearRecentSearches() },
             onSearchCommitted = { query -> viewModel.addRecentSearch(query) },

@@ -134,37 +134,65 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         pendingHighlight = parentId to itemId
         _pendingHighlightVersion.update { it + 1 }
     }
-    // --- Universal search "recent searches" ---
+    // --- Universal search recents (3 recent queries + 7 recent items) ---
     val recentSearches: StateFlow<List<String>> = preferenceManager.recentSearchesFlow
+        .map { it.take(UNIVERSAL_RECENT_SEARCH_LIMIT) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Records [query] as the most recent search, deduping case-insensitively (an existing entry
-     * moves to the front rather than duplicating) and capping the stored list at 10. */
+     * moves to the front rather than duplicating) and capping the stored list at 3. */
     fun addRecentSearch(query: String) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return
+        if (query.isBlank()) return
         viewModelScope.launch {
-            val updated = (listOf(trimmed) + recentSearches.value.filterNot { it.equals(trimmed, ignoreCase = true) }).take(10)
+            val updated = net.ericclark.studiare.search.prependRecentSearchQuery(
+                recentSearches.value,
+                query,
+                UNIVERSAL_RECENT_SEARCH_LIMIT
+            )
             preferenceManager.setRecentSearches(updated)
         }
     }
 
     fun clearRecentSearches() { viewModelScope.launch { preferenceManager.setRecentSearches(emptyList()) } }
 
-    // --- Settings search "recent searches" (separate from Universal Search) ---
-    val settingsRecentSearches: StateFlow<List<String>> = preferenceManager.settingsRecentSearchesFlow
+    val recentSearchItems: StateFlow<List<net.ericclark.studiare.search.RecentSearchItemKey>> = preferenceManager.recentSearchItemsFlow
+        .map { it.take(UNIVERSAL_RECENT_ITEM_LIMIT) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    fun addSettingsRecentSearch(query: String) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return
+    fun addRecentSearchItem(type: net.ericclark.studiare.search.SearchResultType, id: String) {
+        if (id.isBlank()) return
+        val key = net.ericclark.studiare.search.RecentSearchItemKey(type, id)
         viewModelScope.launch {
-            val updated = (listOf(trimmed) + settingsRecentSearches.value.filterNot { it.equals(trimmed, ignoreCase = true) }).take(10)
-            preferenceManager.setSettingsRecentSearches(updated)
+            val updated = net.ericclark.studiare.search.prependRecentSearchItem(
+                recentSearchItems.value,
+                key,
+                UNIVERSAL_RECENT_ITEM_LIMIT
+            )
+            preferenceManager.setRecentSearchItems(updated)
         }
     }
 
-    fun clearSettingsRecentSearches() { viewModelScope.launch { preferenceManager.setSettingsRecentSearches(emptyList()) } }
+    fun clearRecentSearchItems() { viewModelScope.launch { preferenceManager.setRecentSearchItems(emptyList()) } }
+
+    // --- Settings search recent items (separate from Universal Search, capped at 10) ---
+    val settingsRecentItems: StateFlow<List<net.ericclark.studiare.search.RecentSearchItemKey>> = preferenceManager.settingsRecentItemsFlow
+        .map { it.take(SETTINGS_RECENT_ITEM_LIMIT) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun addSettingsRecentItem(type: net.ericclark.studiare.search.SearchResultType, id: String) {
+        if (id.isBlank()) return
+        val key = net.ericclark.studiare.search.RecentSearchItemKey(type, id)
+        viewModelScope.launch {
+            val updated = net.ericclark.studiare.search.prependRecentSearchItem(
+                settingsRecentItems.value,
+                key,
+                SETTINGS_RECENT_ITEM_LIMIT
+            )
+            preferenceManager.setSettingsRecentItems(updated)
+        }
+    }
+
+    fun clearSettingsRecentItems() { viewModelScope.launch { preferenceManager.setSettingsRecentItems(emptyList()) } }
 
     // --- Media storage folder ---
     /** The user-granted shared-storage folder (a SAF tree Uri, as a string) new card media is
@@ -1037,6 +1065,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { preferenceManager.setHasSeenFirstTimeSetup(true) }
     }
     companion object {
+        const val UNIVERSAL_RECENT_SEARCH_LIMIT = 3
+        const val UNIVERSAL_RECENT_ITEM_LIMIT = 7
+        const val SETTINGS_RECENT_ITEM_LIMIT = 10
+
         val ALL_IN_APP_TIP_GROUPS: Set<String> = setOf(
             "home_keyboard_alt",
             "home_first_deck",

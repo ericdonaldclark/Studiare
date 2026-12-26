@@ -254,9 +254,9 @@ fun SelectableDialogItem(
  */
 @Composable
 fun rememberDesktopSafeDialogTopPadding(): androidx.compose.ui.unit.Dp {
-    val isDesktop = net.ericclark.studiare.LocalIsDesktopWidth.current
-    val safeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
-    return if (isDesktop) maxOf(safeTop, 40.dp) else safeTop
+    val hostSafeTop = net.ericclark.studiare.LocalActivitySafeTopPadding.current
+    val dialogSafeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+    return maxOf(hostSafeTop, dialogSafeTop)
 }
 
 /**

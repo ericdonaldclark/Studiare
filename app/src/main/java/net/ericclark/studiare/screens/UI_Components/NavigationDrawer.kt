@@ -5,15 +5,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.graphics.Color
+import net.ericclark.studiare.R
 import net.ericclark.studiare.data.ActiveSession
 import net.ericclark.studiare.data.StudyCategory
 import net.ericclark.studiare.data.displayCategory
@@ -83,6 +88,49 @@ fun ReversedActionButton(icon: ImageVector, text: String, enabled: Boolean = tru
             Icon(icon, contentDescription = text, modifier = Modifier.size(20.dp), tint = LocalContentColor.current)
             Spacer(Modifier.width(8.dp))
             Text(text, style = MaterialTheme.typography.bodyMedium, color = LocalContentColor.current)
+        }
+    }
+}
+
+/**
+ * Compact metadata subtitle rendered beneath a deck/set title across all three Tree layouts
+ * (Vertical, Horizontal, Panes) and the drilled-in Panes column header. Displays
+ * `"N Sets · M Cards"` when [setCount] > 0, or just `"M Cards"` for leaf nodes (hiding `0 Sets`),
+ * followed by a small inline pin icon when [isPinned] is true.
+ */
+@Composable
+internal fun TreeNodeMetaSubtitle(
+    cardCount: Int,
+    setCount: Int,
+    isPinned: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val cardsLabel = pluralStringResource(R.plurals.cards_count, cardCount, cardCount)
+    val metaText = if (setCount > 0) {
+        val setsLabel = pluralStringResource(R.plurals.sets_count, setCount, setCount)
+        stringResource(R.string.tree_sets_and_cards_format, setsLabel, cardsLabel)
+    } else {
+        cardsLabel
+    }
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = metaText,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (isPinned) {
+            Icon(
+                imageVector = Icons.Rounded.PushPin,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp)
+            )
         }
     }
 }

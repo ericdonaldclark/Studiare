@@ -855,25 +855,30 @@ fun SettingsScreen(
 
     if (showSettingsSearch) {
         val staticCandidates = net.ericclark.studiare.screens.UI_Components.rememberStaticSearchCandidates()
-        val settingsRecentSearches by viewModel.settingsRecentSearches.collectAsState()
+        val settingsRecentItems by viewModel.settingsRecentItems.collectAsState()
         net.ericclark.studiare.screens.UI_Components.UniversalSearchOverlay(
             candidates = staticCandidates,
-            recentSearches = settingsRecentSearches,
-            onClearRecentSearches = { viewModel.clearSettingsRecentSearches() },
-            onSearchCommitted = { query -> viewModel.addSettingsRecentSearch(query) },
+            recentItems = settingsRecentItems,
+            onClearRecentItems = { viewModel.clearSettingsRecentItems() },
+            onItemSelected = { result -> viewModel.addSettingsRecentItem(result.type, result.id) },
             onNavigate = { result ->
                 when (result.type) {
                     net.ericclark.studiare.search.SearchResultType.SETTING -> {
-                        val parts = result.id.split(":")
-                        val categoryId = parts.getOrNull(0)
-                        val subCategoryId = parts.getOrNull(1)?.takeIf { it != "null" }
-                        viewModel.setSettingsOpenAppToolsSubCategoryId(subCategoryId)
-                        viewModel.setSettingsOpenCategoryId(categoryId)
-                        if (isWideLayout && categoryId != null) {
-                            val idx = categories.indexOfFirst { it.id == categoryId }
-                            if (idx >= 0) viewModel.setSettingsSelectedWideCategoryIndex(idx)
+                        val directRoute = net.ericclark.studiare.search.directRouteForSettingSearchId(result.id)
+                        if (directRoute != null) {
+                            navController.navigate(directRoute)
+                        } else {
+                            val parts = result.id.split(":")
+                            val categoryId = parts.getOrNull(0)
+                            val subCategoryId = parts.getOrNull(1)?.takeIf { it != "null" }
+                            viewModel.setSettingsOpenAppToolsSubCategoryId(subCategoryId)
+                            viewModel.setSettingsOpenCategoryId(categoryId)
+                            if (isWideLayout && categoryId != null) {
+                                val idx = categories.indexOfFirst { it.id == categoryId }
+                                if (idx >= 0) viewModel.setSettingsSelectedWideCategoryIndex(idx)
+                            }
+                            viewModel.setPendingHighlight("settings-row", result.id)
                         }
-                        viewModel.setPendingHighlight("settings-row", result.id)
                     }
                     net.ericclark.studiare.search.SearchResultType.TUTORIAL -> {
                         tutorialTopicToShow = result.id

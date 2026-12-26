@@ -217,7 +217,7 @@ val SettingsSearchRegistry: List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(R.string.manage_saved_preferences, "app_tools_info", R.string.app_tools_and_info, "debug", R.string.debug, debugOnly = true),
     SettingsSearchEntry(R.string.force_crash, "app_tools_info", R.string.app_tools_and_info, "debug", R.string.debug, debugOnly = true),
     SettingsSearchEntry(R.string.field_mapper, "app_tools_info", R.string.app_tools_and_info, "debug", R.string.debug, debugOnly = true),
-    SettingsSearchEntry(R.string.ui_playground, "app_tools_info", R.string.app_tools_and_info, "debug", R.string.debug, debugOnly = true),
+    SettingsSearchEntry(R.string.ui_playground, "app_tools_info", R.string.app_tools_and_info, "debug", R.string.debug, debugOnly = true, directRoute = "uiPlayground"),
     SettingsSearchEntry(
         labelResId = R.string.show_size_overlay,
         categoryId = "app_tools_info",
@@ -228,3 +228,10 @@ val SettingsSearchRegistry: List<SettingsSearchEntry> = listOf(
         descriptionResId = R.string.show_size_overlay_desc
     )
 )
+
+/** Returns a direct NavHost route if [settingResultId] maps to a Settings entry that launches its
+ * own screen directly (e.g. `uiPlayground`), or `null` for standard Settings rows. */
+fun directRouteForSettingSearchId(settingResultId: String): String? =
+    SettingsSearchRegistry.firstOrNull {
+        "${it.categoryId}:${it.subCategoryId}:${it.labelResId}" == settingResultId
+    }?.directRoute

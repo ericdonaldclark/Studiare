@@ -9,9 +9,10 @@
     <string name="exit">Exit</string>
     <string name="clear">Clear</string>
     <string name="universal_search">Search</string>
-    <string name="universal_search_scope">Search Decks, Sets, Cards, Tags, Templates, Settings, and Help</string>
-    <string name="settings_search_scope">Search App Settings and Help Information</string>
+    <string name="universal_search_scope">Search Everything</string>
+    <string name="settings_search_scope">Search Settings and Help</string>
     <string name="recent_searches">Recent searches</string>
+    <string name="recent_items">Recent items</string>
     <string name="search_field_name">Name</string>
     <string name="search_field_description">Description</string>
     <string name="search_field_setting">Setting</string>
@@ -1746,6 +1747,11 @@
         <item quantity="one">%1$d Card</item>
         <item quantity="other">%1$d Cards</item>
     </plurals>
+    <plurals name="sets_count">
+        <item quantity="one">%1$d Set</item>
+        <item quantity="other">%1$d Sets</item>
+    </plurals>
+    <string name="tree_sets_and_cards_format">%1$s · %2$s</string>
     <plurals name="import_sets_summary">
         <item quantity="one">Includes %1$d set</item>
         <item quantity="other">Includes %1$d sets</item>

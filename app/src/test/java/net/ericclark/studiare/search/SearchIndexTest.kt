@@ -81,4 +81,66 @@ class SearchIndexTest {
         val coreConcepts = TutorialSearchRegistry.filter { it.isCoreConcept }
         assertEquals(4, coreConcepts.size)
     }
+
+    @Test
+    fun recentSearchItemKey_roundTripsIdsWithColonsAndDropsMalformed() {
+        val keys = listOf(
+            RecentSearchItemKey(SearchResultType.SETTING, "app_tools_info:debug:${R.string.ui_playground}"),
+            RecentSearchItemKey(SearchResultType.CARD, "deck-1:card-42"),
+            RecentSearchItemKey(SearchResultType.TUTORIAL, "concept:0")
+        )
+        val encoded = RecentSearchItemKey.encodeList(keys)
+        assertEquals(keys, RecentSearchItemKey.decodeList(encoded))
+
+        assertNull(RecentSearchItemKey.decode("plain query without separator"))
+        assertNull(RecentSearchItemKey.decode("UNKNOWN_TYPE\u001Eid"))
+        assertNull(RecentSearchItemKey.decode("DECK\u001E"))
+        assertEquals(emptyList<RecentSearchItemKey>(), RecentSearchItemKey.decodeList(null))
+    }
+
+    @Test
+    fun prependRecentSearchHelpers_dedupeAndEnforceLimits() {
+        var queries = emptyList<String>()
+        listOf("alpha", "beta", "gamma", "delta").forEach {
+            queries = prependRecentSearchQuery(queries, it, limit = 3)
+        }
+        assertEquals(listOf("delta", "gamma", "beta"), queries)
+        queries = prependRecentSearchQuery(queries, "  BETA ", limit = 3)
+        assertEquals(listOf("BETA", "delta", "gamma"), queries)
+
+        var items = emptyList<RecentSearchItemKey>()
+        for (i in 1..9) {
+            items = prependRecentSearchItem(items, RecentSearchItemKey(SearchResultType.DECK, "d$i"), limit = 7)
+        }
+        assertEquals(7, items.size)
+        assertEquals("d9", items.first().id)
+        assertEquals("d3", items.last().id)
+        items = prependRecentSearchItem(items, RecentSearchItemKey(SearchResultType.DECK, "d5"), limit = 7)
+        assertEquals(7, items.size)
+        assertEquals("d5", items.first().id)
+    }
+
+    @Test
+    fun resolveRecentSearchItems_preservesOrderAndSkipsDeleted() {
+        val c1 = SearchCandidate(SearchResultType.DECK, "d1", "Renamed Deck", emptyList(), listOf("Home"))
+        val c2 = SearchCandidate(SearchResultType.SETTING, "app_tools_info:debug:${R.string.ui_playground}", "UI Playground", emptyList(), listOf("Settings", "App Tools & Info", "Debug"))
+        val stored = listOf(
+            RecentSearchItemKey(SearchResultType.SETTING, c2.id),
+            RecentSearchItemKey(SearchResultType.DECK, "deleted-deck"),
+            RecentSearchItemKey(SearchResultType.DECK, c1.id)
+        )
+        val resolved = resolveRecentSearchItems(stored, listOf(c1, c2))
+        assertEquals(listOf(c2, c1), resolved)
+        assertEquals("Renamed Deck", resolved[1].name)
+    }
+
+    @Test
+    fun directRouteForSettingSearchId_resolvesUiPlaygroundDirectly() {
+        assertEquals(
+            "uiPlayground",
+            directRouteForSettingSearchId("app_tools_info:debug:${R.string.ui_playground}")
+        )
+        assertNull(directRouteForSettingSearchId("app_tools_info:debug:${R.string.debug}"))
+        assertNull(directRouteForSettingSearchId("customization:null:${R.string.theme}"))
+    }
 }

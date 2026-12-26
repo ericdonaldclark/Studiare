@@ -128,5 +128,77 @@ data class SettingsSearchEntry(
      * localized whenever new language translations are added. */
     val optionResIds: List<Int> = emptyList(),
     /** Optional description/explainer string resource ID for this setting. */
-    val descriptionResId: Int? = null
+    val descriptionResId: Int? = null,
+    /** Optional NavHost route to navigate straight to instead of opening/highlighting a row in
+     * Settings (used for top-level tools launched from Settings, like `uiPlayground`). */
+    val directRoute: String? = null
+)
+
+/** Persistent key identifying a previously clicked search item by its [type] and [id].
+ * Resolved live against the current [SearchCandidate] list at display time so renamed items
+ * stay fresh, deleted items drop out automatically, and localized titles update with locale. */
+data class RecentSearchItemKey(val type: SearchResultType, val id: String) {
+    fun encode(): String = "${type.name}$FIELD_SEP$id"
+
+    companion object {
+        private const val FIELD_SEP = '\u001E'
+        private const val LIST_SEP = '\u001F'
+
+        fun decode(encoded: String): RecentSearchItemKey? {
+            val sepIdx = encoded.indexOf(FIELD_SEP)
+            if (sepIdx <= 0 || sepIdx >= encoded.lastIndex) return null
+            val typeName = encoded.substring(0, sepIdx)
+            val id = encoded.substring(sepIdx + 1)
+            if (id.isBlank()) return null
+            val type = SearchResultType.entries.firstOrNull { it.name == typeName } ?: return null
+            return RecentSearchItemKey(type, id)
+        }
+
+        fun decodeList(stored: String?): List<RecentSearchItemKey> =
+            stored?.split(LIST_SEP)?.mapNotNull(::decode) ?: emptyList()
+
+        fun encodeList(items: List<RecentSearchItemKey>): String =
+            items.joinToString(LIST_SEP.toString()) { it.encode() }
+    }
+}
+
+/** Prepends [query] (trimmed, case-insensitively deduped) and caps the list at [limit]. */
+fun prependRecentSearchQuery(existing: List<String>, query: String, limit: Int): List<String> {
+    if (limit <= 0) return emptyList()
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return existing.take(limit)
+    return (listOf(trimmed) + existing.filterNot { it.equals(trimmed, ignoreCase = true) }).take(limit)
+}
+
+/** Prepends [item] (deduped by type+id) and caps the list at [limit]. */
+fun prependRecentSearchItem(
+    existing: List<RecentSearchItemKey>,
+    item: RecentSearchItemKey,
+    limit: Int
+): List<RecentSearchItemKey> {
+    if (limit <= 0) return emptyList()
+    return (listOf(item) + existing.filterNot { it == item }).take(limit)
+}
+
+/** Resolves stored recent-item keys against live [candidates], preserving recency order and
+ * silently omitting any deleted or currently unavailable entries. */
+fun resolveRecentSearchItems(
+    keys: List<RecentSearchItemKey>,
+    candidates: List<SearchCandidate>
+): List<SearchCandidate> {
+    if (keys.isEmpty() || candidates.isEmpty()) return emptyList()
+    val byKey = candidates.associateBy { RecentSearchItemKey(it.type, it.id) }
+    return keys.mapNotNull { byKey[it] }
+}
+
+/** Converts a live [SearchCandidate] into a [SearchResult] for direct 1-tap navigation from the
+ * recent-items list (no highlight range). */
+fun SearchCandidate.toDirectSearchResult(): SearchResult = SearchResult(
+    type = type,
+    id = id,
+    name = name,
+    matchedField = "",
+    matchedText = name,
+    matchRange = 0..0,
+    navigationPath = navigationPath
 )
