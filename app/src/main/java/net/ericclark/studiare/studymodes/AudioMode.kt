@@ -108,7 +108,7 @@ fun AudioStudyScreen(
     // as a standard, always-visible panel rather than a dismissible modal.
     val isDesktopWidth = net.ericclark.studiare.LocalIsDesktopWidth.current
     var sheetTab by androidx.compose.runtime.saveable.rememberSaveable {
-        mutableStateOf(if (isDesktopWidth) net.ericclark.studiare.screens.UI_Components.SessionSheetTab.PROGRESS else null)
+        mutableStateOf(if (isDesktopWidth && viewModel.sessionSideSheetOpen.value) net.ericclark.studiare.screens.UI_Components.SessionSheetTab.PROGRESS else null)
     }
 
     DisposableEffect(Unit) {

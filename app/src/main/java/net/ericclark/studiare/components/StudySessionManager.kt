@@ -1840,7 +1840,14 @@ class StudySessionManager(
                 }
             }
             if (inputs.remove("${target.first},${target.second}") == null && target == (selX to selY)) return@let
-            updateAndSaveStudyState(state.copy(crosswordUserInputs = inputs, crosswordSelectedCell = target, isComplete = false))
+            val newCompletedIds = if (state.showCorrectWords) state.crosswordWords.filter { word ->
+                word.word.indices.all { i ->
+                    val x = if (word.isAcross) word.startX + i else word.startX
+                    val y = if (word.isAcross) word.startY else word.startY + i
+                    inputs["$x,$y"] == word.word[i]
+                }
+            }.map { it.id }.toSet() else emptySet()
+            updateAndSaveStudyState(state.copy(crosswordUserInputs = inputs, crosswordSelectedCell = target, isComplete = false, completedWordIds = newCompletedIds))
         }
     }
 

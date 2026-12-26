@@ -528,14 +528,22 @@ internal fun TreeColumn(
     val motionScheme = MaterialTheme.motionScheme
     Column(modifier = Modifier.width(width).fillMaxHeight()) {
         if (node != null) {
-            Text(
-                text = node.deck.name,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = node.deck.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                TreeNodeMetaSubtitle(
+                    cardCount = node.cards.size,
+                    setCount = children.size,
+                    isPinned = node.deck.isPinned
+                )
+            }
             TreeNodeDetail(node = node, allDecks = allDecks, allSessions = allSessions, navController = navController, viewModel = viewModel, selection = selection, snackbarHostState = snackbarHostState, onBackupData = onBackupData)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
@@ -674,26 +682,29 @@ internal fun TreeNodeDetail(
         FlowRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
             ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
                 if (isDeck) navController.navigate(viewModel.deckEditRoute(node.deck.id)) else showSetEditor = true
             }
             val latestSession = deckSessions.firstOrNull()
-            ReversedActionButton(
-                Icons.Default.PlayArrow,
-                getText(R.string.resume_last_session),
-                enabled = latestSession != null
-            ) {
-                latestSession?.let { session -> pendingResume = session; viewModel.resumeStudySession(session) }
-            }
-            ReversedActionButton(
-                Icons.Default.Refresh,
-                getText(R.string.restart_last_session),
-                enabled = latestSession != null
-            ) {
-                latestSession?.let { session -> sessionToRestart = session }
-            }
+            StudySplitButton(
+                onStudyMain = {
+                    viewModel.pushPaneAfter(
+                        "deckList",
+                        net.ericclark.studiare.PaneDestination.StudyModeSelection(node.deck.id, null)
+                    )
+                },
+                onResumeSession = latestSession?.let { session ->
+                    { pendingResume = session; viewModel.resumeStudySession(session) }
+                },
+                onRestartSession = latestSession?.let { session ->
+                    { sessionToRestart = session }
+                },
+                onCreateSession = null,
+                enabled = node.cards.isNotEmpty()
+            )
             ReversedActionButton(Icons.Default.Add, getText(R.string.new_study_session)) {
                 showNewSessionDialog = true
             }
@@ -922,6 +933,9 @@ internal fun TreeChildRow(
         Key.One, Key.Two, Key.Three, Key.Four, Key.Five,
         Key.Six, Key.Seven, Key.Eight, Key.Nine
     )
+    val childSetCount = remember(allDecks, deckWithCards.deck.id) {
+        allDecks.count { it.deck.parentDeckId == deckWithCards.deck.id }
+    }
     Box(modifier = modifier.fillMaxWidth()) {
     SelectableTileOverlay(selected = multiSelected, shape = RoundedCornerShape(12.dp)) {
     ElevatedCard(
@@ -944,23 +958,23 @@ internal fun TreeChildRow(
         )
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = deckWithCards.deck.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = pluralStringResource(R.plurals.cards_count, deckWithCards.cards.size, deckWithCards.cards.size),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = deckWithCards.deck.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                TreeNodeMetaSubtitle(
+                    cardCount = deckWithCards.cards.size,
+                    setCount = childSetCount,
+                    isPinned = deckWithCards.deck.isPinned
+                )
+            }
             Box {
                 TooltipIconButton(description = getText(R.string.options_more), onClick = { showOverflow = true }, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.options_more))
@@ -1048,21 +1062,6 @@ internal fun TreeChildRow(
             }
         }
     }
-    }
-    // Overlaid, not laid out as Row content, so it never shifts the card count/overflow/open
-    // button the way adding it to the Row's own content would. The 12.dp end padding here matches
-    // the card's own end-inset (see its .padding(horizontal = 12.dp) above) plus a little extra
-    // so the icon sits inside the card's right edge instead of floating past it.
-    if (deckWithCards.deck.isPinned) {
-        Icon(
-            imageVector = Icons.Rounded.PushPin,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 20.dp)
-                .size(18.dp)
-        )
     }
     }
 }

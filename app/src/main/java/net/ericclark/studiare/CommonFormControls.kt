@@ -342,19 +342,21 @@ fun DetailedTimedSessionCard(state: StudyState, viewModel: FlashcardViewModel) {
         // better than StudyCompletion's single-dominant-unit summary format (which is meant for a
         // frozen final total, not something updating every second).
         val displayUpdateSeconds by viewModel.stopwatchDisplayUpdateSeconds.collectAsState()
+        val hideStopwatch by viewModel.hideSessionStopwatch.collectAsState()
         // When modal, always tick every second regardless of the configured setting - see this
         // function's doc comment. Not null in that case, so there's no wait on the DataStore
         // value loading either.
         val effectiveDisplayUpdateSeconds = if (isDesktopWidth) displayUpdateSeconds else 1
         // Null only for the brief moment before the real DataStore-persisted value has loaded -
-        // skip ticking entirely until it resolves, rather than momentarily ticking at some
-        // placeholder frequency and producing a stray off-grid redraw right before the effect
-        // restarts under the real value.
-        effectiveDisplayUpdateSeconds?.let { freq ->
-            LaunchedEffect(state.sessionId, state.isComplete, freq) {
-                while (!currentState.value.isComplete) {
-                    delay(stopwatchTickDelaySeconds(currentState.value.elapsedSeconds(), freq) * 1000L)
-                    tick++
+        // skip ticking entirely until it resolves, and also skip ticking while the stopwatch is
+        // hidden so we avoid unnecessary background recompositions.
+        if (!hideStopwatch) {
+            effectiveDisplayUpdateSeconds?.let { freq ->
+                LaunchedEffect(state.sessionId, state.isComplete, freq) {
+                    while (!currentState.value.isComplete) {
+                        delay(stopwatchTickDelaySeconds(currentState.value.elapsedSeconds(), freq) * 1000L)
+                        tick++
+                    }
                 }
             }
         }
@@ -363,44 +365,73 @@ fun DetailedTimedSessionCard(state: StudyState, viewModel: FlashcardViewModel) {
         val elapsed = tick.let { state.elapsedSeconds() }
         var showOverflowMenu by remember { mutableStateOf(false) }
         var showFrequencyDialog by remember { mutableStateOf(false) }
+        val stopwatchShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall),
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(dimensions.cornerRadiusMedium))
+                .clip(stopwatchShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer, stopwatchShape)
+                .then(
+                    if (hideStopwatch) {
+                        Modifier.clickable { viewModel.setHideSessionStopwatch(false) }
+                    } else {
+                        Modifier
+                    }
+                )
                 .padding(dimensions.paddingMedium)
+                .defaultMinSize(minHeight = 48.dp)
         ) {
             Icon(
                 Icons.Default.Timer,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSecondaryContainer
             )
-            Text(
-                text = formatCountdown(elapsed),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer
-            )
-            Text(
-                text = getText(R.string.elapsed_time_label),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.weight(1f)
-            )
-            if (isDesktopWidth) {
-                Box {
-                    IconButton(onClick = { showOverflowMenu = true }) {
-                        Icon(
-                            Icons.Default.MoreVert,
-                            contentDescription = getText(R.string.change_update_frequency),
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
-                    DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(getText(R.string.change_update_frequency)) },
-                            onClick = { showOverflowMenu = false; showFrequencyDialog = true }
-                        )
+            if (hideStopwatch) {
+                Text(
+                    text = getText(R.string.stopwatch_tap_to_unhide),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                Text(
+                    text = formatCountdown(elapsed),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                Text(
+                    text = getText(R.string.elapsed_time_label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.weight(1f)
+                )
+                TooltipIconButton(
+                    description = getText(R.string.stopwatch_hide),
+                    onClick = { viewModel.setHideSessionStopwatch(true) }
+                ) {
+                    Icon(
+                        Icons.Default.VisibilityOff,
+                        contentDescription = getText(R.string.stopwatch_hide),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+                if (isDesktopWidth) {
+                    Box {
+                        IconButton(onClick = { showOverflowMenu = true }) {
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = getText(R.string.change_update_frequency),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                        DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(getText(R.string.change_update_frequency)) },
+                                onClick = { showOverflowMenu = false; showFrequencyDialog = true }
+                            )
+                        }
                     }
                 }
             }

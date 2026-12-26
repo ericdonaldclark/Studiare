@@ -134,22 +134,65 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         pendingHighlight = parentId to itemId
         _pendingHighlightVersion.update { it + 1 }
     }
-    // --- Universal search "recent searches" ---
+    // --- Universal search recents (3 recent queries + 7 recent items) ---
     val recentSearches: StateFlow<List<String>> = preferenceManager.recentSearchesFlow
+        .map { it.take(UNIVERSAL_RECENT_SEARCH_LIMIT) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Records [query] as the most recent search, deduping case-insensitively (an existing entry
-     * moves to the front rather than duplicating) and capping the stored list at 10. */
+     * moves to the front rather than duplicating) and capping the stored list at 3. */
     fun addRecentSearch(query: String) {
-        val trimmed = query.trim()
-        if (trimmed.isEmpty()) return
+        if (query.isBlank()) return
         viewModelScope.launch {
-            val updated = (listOf(trimmed) + recentSearches.value.filterNot { it.equals(trimmed, ignoreCase = true) }).take(10)
+            val updated = net.ericclark.studiare.search.prependRecentSearchQuery(
+                recentSearches.value,
+                query,
+                UNIVERSAL_RECENT_SEARCH_LIMIT
+            )
             preferenceManager.setRecentSearches(updated)
         }
     }
 
     fun clearRecentSearches() { viewModelScope.launch { preferenceManager.setRecentSearches(emptyList()) } }
+
+    val recentSearchItems: StateFlow<List<net.ericclark.studiare.search.RecentSearchItemKey>> = preferenceManager.recentSearchItemsFlow
+        .map { it.take(UNIVERSAL_RECENT_ITEM_LIMIT) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun addRecentSearchItem(type: net.ericclark.studiare.search.SearchResultType, id: String) {
+        if (id.isBlank()) return
+        val key = net.ericclark.studiare.search.RecentSearchItemKey(type, id)
+        viewModelScope.launch {
+            val updated = net.ericclark.studiare.search.prependRecentSearchItem(
+                recentSearchItems.value,
+                key,
+                UNIVERSAL_RECENT_ITEM_LIMIT
+            )
+            preferenceManager.setRecentSearchItems(updated)
+        }
+    }
+
+    fun clearRecentSearchItems() { viewModelScope.launch { preferenceManager.setRecentSearchItems(emptyList()) } }
+
+    // --- Settings search recent items (separate from Universal Search, capped at 10) ---
+    val settingsRecentItems: StateFlow<List<net.ericclark.studiare.search.RecentSearchItemKey>> = preferenceManager.settingsRecentItemsFlow
+        .map { it.take(SETTINGS_RECENT_ITEM_LIMIT) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun addSettingsRecentItem(type: net.ericclark.studiare.search.SearchResultType, id: String) {
+        if (id.isBlank()) return
+        val key = net.ericclark.studiare.search.RecentSearchItemKey(type, id)
+        viewModelScope.launch {
+            val updated = net.ericclark.studiare.search.prependRecentSearchItem(
+                settingsRecentItems.value,
+                key,
+                SETTINGS_RECENT_ITEM_LIMIT
+            )
+            preferenceManager.setSettingsRecentItems(updated)
+        }
+    }
+
+    fun clearSettingsRecentItems() { viewModelScope.launch { preferenceManager.setSettingsRecentItems(emptyList()) } }
 
     // --- Media storage folder ---
     /** The user-granted shared-storage folder (a SAF tree Uri, as a string) new card media is
@@ -372,7 +415,8 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
             saveCardToFirestore = { card -> cardDao.insertOrUpdate(card.copy(isPendingSync = true)) },
             saveTagsLocally = { tagsToSave -> tagDao.insertOrUpdateAll(tagsToSave.map { it.copy(isPendingSync = true) }) },
             saveTemplateSetsLocally = { templateSetsToSave -> templateSetDao.insertOrUpdateAll(templateSetsToSave.map { it.copy(isPendingSync = true) }) },
-            onError = { importError = it }
+            onError = { importError = it },
+            onImportCompleted = { importCompleted = true }
         )
     }
 
@@ -733,6 +777,13 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         importError = message
     }
 
+    var importCompleted by mutableStateOf(false)
+        private set
+
+    fun clearImportCompleted() {
+        importCompleted = false
+    }
+
     // UI State Flows
     private val _editorDuplicateResult = MutableStateFlow<DuplicateCheckResult?>(null)
     val editorDuplicateResult: StateFlow<DuplicateCheckResult?> = _editorDuplicateResult
@@ -969,6 +1020,12 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     // moment later, same class of bug hasSeenTutorial's own nullable seed exists to avoid.
     val stopwatchDisplayUpdateSeconds: StateFlow<Int?> = preferenceManager.stopwatchDisplayUpdateSecondsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    val hideSessionStopwatch: StateFlow<Boolean> = preferenceManager.hideSessionStopwatchFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val sessionSideSheetOpen: StateFlow<Boolean> = preferenceManager.sessionSideSheetOpenFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val editorSideSheetOpen: StateFlow<Boolean> = preferenceManager.editorSideSheetOpenFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
     // Eagerly (not WhileSubscribed): these are read almost nowhere but Settings, so with
     // WhileSubscribed they'd all start their first real DataStore subscription together the
     // moment Settings first composes — ~10 flows launching their first collection at once was
@@ -1008,6 +1065,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { preferenceManager.setHasSeenFirstTimeSetup(true) }
     }
     companion object {
+        const val UNIVERSAL_RECENT_SEARCH_LIMIT = 3
+        const val UNIVERSAL_RECENT_ITEM_LIMIT = 7
+        const val SETTINGS_RECENT_ITEM_LIMIT = 10
+
         val ALL_IN_APP_TIP_GROUPS: Set<String> = setOf(
             "home_keyboard_alt",
             "home_first_deck",
@@ -2232,6 +2293,9 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     fun setSideSheetOnLeft(enabled: Boolean) { viewModelScope.launch { preferenceManager.setSideSheetOnLeft(enabled) } }
     fun setStartupTab(tab: StartupTab) { viewModelScope.launch { preferenceManager.setStartupTab(tab.value) } }
     fun setStopwatchDisplayUpdateSeconds(seconds: Int) { viewModelScope.launch { preferenceManager.setStopwatchDisplayUpdateSeconds(seconds) } }
+    fun setHideSessionStopwatch(hidden: Boolean) { viewModelScope.launch { preferenceManager.setHideSessionStopwatch(hidden) } }
+    fun setSessionSideSheetOpen(open: Boolean) { viewModelScope.launch { preferenceManager.setSessionSideSheetOpen(open) } }
+    fun setEditorSideSheetOpen(open: Boolean) { viewModelScope.launch { preferenceManager.setEditorSideSheetOpen(open) } }
     private fun markTutorialSeen() { viewModelScope.launch { preferenceManager.setHasSeenTutorial(true) } }
     fun setLastStudyCategory(category: StudyCategory) { viewModelScope.launch { preferenceManager.setLastStudyCategory(category.name) } }
     fun setSortTagsMode(mode: TagSortMode) { viewModelScope.launch { preferenceManager.setSortTagsMode(mode) } }

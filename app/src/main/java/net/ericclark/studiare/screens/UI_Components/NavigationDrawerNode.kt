@@ -316,23 +316,21 @@ fun DrawerDeckHierarchyNode(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = deckWithCards.deck.name,
-                    style = if (depth == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (depth == 0) FontWeight.Bold else FontWeight.Normal,
-                    modifier = Modifier.weight(1f)
-                )
-
-                // Card count
-                Text(
-                    text = pluralStringResource(R.plurals.cards_count, deckWithCards.cards.size, deckWithCards.cards.size),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = deckWithCards.deck.name,
+                        style = if (depth == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                        fontWeight = if (depth == 0) FontWeight.Bold else FontWeight.Normal
+                    )
+                    TreeNodeMetaSubtitle(
+                        cardCount = deckWithCards.cards.size,
+                        setCount = childSets.size,
+                        isPinned = deckWithCards.deck.isPinned
+                    )
+                }
 
                 // Overflow menu: delete, create set
                 Box {
@@ -438,21 +436,6 @@ fun DrawerDeckHierarchyNode(
             }
         }
         }
-        // Overlaid, not laid out as Row content, so it never shifts the card count/overflow/chevron
-        // the way adding it to the Row's own content would. The 16.dp end padding here matches
-        // the card's own end-inset (see its .padding(end = 16.dp) above) plus a little extra so
-        // the icon sits inside the card's right edge instead of floating past it.
-        if (deckWithCards.deck.isPinned) {
-            Icon(
-                imageVector = Icons.Rounded.PushPin,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 26.dp)
-                    .size(18.dp)
-            )
-        }
         }
 
         // The Expandable Content
@@ -498,27 +481,30 @@ fun DrawerDeckHierarchyNode(
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
                             ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
                                 if (isDeck) navController.navigate(viewModel.deckEditRoute(deckWithCards.deck.id)) else showSetEditor = true
                             }
 
                             val latestSession = deckSessions.firstOrNull()
-                            ReversedActionButton(
-                                Icons.Default.PlayArrow,
-                                getText(R.string.resume_last_session),
-                                enabled = latestSession != null
-                            ) {
-                                latestSession?.let { session -> pendingResume = session; viewModel.resumeStudySession(session) }
-                            }
-                            ReversedActionButton(
-                                Icons.Default.Refresh,
-                                getText(R.string.restart_last_session),
-                                enabled = latestSession != null
-                            ) {
-                                latestSession?.let { session -> sessionToRestart = session }
-                            }
+                            StudySplitButton(
+                                onStudyMain = {
+                                    viewModel.pushPaneAfter(
+                                        "deckList",
+                                        net.ericclark.studiare.PaneDestination.StudyModeSelection(deckWithCards.deck.id, null)
+                                    )
+                                },
+                                onResumeSession = latestSession?.let { session ->
+                                    { pendingResume = session; viewModel.resumeStudySession(session) }
+                                },
+                                onRestartSession = latestSession?.let { session ->
+                                    { sessionToRestart = session }
+                                },
+                                onCreateSession = null,
+                                enabled = deckWithCards.cards.isNotEmpty()
+                            )
                             ReversedActionButton(Icons.Default.Add, getText(R.string.new_study_session)) {
                                 showNewSessionDialog = true
                             }

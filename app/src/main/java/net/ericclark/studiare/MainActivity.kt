@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.asPaddingValues
@@ -182,6 +183,10 @@ val LocalWindowHeightSizeClass = compositionLocalOf<WindowHeightSizeClass> { err
 // Deliberately a custom threshold (DESKTOP_MIN_WIDTH_DP, above WindowWidthSizeClass.Expanded's
 // own 840dp) rather than reusing a stock size class, so it needs its own CompositionLocal.
 val LocalIsDesktopWidth = compositionLocalOf<Boolean> { error("No desktop-width flag provided") }
+// Top system-chrome inset captured from the Activity window itself (status bar + cutout + desktop
+// caption bar, plus a 40dp desktop/freeform floor even when a desktop window is shrunk to Compact).
+// Forwarded to Dialog/modal windows whose own WindowInsets.safeDrawing often drops captionBar to 0dp.
+val LocalActivitySafeTopPadding = compositionLocalOf { 0.dp }
 // Whether the app's side sheets (SessionSheetHost/SortShortcutsSheetHost/ShortcutsSheetHost/
 // DeckEditorSheetHost) and their opening icon should sit on the screen's leading (left, in LTR)
 // edge instead of the trailing (right) edge - a user setting, default false, under
@@ -408,6 +413,17 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                val activitySafeTop = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+                val activityCaptionTop = WindowInsets.captionBar.asPaddingValues().calculateTopPadding()
+                val isDesktopOrFreeform = isDesktopWidth ||
+                    this@MainActivity.isInMultiWindowMode ||
+                    packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PC)
+                val activitySafeTopPadding = maxOf(
+                    activitySafeTop,
+                    activityCaptionTop,
+                    if (isDesktopOrFreeform) 40.dp else 0.dp
+                )
+
                 CompositionLocalProvider(
                     LocalMediaFolderUri provides mediaFolderUri,
                     LocalEnsureMediaFolder provides ensureMediaFolder,
@@ -415,6 +431,7 @@ class MainActivity : ComponentActivity() {
                     LocalWindowWidthSizeClass provides widthSizeClass,
                     LocalWindowHeightSizeClass provides heightSizeClass,
                     LocalIsDesktopWidth provides isDesktopWidth,
+                    LocalActivitySafeTopPadding provides activitySafeTopPadding,
                     LocalSideSheetOnLeft provides sideSheetOnLeft,
                     LocalHintMode provides isHintMode,
                     LocalShortcutRegistry provides shortcutRegistry,
@@ -720,8 +737,12 @@ fun AppNavigation(
                     val searchCandidates = net.ericclark.studiare.screens.UI_Components.rememberSearchCandidates(viewModel) +
                         net.ericclark.studiare.screens.UI_Components.rememberStaticSearchCandidates()
                     val recentSearches by viewModel.recentSearches.collectAsState()
+                    val recentSearchItems by viewModel.recentSearchItems.collectAsState()
                     net.ericclark.studiare.screens.UI_Components.UniversalSearchOverlay(
                         candidates = searchCandidates,
+                        recentItems = recentSearchItems,
+                        onClearRecentItems = { viewModel.clearRecentSearchItems() },
+                        onItemSelected = { result -> viewModel.addRecentSearchItem(result.type, result.id) },
                         recentSearches = recentSearches,
                         onClearRecentSearches = { viewModel.clearRecentSearches() },
                         onSearchCommitted = { query -> viewModel.addRecentSearch(query) },

@@ -54,6 +54,100 @@ internal fun computeColumns(
     minDeckWidth: androidx.compose.ui.unit.Dp
 ): Int = (availableWidth / minDeckWidth).toInt().coerceAtLeast(1)
 
+internal data class DeckGridLayoutSpec(
+    val columns: Int,
+    val deckWidth: androidx.compose.ui.unit.Dp,
+    val outerHorizontalPadding: androidx.compose.ui.unit.Dp
+)
+
+/**
+ * Computes a responsive column count, fluid tile width, and outer horizontal padding for the
+ * Decks/Sets tile grid.
+ *
+ * - Prefers roomy columns that fit all three secondary actions (Edit, Pin, Delete) alongside the
+ *   measured localized Study split button at [preferredOuterPadding].
+ * - When full-action tiles would only fit 1 column, checks whether compact-action tiles (Edit +
+ *   overflow menu + Study split button, at [minTileWidth]) unlock 2 columns (e.g. unfolded
+ *   foldables), shrinking outer horizontal padding down toward [minOuterPadding] only as much as
+ *   needed to fit them (or to prevent a narrow single-column phone tile from squeezing below
+ *   [minTileWidth]).
+ * - Stretches tiles evenly across the available row width so there is never an awkward trailing
+ *   void on foldables, tablets, or desktops.
+ */
+internal fun resolveDeckGridLayout(
+    availableWidth: androidx.compose.ui.unit.Dp,
+    preferredTileWidth: androidx.compose.ui.unit.Dp,
+    minTileWidth: androidx.compose.ui.unit.Dp,
+    columnGap: androidx.compose.ui.unit.Dp,
+    preferredOuterPadding: androidx.compose.ui.unit.Dp,
+    minOuterPadding: androidx.compose.ui.unit.Dp = 12.dp
+): DeckGridLayoutSpec {
+    val safeAvailable = availableWidth.coerceAtLeast(1.dp)
+    val safePreferredOuter = preferredOuterPadding.coerceAtLeast(0.dp)
+    val safeMinOuter = minOuterPadding.coerceIn(0.dp, safePreferredOuter)
+    val safeGap = columnGap.coerceAtLeast(0.dp)
+    val safeMinTile = minTileWidth.coerceAtLeast(1.dp)
+    val safePreferredTile = preferredTileWidth.coerceAtLeast(safeMinTile)
+    val epsilon = 0.5.dp
+
+    fun maxColumnsFor(gridWidth: androidx.compose.ui.unit.Dp, tileMin: androidx.compose.ui.unit.Dp): Int =
+        if (gridWidth <= 0.dp) 1
+        else ((gridWidth + safeGap + epsilon) / (tileMin + safeGap)).toInt().coerceAtLeast(1)
+
+    val fullPadGridWidth = (safeAvailable - safePreferredOuter * 2).coerceAtLeast(0.dp)
+    val minPadGridWidth = (safeAvailable - safeMinOuter * 2).coerceAtLeast(0.dp)
+
+    val fullPadPreferredCols = maxColumnsFor(fullPadGridWidth, safePreferredTile)
+    val minPadPreferredCols = maxColumnsFor(minPadGridWidth, safePreferredTile)
+
+    val chosenCols: Int
+    val chosenMinTile: androidx.compose.ui.unit.Dp
+    when {
+        fullPadPreferredCols >= 2 -> {
+            chosenCols = fullPadPreferredCols
+            chosenMinTile = safePreferredTile
+        }
+        minPadPreferredCols >= 2 -> {
+            chosenCols = minPadPreferredCols
+            chosenMinTile = safePreferredTile
+        }
+        else -> {
+            val fullPadCompactCols = maxColumnsFor(fullPadGridWidth, safeMinTile)
+            val minPadCompactCols = maxColumnsFor(minPadGridWidth, safeMinTile)
+            when {
+                fullPadCompactCols >= 2 -> {
+                    chosenCols = fullPadCompactCols
+                    chosenMinTile = safeMinTile
+                }
+                minPadCompactCols >= 2 -> {
+                    chosenCols = minPadCompactCols
+                    chosenMinTile = safeMinTile
+                }
+                else -> {
+                    chosenCols = 1
+                    chosenMinTile = safeMinTile
+                }
+            }
+        }
+    }
+
+    val requiredGridWidth = chosenMinTile * chosenCols + safeGap * (chosenCols - 1)
+    val outerPadding = if (fullPadGridWidth + epsilon >= requiredGridWidth) {
+        safePreferredOuter
+    } else {
+        ((safeAvailable - requiredGridWidth) / 2f).coerceIn(safeMinOuter, safePreferredOuter)
+    }
+
+    val resolvedGridWidth = (safeAvailable - outerPadding * 2).coerceAtLeast(1.dp)
+    val deckWidth = ((resolvedGridWidth - safeGap * (chosenCols - 1)) / chosenCols).coerceAtLeast(1.dp)
+
+    return DeckGridLayoutSpec(
+        columns = chosenCols,
+        deckWidth = deckWidth,
+        outerHorizontalPadding = outerPadding
+    )
+}
+
 // The Add-Deck FAB menu floats BottomEnd, offset by dimensions.paddingMedium, over this whole
 // grid — without this, the last row's content (especially its Study button) sits right under it.
 // 80.dp is ToggleFloatingActionButtonDefaults.containerSizeMedium()'s fixed M3 container height
@@ -240,21 +334,25 @@ internal fun DeckSetGrid(
         }
     }
 
-    // The grid sits inside paddingLarge on both sides, so the columns share only the width between those
-    // paddings. Sizing them from the full width made the right-hand column run off the screen.
-    val gridWidth = availableWidth - dimensions.paddingLarge * 2
-    val columns = computeColumns(gridWidth, dimensions.deckTileWidth)
-    // Fixed, not stretched to evenly fill whatever's left over after dividing gridWidth by
-    // columns: that stretch made every card's width (and therefore its internal layout, e.g. the
-    // Study button's text) depend on the exact pixel width available right now - toggling the
-    // side sheet changes that available width (even when the column *count* doesn't change),
-    // which was resizing every card and wrapping the Study button's label. Cards now stay exactly
-    // dimensions.deckTileWidth regardless of how much space is available; only the column *count*
-    // (and any leftover trailing margin in a row) responds to available width. deckTileWidth is
-    // sized for the densest deck tile content (edit/pin/delete icons + the Study split button),
-    // not just the simpler, narrower set tile - a plain 320.dp guess here previously wrapped the
-    // Study button's label on parent deck cards.
-    val deckWidth = dimensions.deckTileWidth
+    val tileMetrics = rememberDeckTileMetrics(dimensions)
+    val gridLayout = remember(
+        availableWidth,
+        tileMetrics.fullActionsDeckWidth,
+        tileMetrics.minDeckTileWidth,
+        dimensions.spacingLarge,
+        dimensions.paddingLarge
+    ) {
+        resolveDeckGridLayout(
+            availableWidth = availableWidth,
+            preferredTileWidth = tileMetrics.fullActionsDeckWidth,
+            minTileWidth = tileMetrics.minDeckTileWidth,
+            columnGap = dimensions.spacingLarge,
+            preferredOuterPadding = dimensions.paddingLarge
+        )
+    }
+    val columns = gridLayout.columns
+    val deckWidth = gridLayout.deckWidth
+    val outerHorizontalPadding = gridLayout.outerHorizontalPadding
 
     // A card moving many columns at once (e.g. 3 columns -> 1) would otherwise glide slowly
     // across unrelated cards; snap larger reflows to a faster spec instead of a slow diagonal
@@ -320,6 +418,7 @@ internal fun DeckSetGrid(
                 onEditSetRequested = { setToEdit = it },
                 selection = selection,
                 deckWidth = deckWidth,
+                outerHorizontalPadding = outerHorizontalPadding,
                 displaySetsUnderDecks = displaySetsUnderDecks,
                 scrollState = scrollState,
                 highlightedDeckId = highlightedDeckId,
@@ -344,6 +443,7 @@ internal fun DeckSetGrid(
                 selection = selection,
                 columns = columns,
                 deckWidth = deckWidth,
+                outerHorizontalPadding = outerHorizontalPadding,
                 displaySetsUnderDecks = displaySetsUnderDecks,
                 motionScheme = motionScheme,
                 scrollState = scrollState,
@@ -377,6 +477,7 @@ internal fun LegacyArrangement(
     selection: SelectionController,
     columns: Int,
     deckWidth: androidx.compose.ui.unit.Dp,
+    outerHorizontalPadding: androidx.compose.ui.unit.Dp = dimensions.paddingLarge,
     displaySetsUnderDecks: Boolean,
     motionScheme: MotionScheme,
     scrollState: ScrollState,
@@ -398,8 +499,8 @@ internal fun LegacyArrangement(
                 .verticalScroll(scrollState)
                 .onGloballyPositioned(onScrollContainerPositioned)
                 .padding(
-                    start = dimensions.paddingLarge,
-                    end = dimensions.paddingLarge,
+                    start = outerHorizontalPadding,
+                    end = outerHorizontalPadding,
                     // Used to be 0.dp: the grid/tree toggle row that sat above this content
                     // supplied the gap to the app bar on its own. Now that it's moved into the
                     // app bar itself, this needs its own top padding to keep that gap.
@@ -584,6 +685,7 @@ internal fun FlowArrangement(
     onEditSetRequested: (DeckSummary) -> Unit,
     selection: SelectionController,
     deckWidth: androidx.compose.ui.unit.Dp,
+    outerHorizontalPadding: androidx.compose.ui.unit.Dp = dimensions.paddingLarge,
     displaySetsUnderDecks: Boolean,
     scrollState: ScrollState,
     highlightedDeckId: String? = null,
@@ -605,8 +707,8 @@ internal fun FlowArrangement(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        start = dimensions.paddingLarge,
-                        end = dimensions.paddingLarge,
+                        start = outerHorizontalPadding,
+                        end = outerHorizontalPadding,
                         // See LegacyArrangement's identical comment — this used to be 0.dp.
                         top = dimensions.paddingLarge,
                         bottom = fabBottomClearance(dimensions)

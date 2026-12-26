@@ -403,7 +403,7 @@ private fun HorizontalDeckTreeNode(
             ) {
                 ElevatedCard(
                     modifier = Modifier
-                        .width(260.dp)
+                        .width(390.dp)
                         .onPreviewKeyEvent { event ->
                             if (event.type == KeyEventType.KeyDown) {
                                 when (event.key) {
@@ -464,29 +464,11 @@ private fun HorizontalDeckTreeNode(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = pluralStringResource(
-                                        R.plurals.cards_count,
-                                        deckWithCards.cards.size,
-                                        deckWithCards.cards.size
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1
-                                )
-                                if (deckWithCards.deck.isPinned) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PushPin,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            }
+                            TreeNodeMetaSubtitle(
+                                cardCount = deckWithCards.cards.size,
+                                setCount = childSets.size,
+                                isPinned = deckWithCards.deck.isPinned
+                            )
                         }
 
                         // Overflow menu (same two-surface structure as DrawerDeckHierarchyNode)
@@ -650,23 +632,22 @@ private fun HorizontalDeckTreeNode(
                                 else showSetEditor = true
                             }
                             val latestSession = deckSessions.firstOrNull()
-                            ReversedActionButton(
-                                Icons.Default.PlayArrow,
-                                getText(R.string.resume_last_session),
-                                enabled = latestSession != null
-                            ) {
-                                latestSession?.let { session ->
-                                    pendingResume = session
-                                    viewModel.resumeStudySession(session)
-                                }
-                            }
-                            ReversedActionButton(
-                                Icons.Default.Refresh,
-                                getText(R.string.restart_last_session),
-                                enabled = latestSession != null
-                            ) {
-                                latestSession?.let { session -> sessionToRestart = session }
-                            }
+                            StudySplitButton(
+                                onStudyMain = {
+                                    viewModel.pushPaneAfter(
+                                        "deckList",
+                                        net.ericclark.studiare.PaneDestination.StudyModeSelection(deckWithCards.deck.id, null)
+                                    )
+                                },
+                                onResumeSession = latestSession?.let { session ->
+                                    { pendingResume = session; viewModel.resumeStudySession(session) }
+                                },
+                                onRestartSession = latestSession?.let { session ->
+                                    { sessionToRestart = session }
+                                },
+                                onCreateSession = null,
+                                enabled = deckWithCards.cards.isNotEmpty()
+                            )
                             ReversedActionButton(Icons.Default.Add, getText(R.string.new_study_session)) {
                                 showNewSessionDialog = true
                             }

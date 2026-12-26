@@ -317,8 +317,12 @@ fun DeckListScreen(
         val searchCandidates = net.ericclark.studiare.screens.UI_Components.rememberSearchCandidates(viewModel) +
             net.ericclark.studiare.screens.UI_Components.rememberStaticSearchCandidates()
         val recentSearches by viewModel.recentSearches.collectAsState()
+        val recentSearchItems by viewModel.recentSearchItems.collectAsState()
         net.ericclark.studiare.screens.UI_Components.UniversalSearchOverlay(
             candidates = searchCandidates,
+            recentItems = recentSearchItems,
+            onClearRecentItems = { viewModel.clearRecentSearchItems() },
+            onItemSelected = { result -> viewModel.addRecentSearchItem(result.type, result.id) },
             recentSearches = recentSearches,
             onClearRecentSearches = { viewModel.clearRecentSearches() },
             onSearchCommitted = { query -> viewModel.addRecentSearch(query) },
@@ -553,6 +557,13 @@ fun DeckListScreen(
         }
     }
 
+    LaunchedEffect(viewModel.importCompleted) {
+        if (viewModel.importCompleted) {
+            viewModel.clearImportCompleted()
+            snackbarHostState.showSnackbar(getText(context, R.string.import_completed))
+        }
+    }
+
     // Returning to this screen via NavHost's popEnterTransition re-disposes and freshly
     // recomposes this whole composable — and since deckGroups is already cached in the
     // long-lived ViewModel, stableScreenState below resolves straight to 2 (loading
@@ -676,12 +687,14 @@ fun DeckListScreen(
         // (mirrors DeckSetGrid's own width->column formula in DecksScreenLayouts.kt, run in
         // reverse), generated only while column 2 still keeps at least minPaneWidth - "the other
         // side has at least one column of content" per the user's own framing of the requirement.
-        val column1SnapWidths = remember(screenWidth, dimensions.deckTileWidth, dimensions.spacingLarge, dimensions.paddingLarge) {
+        val deckTileMetrics = net.ericclark.studiare.screens.UI_Components.rememberDeckTileMetrics(dimensions)
+        val column1SnapWidths = remember(screenWidth, deckTileMetrics.fullActionsDeckWidth, dimensions.spacingLarge, dimensions.paddingLarge) {
             net.ericclark.studiare.screens.UI_Components.computeDecksColumnSnapWidths(
                 screenWidth = screenWidth,
                 dimensions = dimensions,
                 minPaneWidth = minPaneWidth,
-                dividerThickness = dividerThickness
+                dividerThickness = dividerThickness,
+                columnTileWidth = deckTileMetrics.fullActionsDeckWidth
             )
         }
         // Persisted as a stop *index* (not a raw width) so a later window resize re-snaps to the

@@ -9,7 +9,24 @@
     <string name="exit">Exit</string>
     <string name="clear">Clear</string>
     <string name="universal_search">Search</string>
+    <string name="universal_search_scope">Search Everything</string>
+    <string name="settings_search_scope">Search Settings and Help</string>
     <string name="recent_searches">Recent searches</string>
+    <string name="recent_items">Recent items</string>
+    <string name="search_field_name">Name</string>
+    <string name="search_field_description">Description</string>
+    <string name="search_field_setting">Setting</string>
+    <string name="search_field_options">Options</string>
+    <string name="search_field_topic">Topic</string>
+    <string name="search_field_tag">Tag</string>
+    <string name="search_field_template">Template</string>
+    <string name="search_type_deck">Deck</string>
+    <string name="search_type_set">Set</string>
+    <string name="search_type_card">Card</string>
+    <string name="search_type_tag">Tag</string>
+    <string name="search_type_template">Template</string>
+    <string name="search_type_setting">Setting</string>
+    <string name="search_type_help">Help</string>
     <string name="automatic">Automatic</string>
     <string name="manual">Manual</string>
     <string name="none">None</string>
@@ -117,6 +134,9 @@
     <string name="setup_change_later_title">You can change these anytime</string>
     <string name="setup_change_later_side_panel">Home side panel: tap Options in the top bar and open the Layout tab to switch Home views and layout options.</string>
     <string name="setup_change_later_settings">App Settings: open Settings → Customization for Theme, Spacing, Home Layout, and more.</string>
+    <string name="setup_sample_deck_title">Sample Deck</string>
+    <string name="setup_sample_deck_desc">Add a ready-to-study showcase deck to try out features right away.</string>
+    <string name="setup_sample_deck_imported">Sample Deck Imported</string>
     <string name="setup_in_app_tips">In-app tips</string>
     <string name="setup_in_app_tips_desc">Show helpful tooltips as you explore screens.</string>
     <string name="setup_tutorial_button">Tutorial</string>
@@ -844,6 +864,8 @@
     <string name="stopwatch_display_frequency">Stopwatch Display Frequency</string>
     <string name="stopwatch_display_frequency_desc">How often the live elapsed-time stopwatch updates in the docked side panel on large screens.</string>
     <string name="change_update_frequency">Change Update Frequency</string>
+    <string name="stopwatch_hide">Hide stopwatch</string>
+    <string name="stopwatch_tap_to_unhide">Tap to unhide</string>
 
     <!-- StudySessionDialog: Cards tab -->
     <string name="number_of_cards">Number of Cards</string>
@@ -1095,6 +1117,8 @@
     <string name="media_file_conflict_rename">Keep Both (Rename)</string>
     <string name="media_file_conflict_overwrite">Overwrite</string>
     <string name="media_file_conflict_skip">Skip</string>
+    <string name="media_file_conflict_keep_existing">Keep Existing</string>
+    <string name="media_unavailable">Media file unavailable</string>
     <string name="anki_media_conflict_title">Some files already exist</string>
     <plurals name="anki_media_conflict_text">
         <item quantity="one">This import has 1 media file that already exists in its destination deck folder.</item>
@@ -1103,6 +1127,7 @@
     <string name="anki_media_conflict_applies_to_all">Whatever you choose below applies to all of them.</string>
     <string name="cancel_import">Cancel Import</string>
     <string name="import_cancelled">Import cancelled</string>
+    <string name="import_completed">Import complete</string>
     <string name="retention_header">Retention</string>
     <string name="retention_desc">How many recent backups to keep before older ones are automatically deleted.</string>
     <string name="backup_retention_count">Last %1$d</string>
@@ -1315,7 +1340,7 @@
     <string name="tutorial_topic_templates_body">In Template Editor, tap \"Save as Template,\" give it a name, then use \"Start from Template\" on any other deck to reuse that same field layout.</string>
     <string name="tutorial_topic_editors_title">Simple vs Bulk Editor</string>
     <string name="tutorial_topic_editors_subtitle">Two ways to add and edit cards.</string>
-    <string name="tutorial_topic_editors_body">Simple Editor shows one card at a time — good for careful editing. Bulk Editor shows every card in a scrollable list — good for fast entry. Switch between them with the button in either editor\'s toolbar.</string>
+    <string name="tutorial_topic_editors_body">Simple Editor shows one card at a time — good for careful editing. Bulk Editor shows every card in a scrollable list — good for fast entry. Tap the editor title in the top bar to switch between them or set your default.</string>
     <string name="tutorial_topic_sync_title">Sync &amp; Backup</string>
     <string name="tutorial_topic_sync_subtitle">Keep your decks backed up and available on other devices.</string>
     <string name="tutorial_topic_sync_body">Your backups are yours to manage — use Export anytime to save a copy of a deck (JSON, CSV, or Anki format) wherever you like. If you\'d rather have it handled for you, sign in from Settings → Backup &amp; Sync to turn on automatic syncing across your devices.</string>
@@ -1416,6 +1441,7 @@
     <string name="correct">Correct</string>
     <string name="flip_card">Flip Card</string>
     <string name="view_full_screen">View Full Screen</string>
+    <string name="exit_full_screen">Exit Full Screen</string>
     <string name="check_answer">Check Answer</string>
 
     <!-- HangmanMode -->
@@ -1721,6 +1747,11 @@
         <item quantity="one">%1$d Card</item>
         <item quantity="other">%1$d Cards</item>
     </plurals>
+    <plurals name="sets_count">
+        <item quantity="one">%1$d Set</item>
+        <item quantity="other">%1$d Sets</item>
+    </plurals>
+    <string name="tree_sets_and_cards_format">%1$s · %2$s</string>
     <plurals name="import_sets_summary">
         <item quantity="one">Includes %1$d set</item>
         <item quantity="other">Includes %1$d sets</item>
@@ -1769,6 +1800,12 @@
     <string name="select_global_default_deck_editor_desc">This will update the same setting globally, not individually per deck.</string>
     <string name="bulk_editor">Bulk Editor</string>
     <string name="simple_editor">Simple Editor</string>
+    <string name="switch_editor_mode">Switch editor mode</string>
+    <string name="simple_editor_mode_desc">Browse, preview, and edit one card at a time</string>
+    <string name="bulk_editor_mode_desc">Edit all cards inline in a scrollable list</string>
+    <string name="default_editor_label">Default editor</string>
+    <string name="editor_short_simple">Simple</string>
+    <string name="editor_short_bulk">Bulk</string>
     <string name="filter">Filter</string>
     <string name="filter_applied_format">Filter: %1$s</string>
     <string name="sort_applied_format">Sort: %1$s</string>

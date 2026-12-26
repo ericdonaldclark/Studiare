@@ -167,6 +167,7 @@ private fun SortShortcutsSheetModal(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp
         ) {
+            val sheetTopPadding = net.ericclark.studiare.rememberDesktopSafeDialogTopPadding()
             SortShortcutsSheetBody(
                 viewModel = viewModel,
                 screenId = screenId,
@@ -175,7 +176,10 @@ private fun SortShortcutsSheetModal(
                 onClose = onDismiss,
                 sortContent = sortContent,
                 title = title,
-                modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = sheetTopPadding)
+                    .padding(dimensions.paddingLarge)
             )
         }
     }
@@ -365,15 +369,11 @@ fun ModalOptionsSheet(
         ) {
             // This Dialog is its own platform window (usePlatformDefaultWidth = false, filling
             // the whole screen height here), so unlike the main Activity content it doesn't
-            // automatically get inset-padded away from the status bar or - in Android's
-            // desktop-windowing/freeform mode - the window's own caption bar (the title bar with
-            // minimize/maximize/close). Same fix as UniversalSearch's overlay: AnimatedDialog's own
-            // decorFitsSystemWindows(false) fix makes the real inset value available, but some
-            // desktop/emulator environments still report captionBar as 0dp even then, so this also
-            // guarantees a minimum top offset on desktop width rather than trusting the inset alone.
-            val isDesktopForInsets = net.ericclark.studiare.LocalIsDesktopWidth.current
-            val safeTopInsetForSheet = WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
-            val sheetTopPadding = if (isDesktopForInsets) maxOf(safeTopInsetForSheet, 40.dp) else safeTopInsetForSheet
+            // automatically get inset-padded away from the status bar or desktop caption bar.
+            // rememberDesktopSafeDialogTopPadding() combines the Activity's own top inset and
+            // freeform/desktop fallback (staying active even when a desktop window is shrunk to
+            // Compact width) with the Dialog window's own safeDrawing inset.
+            val sheetTopPadding = net.ericclark.studiare.rememberDesktopSafeDialogTopPadding()
             Column(
                 modifier = Modifier
                     .fillMaxSize()

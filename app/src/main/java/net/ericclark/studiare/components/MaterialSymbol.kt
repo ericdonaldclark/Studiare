@@ -42,6 +42,8 @@ object MaterialSymbols {
     const val VIEW_AGENDA = '\ue8e9'
     const val VIEW_COLUMN = '\ue8ec'
     const val VIEW_WEEK = '\ue8f3'
+    const val YOUTUBE_SEARCHED_FOR = '\ue8fa'
+    const val HISTORY = '\ue889'
 }
 
 /**

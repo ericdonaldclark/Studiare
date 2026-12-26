@@ -34,6 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
@@ -55,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -106,6 +108,11 @@ fun FirstTimeSetupDialog(
     val themeMode by viewModel.themeMode.collectAsState()
     val useSystemTheme by viewModel.useSystemTheme.collectAsState()
     val spacingMode by viewModel.spacingMode.collectAsState()
+    val allDecks by viewModel.allDecks.observeAsState(emptyList())
+    var sampleDeckRequested by remember { mutableStateOf(false) }
+    val isSampleDeckImported = sampleDeckRequested || allDecks.any {
+        it.deck.id == net.ericclark.studiare.data.SampleDeckProvider.ROOT_DECK_ID
+    }
     val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
     val inAppTipsEnabled = seenInAppTipGroups?.let { seen ->
         !FlashcardViewModel.ALL_IN_APP_TIP_GROUPS.all { it in seen }
@@ -466,6 +473,52 @@ fun FirstTimeSetupDialog(
                     }
 
                     @Composable
+                    fun SampleDeckSection() {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+                        ) {
+                            Text(
+                                text = getText(R.string.setup_sample_deck_title),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = getText(R.string.setup_sample_deck_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val sampleDeckInteractionSource = remember { MutableInteractionSource() }
+                            androidx.compose.material3.OutlinedButton(
+                                onClick = {
+                                    sampleDeckRequested = true
+                                    viewModel.importSampleDeck()
+                                },
+                                enabled = !isSampleDeckImported,
+                                interactionSource = sampleDeckInteractionSource,
+                                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .pressSquish(sampleDeckInteractionSource)
+                            ) {
+                                Icon(
+                                    imageVector = if (isSampleDeckImported) Icons.Default.Check else Icons.Default.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    getText(
+                                        if (isSampleDeckImported) R.string.setup_sample_deck_imported
+                                        else R.string.import_sample_deck
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    @Composable
                     fun ChangeLaterInfoCard() {
                         Surface(
                             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
@@ -575,6 +628,8 @@ fun FirstTimeSetupDialog(
                                     verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
                                 ) {
                                     HomeLayoutSection()
+                                    HorizontalDivider()
+                                    SampleDeckSection()
                                 }
                             }
                         } else {
@@ -585,6 +640,8 @@ fun FirstTimeSetupDialog(
                             HomeLayoutSection()
                             HorizontalDivider()
                             InAppTipsSection()
+                            HorizontalDivider()
+                            SampleDeckSection()
                             ChangeLaterInfoCard()
                         }
                     }

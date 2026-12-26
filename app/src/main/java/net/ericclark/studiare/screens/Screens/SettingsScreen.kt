@@ -850,6 +850,54 @@ fun SettingsScreen(
     BackHandler(enabled = openAppToolsSubCategory != null) { viewModel.setSettingsOpenAppToolsSubCategoryId(null) }
     BackHandler(enabled = openAppToolsSubCategory == null && !isWideLayout && openCategory != null) { viewModel.setSettingsOpenCategoryId(null) }
 
+    var showSettingsSearch by remember { mutableStateOf(false) }
+    var tutorialTopicToShow by remember { mutableStateOf<String?>(null) }
+
+    if (showSettingsSearch) {
+        val staticCandidates = net.ericclark.studiare.screens.UI_Components.rememberStaticSearchCandidates()
+        val settingsRecentItems by viewModel.settingsRecentItems.collectAsState()
+        net.ericclark.studiare.screens.UI_Components.UniversalSearchOverlay(
+            candidates = staticCandidates,
+            recentItems = settingsRecentItems,
+            onClearRecentItems = { viewModel.clearSettingsRecentItems() },
+            onItemSelected = { result -> viewModel.addSettingsRecentItem(result.type, result.id) },
+            onNavigate = { result ->
+                when (result.type) {
+                    net.ericclark.studiare.search.SearchResultType.SETTING -> {
+                        val directRoute = net.ericclark.studiare.search.directRouteForSettingSearchId(result.id)
+                        if (directRoute != null) {
+                            navController.navigate(directRoute)
+                        } else {
+                            val parts = result.id.split(":")
+                            val categoryId = parts.getOrNull(0)
+                            val subCategoryId = parts.getOrNull(1)?.takeIf { it != "null" }
+                            viewModel.setSettingsOpenAppToolsSubCategoryId(subCategoryId)
+                            viewModel.setSettingsOpenCategoryId(categoryId)
+                            if (isWideLayout && categoryId != null) {
+                                val idx = categories.indexOfFirst { it.id == categoryId }
+                                if (idx >= 0) viewModel.setSettingsSelectedWideCategoryIndex(idx)
+                            }
+                            viewModel.setPendingHighlight("settings-row", result.id)
+                        }
+                    }
+                    net.ericclark.studiare.search.SearchResultType.TUTORIAL -> {
+                        tutorialTopicToShow = result.id
+                    }
+                    else -> {}
+                }
+            },
+            onDismiss = { showSettingsSearch = false },
+            scopeSubtitle = getText(R.string.settings_search_scope)
+        )
+    }
+
+    tutorialTopicToShow?.let { topicId ->
+        net.ericclark.studiare.screens.Dialogs.TutorialDialog(
+            onDismiss = { tutorialTopicToShow = null },
+            startTopicId = topicId
+        )
+    }
+
     // --- Main UI Scaffold ---
     Scaffold(
         modifier = Modifier.onSizeChanged { settingsHostWidth = with(density) { it.width.toDp() } },
@@ -875,6 +923,14 @@ fun SettingsScreen(
                         }
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back))
+                    }
+                },
+                actions = {
+                    TooltipIconButton(
+                        description = getText(R.string.universal_search),
+                        onClick = { showSettingsSearch = true }
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = getText(R.string.universal_search))
                     }
                 },
                 suppressShortcutsButton = true
@@ -2287,15 +2343,17 @@ private fun CustomizationCategoryContent(
     } else {
         androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
     }
+    val deckTileMetrics = net.ericclark.studiare.screens.UI_Components.rememberDeckTileMetrics(dimensions)
     val column1SnapWidths = remember(
         effectiveDecksWidth,
-        dimensions.deckTileWidth,
+        deckTileMetrics.fullActionsDeckWidth,
         dimensions.spacingLarge,
         dimensions.paddingLarge
     ) {
         net.ericclark.studiare.screens.UI_Components.computeDecksColumnSnapWidths(
             screenWidth = effectiveDecksWidth,
-            dimensions = dimensions
+            dimensions = dimensions,
+            columnTileWidth = deckTileMetrics.fullActionsDeckWidth
         )
     }
     val canSplitColumns = isDesktopWidth && column1SnapWidths.isNotEmpty()
