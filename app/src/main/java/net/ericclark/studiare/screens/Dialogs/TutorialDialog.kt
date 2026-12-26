@@ -795,19 +795,37 @@ private fun MockupOutlinedPill(icon: ImageVector, label: String) {
     }
 }
 
-/** Recreates the plain-text "Bulk Editor"/"Simple Editor" switch button shown in each editor's
- * top bar (SimpleEditorScreen.kt:237-244, DeckEditorScreen.kt). */
+/** Recreates the two-line editor title + mode dropdown shown in each editor's top bar
+ * ([net.ericclark.studiare.screens.UI_Components.EditorModeTitleDropdown]). */
 @Composable
 private fun EditorSwitchMockup() {
     val dimensions = LocalStudiareDimensions.current
-    MockupHighlight(shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
-        Surface(shape = RoundedCornerShape(dimensions.cornerRadiusButton), color = MaterialTheme.colorScheme.secondaryContainer) {
-            Text(
-                getText(R.string.bulk_editor),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-            )
+    MockupHighlight(shape = RoundedCornerShape(dimensions.cornerRadiusMedium)) {
+        Surface(shape = RoundedCornerShape(dimensions.cornerRadiusMedium), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    getText(R.string.setup_sample_deck_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        getText(R.string.simple_editor),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Icon(
+                        Icons.Default.ArrowDropDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
         }
     }
 }

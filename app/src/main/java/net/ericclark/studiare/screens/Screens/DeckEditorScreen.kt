@@ -71,9 +71,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavController
 import net.ericclark.studiare.components.*
 import net.ericclark.studiare.BuildConfig
-import net.ericclark.studiare.BreadcrumbsBar
-import net.ericclark.studiare.navigateBreadcrumbTo
-import net.ericclark.studiare.realSetManagerAncestors
 import net.ericclark.studiare.CustomTopAppBar
 import net.ericclark.studiare.LocalNavAnimatedVisibilityScope
 import kotlinx.coroutines.flow.first
@@ -255,7 +252,8 @@ fun DeckEditorScreen(
         mutableStateOf(
             when {
                 deckWithCards == null || cameFromMerge -> net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.SETTINGS
-                windowWidthSizeClass != WindowWidthSizeClass.Compact -> net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.STATISTICS
+                windowWidthSizeClass != WindowWidthSizeClass.Compact && viewModel.editorSideSheetOpen.value ->
+                    net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.STATISTICS
                 else -> null
             }
         )
@@ -1317,15 +1315,48 @@ fun DeckEditorScreen(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
         floatingActionButtonPosition = if (windowWidthSizeClass == WindowWidthSizeClass.Compact) FabPosition.Center else FabPosition.End,
         topBar = {
-            Column {
             CustomTopAppBar(
                 viewModel = viewModel,
                 screenId = ShortcutScreen.DECK_EDITOR,
                 title = {
-                    Text(
-                        text = if (deckWithCards == null) getText(R.string.deck_create) else deckName,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    net.ericclark.studiare.screens.UI_Components.EditorModeTitleDropdown(
+                        title = if (deckWithCards == null) getText(R.string.deck_create) else deckName,
+                        isBulkEditor = true,
+                        alwaysOpenBulkEditor = alwaysOpenBulkEditor,
+                        onSelectBulkEditor = { selectedBulk ->
+                            if (!selectedBulk && deckWithCards != null) {
+                                // Replace this screen in the back stack instead of pushing on top of
+                                // it, so Simple Editor's back button (and save/discard) exits straight
+                                // past Bulk Editor too — mirrors Simple Editor's own Bulk Editor switch.
+                                val goToSimpleEditor = {
+                                    // Saved under Bulk Editor's own key, not Simple's — this is
+                                    // what lets *returning* to Bulk Editor restore where Bulk Editor
+                                    // itself was left, not a position borrowed from Simple Editor's
+                                    // different layout.
+                                    viewModel.setBulkEditorScrollHandoff(
+                                        deckWithCards.deck.id,
+                                        lazyListState.firstVisibleItemIndex,
+                                        lazyListState.firstVisibleItemScrollOffset
+                                    )
+                                    val bulkEditorRoute = navController.currentBackStackEntry?.destination?.route ?: "deckEditor?deckId={deckId}"
+                                    navController.navigate("simpleEditor?deckId=${deckWithCards.deck.id}") {
+                                        popUpTo(bulkEditorRoute) { inclusive = true }
+                                    }
+                                }
+                                if (isDirty) {
+                                    // "Discard" abandons changes and goes straight to Simple Editor;
+                                    // "Save" should land there too, not wherever Bulk Editor was
+                                    // opened from, so saveAction's own navigation is overridden.
+                                    pendingDiscardAction = goToSimpleEditor
+                                    postSaveNavigation = goToSimpleEditor
+                                    showUnsavedDialog = true
+                                } else {
+                                    goToSimpleEditor()
+                                }
+                            }
+                        },
+                        onSetAlwaysOpenBulkEditor = { viewModel.setAlwaysOpenBulkEditor(it) },
+                        canSwitchMode = deckWithCards != null
                     )
                 },
                 navigationIcon = {
@@ -1349,45 +1380,6 @@ fun DeckEditorScreen(
                             Icon(Icons.Default.Link, contentDescription = getText(R.string.linkage_settings))
                         }
                     }
-                    if (deckWithCards != null) {
-                        FilledTonalButton(
-                            onClick = {
-                                // Replace this screen in the back stack instead of pushing on top of
-                                // it, so Simple Editor's back button (and save/discard) exits straight
-                                // past Bulk Editor too — mirrors Simple Editor's own Bulk Editor button.
-                                val goToSimpleEditor = {
-                                    // Saved under Bulk Editor's own key, not Simple's — this is
-                                    // what lets *returning* to Bulk Editor (via its own toggle
-                                    // button) restore where Bulk Editor itself was left, not a
-                                    // position borrowed from Simple Editor's different layout.
-                                    viewModel.setBulkEditorScrollHandoff(
-                                        deckWithCards.deck.id,
-                                        lazyListState.firstVisibleItemIndex,
-                                        lazyListState.firstVisibleItemScrollOffset
-                                    )
-                                    val bulkEditorRoute = navController.currentBackStackEntry?.destination?.route ?: "deckEditor?deckId={deckId}"
-                                    navController.navigate("simpleEditor?deckId=${deckWithCards.deck.id}") {
-                                        popUpTo(bulkEditorRoute) { inclusive = true }
-                                    }
-                                }
-                                if (isDirty) {
-                                    // "Discard" abandons changes and goes straight to Simple Editor;
-                                    // "Save" should land there too, not wherever Bulk Editor was
-                                    // opened from, so saveAction's own navigation is overridden.
-                                    pendingDiscardAction = goToSimpleEditor
-                                    postSaveNavigation = goToSimpleEditor
-                                    showUnsavedDialog = true
-                                } else {
-                                    goToSimpleEditor()
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            modifier = Modifier.padding(end = 8.dp),
-                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                        ) {
-                            Text(getText(R.string.simple_editor))
-                        }
-                    }
                 },
                 sheetButton = {
                     net.ericclark.studiare.screens.UI_Components.CoachTooltipAnchor(
@@ -1406,16 +1398,6 @@ fun DeckEditorScreen(
                 },
                 suppressShortcutsButton = true
             )
-            deckWithCards?.let { deck ->
-                BreadcrumbsBar(
-                    currentDeck = deck.deck,
-                    ancestorDecks = navController.realSetManagerAncestors(allDecksState.map { it.deck }, deck.deck.id),
-                    onNavigateHome = { navController.navigate("deckList") { popUpTo(0) } },
-                    onNavigateToDeck = { deckId -> navController.navigateBreadcrumbTo(deckId) }
-                )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            }
-            }
         },
         floatingActionButton = {
             if (selection.inSelectionMode) {
@@ -1647,6 +1629,7 @@ fun DeckEditorScreen(
             // the same width this screen's old inline wide-screen stats column already appeared
             // at, so Deck Statistics stays visible under the same circumstances as before.
             isWideLayout = windowWidthSizeClass != WindowWidthSizeClass.Compact,
+            persistOpenState = !isInitialNewDeckDialog,
             title = getText(R.string.bulk_editor)
         ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize()) {

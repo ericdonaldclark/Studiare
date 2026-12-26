@@ -82,12 +82,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import kotlinx.coroutines.launch
-import net.ericclark.studiare.BreadcrumbsBar
-import net.ericclark.studiare.navigateBreadcrumbTo
 import net.ericclark.studiare.highlightFlash
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
-import net.ericclark.studiare.realSetManagerAncestors
 import net.ericclark.studiare.CustomTopAppBar
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.R
@@ -213,9 +210,16 @@ fun SimpleEditorScreen(
     var filterTags by remember { mutableStateOf<Set<String>>(emptySet()) }
     var filterDifficulty by remember { mutableStateOf<Int?>(null) }
     var filterKnownStates by remember { mutableStateOf<Set<Boolean>>(emptySet()) }
-    // Not open by default - only study sessions and the Bulk Editor default-open their side
-    // sheet; Simple Editor's always starts closed regardless of width.
-    var deckEditorSheetTab by remember { mutableStateOf<net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab?>(null) }
+    // Share the persisted docked open/closed preference with Bulk Editor on desktop widths; modal
+    // sheets on narrower displays still always start closed.
+    val isDesktopWideSimple = net.ericclark.studiare.LocalIsDesktopWidth.current
+    var deckEditorSheetTab by remember {
+        mutableStateOf(
+            if (isDesktopWideSimple && viewModel.editorSideSheetOpen.value) {
+                net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.STATISTICS
+            } else null
+        )
+    }
     val isChildSet = deckWithCards?.deck?.parentDeckId != null
     var showLinkageDialog by remember { mutableStateOf(false) }
     var filterQuery by remember { mutableStateOf("") }
@@ -530,7 +534,7 @@ fun SimpleEditorScreen(
     }
     val simpleEditorTipController = if (
         mainContentReady &&
-        deckEditorSheetTab == null &&
+        (isDesktopWideSimple || deckEditorSheetTab == null) &&
         editingCard == null &&
         createCardState == null &&
         viewingCard == null &&
@@ -577,58 +581,50 @@ fun SimpleEditorScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButtonPosition = FabPosition.Center,
         topBar = {
-            Column {
-                CustomTopAppBar(
-                    viewModel = viewModel,
-                    screenId = ShortcutScreen.DECK_EDITOR,
-                    title = { Text(deckWithCards?.deck?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    navigationIcon = {
-                        TooltipIconButton(description = getText(R.string.back), onClick = { navController.navigateUp() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back))
-                        }
-                    },
-                    actions = {
-                        if (isChildSet) {
-                            TooltipIconButton(description = getText(R.string.linkage_settings), onClick = { showLinkageDialog = true }) {
-                                Icon(Icons.Default.Link, contentDescription = getText(R.string.linkage_settings))
-                            }
-                        }
-                        FilledTonalButton(
-                            onClick = ::goToBulkEditor,
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            modifier = Modifier.padding(end = 8.dp),
-                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
-                        ) {
-                            Text(getText(R.string.bulk_editor))
-                        }
-                    },
-                    sheetButton = {
-                        net.ericclark.studiare.screens.UI_Components.CoachTooltipAnchor(
-                            stepId = "editor_deck_options",
-                            controller = simpleEditorTipController,
-                            positioning = androidx.compose.material3.TooltipAnchorPosition.Below,
-                            highlightShape = androidx.compose.foundation.shape.CircleShape,
-                            highlightContainerAlpha = 0.4f
-                        ) {
-                            net.ericclark.studiare.screens.UI_Components.DeckEditorSheetButton(
-                                onClick = {
-                                    deckEditorSheetTab = if (deckEditorSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.STATISTICS
-                                }
-                            )
-                        }
-                    },
-                    suppressShortcutsButton = true
-                )
-                deckWithCards?.let { deck ->
-                    BreadcrumbsBar(
-                        currentDeck = deck.deck,
-                        ancestorDecks = navController.realSetManagerAncestors(allDecksState.map { it.deck }, deck.deck.id),
-                        onNavigateHome = { navController.navigate("deckList") { popUpTo(0) } },
-                        onNavigateToDeck = { deckId -> navController.navigateBreadcrumbTo(deckId) }
+            CustomTopAppBar(
+                viewModel = viewModel,
+                screenId = ShortcutScreen.DECK_EDITOR,
+                title = {
+                    net.ericclark.studiare.screens.UI_Components.EditorModeTitleDropdown(
+                        title = deckWithCards?.deck?.name ?: "",
+                        isBulkEditor = false,
+                        alwaysOpenBulkEditor = alwaysOpenBulkEditor,
+                        onSelectBulkEditor = { selectedBulk ->
+                            if (selectedBulk) goToBulkEditor()
+                        },
+                        onSetAlwaysOpenBulkEditor = { viewModel.setAlwaysOpenBulkEditor(it) },
+                        canSwitchMode = deckWithCards != null
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                }
-            }
+                },
+                navigationIcon = {
+                    TooltipIconButton(description = getText(R.string.back), onClick = { navController.navigateUp() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back))
+                    }
+                },
+                actions = {
+                    if (isChildSet) {
+                        TooltipIconButton(description = getText(R.string.linkage_settings), onClick = { showLinkageDialog = true }) {
+                            Icon(Icons.Default.Link, contentDescription = getText(R.string.linkage_settings))
+                        }
+                    }
+                },
+                sheetButton = {
+                    net.ericclark.studiare.screens.UI_Components.CoachTooltipAnchor(
+                        stepId = "editor_deck_options",
+                        controller = simpleEditorTipController,
+                        positioning = androidx.compose.material3.TooltipAnchorPosition.Below,
+                        highlightShape = androidx.compose.foundation.shape.CircleShape,
+                        highlightContainerAlpha = 0.4f
+                    ) {
+                        net.ericclark.studiare.screens.UI_Components.DeckEditorSheetButton(
+                            onClick = {
+                                deckEditorSheetTab = if (deckEditorSheetTab != null) null else net.ericclark.studiare.screens.UI_Components.DeckEditorSheetTab.STATISTICS
+                            }
+                        )
+                    }
+                },
+                suppressShortcutsButton = true
+            )
         },
         floatingActionButton = {
             if (selection.inSelectionMode) {

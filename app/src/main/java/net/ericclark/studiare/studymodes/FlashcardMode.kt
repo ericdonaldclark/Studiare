@@ -115,7 +115,7 @@ fun FlashcardScreen(
     // Open by default (to Progress) on extended/desktop-sized displays, where the sheet docks as
     // a standard, always-visible panel rather than a dismissible modal.
     val isDesktopWidth = net.ericclark.studiare.LocalIsDesktopWidth.current
-    var sheetTab by rememberSaveable { mutableStateOf(if (isDesktopWidth) SessionSheetTab.PROGRESS else null) }
+    var sheetTab by rememberSaveable { mutableStateOf(if (isDesktopWidth && viewModel.sessionSideSheetOpen.value) SessionSheetTab.PROGRESS else null) }
 
     ApplyAutoAdvance(state, viewModel)
 

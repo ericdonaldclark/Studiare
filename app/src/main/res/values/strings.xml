@@ -1339,7 +1339,7 @@
     <string name="tutorial_topic_templates_body">In Template Editor, tap \"Save as Template,\" give it a name, then use \"Start from Template\" on any other deck to reuse that same field layout.</string>
     <string name="tutorial_topic_editors_title">Simple vs Bulk Editor</string>
     <string name="tutorial_topic_editors_subtitle">Two ways to add and edit cards.</string>
-    <string name="tutorial_topic_editors_body">Simple Editor shows one card at a time — good for careful editing. Bulk Editor shows every card in a scrollable list — good for fast entry. Switch between them with the button in either editor\'s toolbar.</string>
+    <string name="tutorial_topic_editors_body">Simple Editor shows one card at a time — good for careful editing. Bulk Editor shows every card in a scrollable list — good for fast entry. Tap the editor title in the top bar to switch between them or set your default.</string>
     <string name="tutorial_topic_sync_title">Sync &amp; Backup</string>
     <string name="tutorial_topic_sync_subtitle">Keep your decks backed up and available on other devices.</string>
     <string name="tutorial_topic_sync_body">Your backups are yours to manage — use Export anytime to save a copy of a deck (JSON, CSV, or Anki format) wherever you like. If you\'d rather have it handled for you, sign in from Settings → Backup &amp; Sync to turn on automatic syncing across your devices.</string>
@@ -1794,6 +1794,12 @@
     <string name="select_global_default_deck_editor_desc">This will update the same setting globally, not individually per deck.</string>
     <string name="bulk_editor">Bulk Editor</string>
     <string name="simple_editor">Simple Editor</string>
+    <string name="switch_editor_mode">Switch editor mode</string>
+    <string name="simple_editor_mode_desc">Browse, preview, and edit one card at a time</string>
+    <string name="bulk_editor_mode_desc">Edit all cards inline in a scrollable list</string>
+    <string name="default_editor_label">Default editor</string>
+    <string name="editor_short_simple">Simple</string>
+    <string name="editor_short_bulk">Bulk</string>
     <string name="filter">Filter</string>
     <string name="filter_applied_format">Filter: %1$s</string>
     <string name="sort_applied_format">Sort: %1$s</string>

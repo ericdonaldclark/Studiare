@@ -88,6 +88,19 @@ fun SessionSheetHost(
     val isWideLayout = LocalIsDesktopWidth.current
     val sheetOnLeft = net.ericclark.studiare.LocalSideSheetOnLeft.current
 
+    // Persist docked (desktop-width) open/closed toggles across study sessions; modal overlays on
+    // narrower widths stay ephemeral and never overwrite the docked preference.
+    var previousSheetOpen by remember { mutableStateOf(sheetTab != null) }
+    var previousIsWide by remember { mutableStateOf(isWideLayout) }
+    LaunchedEffect(sheetTab, isWideLayout) {
+        val isOpen = sheetTab != null
+        if (isWideLayout && previousIsWide && isOpen != previousSheetOpen) {
+            viewModel.setSessionSideSheetOpen(isOpen)
+        }
+        previousSheetOpen = isOpen
+        previousIsWide = isWideLayout
+    }
+
     if (isWideLayout) {
         // AnimatedVisibility's exit transition keeps composing its content for the duration of the
         // animation, even after `sheetTab` itself has already gone back to null - so without this,

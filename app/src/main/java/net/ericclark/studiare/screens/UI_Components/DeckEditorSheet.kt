@@ -1,10 +1,13 @@
 package net.ericclark.studiare.screens.UI_Components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
@@ -14,7 +17,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.animation.AnimatedContent
@@ -61,6 +69,177 @@ fun DeckEditorSheetButton(onClick: () -> Unit) {
 }
 
 /**
+ * Centered two-line app-bar title for the Simple and Bulk Editors: displays the deck title above
+ * an interactive `"Simple Editor ▾"` / `"Bulk Editor ▾"` mode subtitle. Tapping opens a dropdown
+ * to switch editors immediately (with a short description of each) plus a bottom `Default editor`
+ * [ConnectedButtonGroup] synced to [alwaysOpenBulkEditor].
+ *
+ * When [canSwitchMode] is `false` (e.g., creating a brand-new unsaved deck in Bulk Editor),
+ * renders the plain single-line title with no dropdown.
+ */
+@Composable
+fun EditorModeTitleDropdown(
+    title: String,
+    isBulkEditor: Boolean,
+    alwaysOpenBulkEditor: Boolean,
+    onSelectBulkEditor: (Boolean) -> Unit,
+    onSetAlwaysOpenBulkEditor: (Boolean) -> Unit,
+    canSwitchMode: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    if (!canSwitchMode) {
+        Text(
+            text = title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier
+        )
+        return
+    }
+
+    val dimensions = LocalStudiareDimensions.current
+    val density = LocalDensity.current
+    var expanded by remember { mutableStateOf(false) }
+    var anchorWidthPx by remember { mutableIntStateOf(0) }
+    val menuWidth = 280.dp
+    val centeredOffsetX = with(density) { (anchorWidthPx.toDp() - menuWidth) / 2 }
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .onSizeChanged { anchorWidthPx = it.width }
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { expanded = true }
+                .padding(horizontal = 8.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (isBulkEditor) getText(R.string.bulk_editor) else getText(R.string.simple_editor),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Icon(
+                    imageVector = Icons.Default.ArrowDropDown,
+                    contentDescription = getText(R.string.switch_editor_mode),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            offset = DpOffset(x = centeredOffsetX, y = 4.dp),
+            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+            modifier = Modifier.width(menuWidth)
+        ) {
+            DropdownMenuItem(
+                leadingIcon = {
+                    if (!isBulkEditor) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Spacer(Modifier.size(24.dp))
+                    }
+                },
+                text = {
+                    Column(modifier = Modifier.padding(vertical = 2.dp)) {
+                        Text(
+                            text = getText(R.string.simple_editor),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (!isBulkEditor) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (!isBulkEditor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = getText(R.string.simple_editor_mode_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                onClick = {
+                    expanded = false
+                    if (isBulkEditor) onSelectBulkEditor(false)
+                }
+            )
+            DropdownMenuItem(
+                leadingIcon = {
+                    if (isBulkEditor) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Spacer(Modifier.size(24.dp))
+                    }
+                },
+                text = {
+                    Column(modifier = Modifier.padding(vertical = 2.dp)) {
+                        Text(
+                            text = getText(R.string.bulk_editor),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (isBulkEditor) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isBulkEditor) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = getText(R.string.bulk_editor_mode_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                onClick = {
+                    expanded = false
+                    if (!isBulkEditor) onSelectBulkEditor(true)
+                }
+            )
+            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = getText(R.string.default_editor_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                ConnectedButtonGroup(
+                    items = listOf(false, true),
+                    selected = alwaysOpenBulkEditor,
+                    onSelected = onSetAlwaysOpenBulkEditor,
+                    labelFor = { if (it) getText(R.string.editor_short_bulk) else getText(R.string.editor_short_simple) },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    colors = ToggleButtonDefaults.colors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+/**
  * The Simple/Bulk Editor's side sheet — the same modal/docked mechanics as every other side sheet
  * in this app (a *standard* docked panel above some width threshold, a *modal* scrim-backed
  * overlay otherwise, the same close-X, tab row, and M3 Expressive lateral tab transition) but
@@ -86,12 +265,25 @@ fun DeckEditorSheetHost(
     sortContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
     isWideLayout: Boolean = LocalIsDesktopWidth.current,
+    persistOpenState: Boolean = true,
     // The sheet's headline - "Simple Editor"/"Bulk Editor", each caller's own screen name,
     // rather than one generic title shared by both.
     title: String,
     content: @Composable (PaddingValues) -> Unit
 ) {
     val sheetOnLeft = net.ericclark.studiare.LocalSideSheetOnLeft.current
+    // Persist docked open/closed toggles across both Simple Editor and Bulk Editor; modal overlays
+    // on narrower widths stay ephemeral and never overwrite the docked preference.
+    var previousSheetOpen by remember { mutableStateOf(sheetTab != null) }
+    var previousIsWide by remember { mutableStateOf(isWideLayout) }
+    LaunchedEffect(sheetTab, isWideLayout) {
+        val isOpen = sheetTab != null
+        if (persistOpenState && isWideLayout && previousIsWide && isOpen != previousSheetOpen) {
+            viewModel.setEditorSideSheetOpen(isOpen)
+        }
+        previousSheetOpen = isOpen
+        previousIsWide = isWideLayout
+    }
     if (isWideLayout) {
         // AnimatedVisibility's exit transition keeps composing its content for the duration of the
         // animation, even after `sheetTab` itself has already gone back to null - so without this,

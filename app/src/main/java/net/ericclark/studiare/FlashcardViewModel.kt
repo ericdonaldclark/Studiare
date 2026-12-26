@@ -994,6 +994,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val hideSessionStopwatch: StateFlow<Boolean> = preferenceManager.hideSessionStopwatchFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val sessionSideSheetOpen: StateFlow<Boolean> = preferenceManager.sessionSideSheetOpenFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val editorSideSheetOpen: StateFlow<Boolean> = preferenceManager.editorSideSheetOpenFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
     // Eagerly (not WhileSubscribed): these are read almost nowhere but Settings, so with
     // WhileSubscribed they'd all start their first real DataStore subscription together the
     // moment Settings first composes — ~10 flows launching their first collection at once was
@@ -2258,6 +2262,8 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     fun setStartupTab(tab: StartupTab) { viewModelScope.launch { preferenceManager.setStartupTab(tab.value) } }
     fun setStopwatchDisplayUpdateSeconds(seconds: Int) { viewModelScope.launch { preferenceManager.setStopwatchDisplayUpdateSeconds(seconds) } }
     fun setHideSessionStopwatch(hidden: Boolean) { viewModelScope.launch { preferenceManager.setHideSessionStopwatch(hidden) } }
+    fun setSessionSideSheetOpen(open: Boolean) { viewModelScope.launch { preferenceManager.setSessionSideSheetOpen(open) } }
+    fun setEditorSideSheetOpen(open: Boolean) { viewModelScope.launch { preferenceManager.setEditorSideSheetOpen(open) } }
     private fun markTutorialSeen() { viewModelScope.launch { preferenceManager.setHasSeenTutorial(true) } }
     fun setLastStudyCategory(category: StudyCategory) { viewModelScope.launch { preferenceManager.setLastStudyCategory(category.name) } }
     fun setSortTagsMode(mode: TagSortMode) { viewModelScope.launch { preferenceManager.setSortTagsMode(mode) } }

@@ -568,6 +568,7 @@ internal fun <T> ConnectedButtonGroup(
     uncheckedShape: Shape? = null,
     alwaysShowIcon: Boolean = false,
     stackIconAboveLabel: Boolean = false,
+    colors: ToggleButtonColors? = null,
 ) {
     @Composable
     fun ButtonContent(index: Int, item: T, checked: Boolean, buttonModifier: Modifier) {
@@ -581,6 +582,7 @@ internal fun <T> ConnectedButtonGroup(
                 items.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes(shape = uncheckedShape ?: ButtonGroupDefaults.connectedTrailingButtonShape)
                 else -> ButtonGroupDefaults.connectedMiddleButtonShapes(shape = uncheckedShape ?: ShapeDefaults.Small)
             },
+            colors = colors ?: ToggleButtonDefaults.colors(),
             contentPadding = contentPadding ?: ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight)
         ) {
             if (stackIconAboveLabel && (checked || alwaysShowIcon) && iconFor != null && labelFor != null) {
