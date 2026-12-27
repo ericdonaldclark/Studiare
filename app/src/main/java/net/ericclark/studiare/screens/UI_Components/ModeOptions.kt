@@ -2009,22 +2009,40 @@ fun SessionOptionsContent(
     val expandedIds = remember { mutableStateListOf<String>() }
     val options = modeOptionsFor(category, mode).filter { it.sessionEdit == SessionEdit.LIVE && it.isVisible(values) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)) {
-        options.filter { !it.dialogSection }.forEach { option ->
-            option.Control(values, context, onChange)
-        }
-        options.filter { it.dialogSection }.forEach { option ->
-            val expanded = option.id in expandedIds
-            DialogSection(
-                title = getText(option.labelRes),
-                subtitle = option.summary(values, context).orEmpty(),
-                isExpanded = expanded,
-                onToggle = { if (expanded) expandedIds.remove(option.id) else expandedIds.add(option.id) }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        val inlineOptions = options.filter { !it.dialogSection }
+        val collapsibleOptions = options.filter { it.dialogSection }
+        if (inlineOptions.isNotEmpty() || collapsibleOptions.isNotEmpty()) {
+            SideSheetSection(
+                title = getText(R.string.session_options_section_title),
+                description = getText(R.string.session_options_section_desc),
+                showDivider = true
             ) {
-                option.Control(values, context, onChange)
+                inlineOptions.forEach { option ->
+                    option.Control(values, context, onChange)
+                }
+                collapsibleOptions.forEach { option ->
+                    val expanded = option.id in expandedIds
+                    DialogSection(
+                        title = getText(option.labelRes),
+                        subtitle = option.summary(values, context).orEmpty(),
+                        isExpanded = expanded,
+                        onToggle = { if (expanded) expandedIds.remove(option.id) else expandedIds.add(option.id) },
+                        titleColor = MaterialTheme.colorScheme.primary,
+                        titleFontWeight = FontWeight.Bold
+                    ) {
+                        option.Control(values, context, onChange)
+                    }
+                }
             }
         }
-        SaveAsDefaultButtons(category, mode, values, viewModel, snackbarHostState)
+        SideSheetSection(
+            title = getText(R.string.session_save_defaults_section_title),
+            description = getText(R.string.session_save_defaults_section_desc),
+            showDivider = false
+        ) {
+            SaveAsDefaultButtons(category, mode, values, viewModel, snackbarHostState)
+        }
     }
 }
 

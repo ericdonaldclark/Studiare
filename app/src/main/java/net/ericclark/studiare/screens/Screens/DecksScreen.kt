@@ -236,12 +236,28 @@ fun DeckListScreen(
     // The Sort tab's content for the Sort + Shortcuts side sheet below.
     val deckSortContent: @Composable () -> Unit = {
         val showPinnedFirst by viewModel.showPinnedDecksFirst.collectAsState()
+        val treeSessionSortMode by viewModel.treeSessionSortMode.collectAsState()
+        val treeSessionSortDirection by viewModel.treeSessionSortDirection.collectAsState()
+        val treeShowPinnedSessionsFirst by viewModel.treeShowPinnedSessionsFirst.collectAsState()
+        val isTreeMode = currentViewMode == DeckViewMode.TREE
         net.ericclark.studiare.screens.Dialogs.DeckSortContent(
             currentSortMode = deckSortMode,
             showPinnedFirst = showPinnedFirst,
             onDismiss = { optionsSheetOpen = false },
             onSortModeSelected = { viewModel.setDeckSortMode(it) },
-            onShowPinnedFirstChange = { viewModel.setShowPinnedDecksFirst(it) }
+            onShowPinnedFirstChange = { viewModel.setShowPinnedDecksFirst(it) },
+            extraContent = if (isTreeMode) {
+                {
+                    net.ericclark.studiare.screens.UI_Components.TreeSessionSortSection(
+                        sortMode = treeSessionSortMode,
+                        onSortModeChange = { viewModel.setTreeSessionSortMode(it) },
+                        sortDirection = treeSessionSortDirection,
+                        onSortDirectionChange = { viewModel.setTreeSessionSortDirection(it) },
+                        showPinnedFirst = treeShowPinnedSessionsFirst,
+                        onShowPinnedFirstChange = { viewModel.setTreeShowPinnedSessionsFirst(it) }
+                    )
+                }
+            } else null
         )
     }
 
@@ -744,43 +760,45 @@ fun DeckListScreen(
             hasSeenFirstTimeSetup == true &&
             "home_keyboard_alt" !in (seenInAppTipGroups ?: emptySet())
 
+        val treeRootVisible = !(
+            currentViewMode == DeckViewMode.TREE &&
+                resolvedTreeLayoutMode == TreeLayoutMode.PANES &&
+                windowWidthSizeClass == WindowWidthSizeClass.Compact &&
+                viewModel.treeSelectedPath.isNotEmpty()
+        )
+
         val showFirstDeckTips = canShowHomeTips &&
             !showAltHintTip &&
             stableScreenState == 2 &&
             deckGroups.isNotEmpty() &&
+            treeRootVisible &&
             "home_first_deck" !in (seenInAppTipGroups ?: emptySet())
 
         val optionsTipBody = getText(
             if (hasHardwareKeyboard) R.string.tip_home_options_body_keyboard
             else R.string.tip_home_options_body
         )
-        val firstDeckTipSteps = if (currentViewMode == DeckViewMode.GRID) {
-            listOf(
-                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
-                    id = "home_first_deck_sets",
-                    title = getText(R.string.tip_home_sets_title),
-                    body = getText(R.string.tip_home_sets_body)
-                ),
-                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
-                    id = "home_first_deck_options",
-                    title = getText(R.string.tip_home_options_title),
-                    body = optionsTipBody
-                ),
-                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
-                    id = "home_first_deck_multiselect",
-                    title = getText(R.string.tip_home_multiselect_title),
-                    body = getText(R.string.tip_home_multiselect_body)
-                )
+        val setsTipBody = getText(
+            if (currentViewMode == DeckViewMode.GRID) R.string.tip_home_sets_body
+            else R.string.tip_home_sets_tree_body
+        )
+        val firstDeckTipSteps = listOf(
+            net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                id = "home_first_deck_sets",
+                title = getText(R.string.tip_home_sets_title),
+                body = setsTipBody
+            ),
+            net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                id = "home_first_deck_options",
+                title = getText(R.string.tip_home_options_title),
+                body = optionsTipBody
+            ),
+            net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                id = "home_first_deck_multiselect",
+                title = getText(R.string.tip_home_multiselect_title),
+                body = getText(R.string.tip_home_multiselect_body)
             )
-        } else {
-            listOf(
-                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
-                    id = "home_first_deck_options",
-                    title = getText(R.string.tip_home_options_title),
-                    body = optionsTipBody
-                )
-            )
-        }
+        )
 
         var firstDeckStepIndex by remember { mutableIntStateOf(0) }
         LaunchedEffect(showFirstDeckTips, firstDeckTipSteps.size) {
@@ -816,6 +834,31 @@ fun DeckListScreen(
                 },
                 onDismissAll = { viewModel.dismissAllInAppTips() },
                 onDismissOutside = { viewModel.markInAppTipGroupSeen("home_first_deck") }
+            )
+        } else null
+
+        val showTreeSessionTip = canShowHomeTips &&
+            currentViewMode == DeckViewMode.TREE &&
+            !showAltHintTip &&
+            !showFirstDeckTips &&
+            stableScreenState == 2 &&
+            activeSessions.isNotEmpty() &&
+            "study_hub_session_menu" !in (seenInAppTipGroups ?: emptySet())
+
+        val treeSessionCoachTipController = if (showTreeSessionTip) {
+            net.ericclark.studiare.screens.UI_Components.CoachTipController(
+                steps = listOf(
+                    net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                        id = "study_hub_session_menu",
+                        title = getText(R.string.tip_study_hub_session_title),
+                        body = getText(R.string.tip_study_hub_session_body)
+                    )
+                ),
+                activeStepIndex = 0,
+                onPrevious = {},
+                onNext = { viewModel.markInAppTipGroupSeen("study_hub_session_menu") },
+                onDismissAll = { viewModel.dismissAllInAppTips() },
+                onDismissOutside = { viewModel.markInAppTipGroupSeen("study_hub_session_menu") }
             )
         } else null
 
@@ -990,53 +1033,57 @@ fun DeckListScreen(
             }
         }
     ) { padding ->
-        // The merged Options sheet - Home's own sort always, the active pane's sort when one is
-        // open (labeled per PaneChrome.sortTabLabel), and one Shortcuts tab covering both
-        // screens' bindings. Built here (rather than per-column) since it's one sheet shared by
-        // the whole screen, opened by the one button in the app bar above.
+        // The merged Options sheet - shows only the tabs relevant to what is currently visible on
+        // screen (Decks/Sets vs Study Hub/Sessions). In single-pane mode each screen gets a plain
+        // "Sort" tab and Study Hub omits Home's Layout/Sort tabs; in 2-column mode with both Decks
+        // and Study Hub visible side by side, both sort tabs appear as "Home Sort" / "Sessions Sort".
         run {
             val paneStackForSheet by viewModel.paneStack.collectAsState()
+            val topPane = paneStackForSheet.lastOrNull()
             val paneOpen = paneStackForSheet.size > 1
-            val homeTab = net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
-                id = "home",
-                icon = Icons.Default.Sort,
-                label = getText(R.string.home_sort_tab_label),
-                content = deckSortContent
-            )
+            val decksVisible = !paneOpen || showSplitColumns
+            val setsVisible = paneOpen && topPane is net.ericclark.studiare.PaneDestination.SetManager
+            val sessionsVisible = paneOpen && topPane is net.ericclark.studiare.PaneDestination.StudyModeSelection
+            val decksOrSetsVisible = decksVisible || setsVisible
+            val sortPlainLabel = getText(R.string.sort_shortcuts_sheet_tab_sort)
+
+            val homeTab = if (decksOrSetsVisible) {
+                net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
+                    id = "home",
+                    icon = Icons.Default.Sort,
+                    label = if (sessionsVisible) getText(R.string.home_sort_tab_label) else sortPlainLabel,
+                    content = deckSortContent
+                )
+            } else null
+
             val paneSortContent = activePaneChrome.sortContent
-            val paneTab = if (paneOpen && paneSortContent != null) {
+            val paneTab = if (sessionsVisible && paneSortContent != null) {
                 net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
                     id = "pane",
                     icon = Icons.Default.Sort,
-                    label = activePaneChrome.sortTabLabel,
+                    label = if (decksOrSetsVisible) activePaneChrome.sortTabLabel else sortPlainLabel,
                     content = paneSortContent
                 )
             } else null
-            val layoutTab = net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
-                id = "layout",
-                icon = Icons.Default.ViewQuilt,
-                label = getText(R.string.layout_header),
-                content = {
+
+            val layoutTab = if (decksOrSetsVisible) {
+                net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
+                    id = "layout",
+                    icon = Icons.Default.ViewQuilt,
+                    label = getText(R.string.layout_header),
+                    content = {
                     val canUseHorizontalTree = windowWidthSizeClass >= WindowWidthSizeClass.Expanded
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
+                            .verticalScroll(rememberScrollState())
                     ) {
                         // Home View picker: Tiles vs Tree — gates the controls below.
-                        Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                            Text(
-                                text = getText(R.string.home_view),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = getText(R.string.home_view_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        net.ericclark.studiare.screens.UI_Components.SideSheetSection(
+                            title = getText(R.string.home_view),
+                            description = getText(R.string.home_view_desc),
+                            showDivider = true
+                        ) {
                             ConnectedButtonGroup(
                                 items = listOf(DeckViewMode.GRID, DeckViewMode.TREE),
                                 selected = currentViewMode,
@@ -1065,8 +1112,6 @@ fun DeckListScreen(
                             )
                         }
 
-                        HorizontalDivider()
-
                         AnimatedContent(
                             targetState = currentViewMode,
                             transitionSpec = {
@@ -1075,20 +1120,14 @@ fun DeckListScreen(
                             label = "homeSideSheetLayoutGatedControls"
                         ) { selectedViewMode ->
                             if (selectedViewMode == DeckViewMode.GRID) {
-                                Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)) {
+                                val showColumnLayout = canSplitColumns && savedStop != null
+                                Column(modifier = Modifier.fillMaxWidth()) {
                                     // Display Sets (Tiles-only)
-                                    Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                                        Text(
-                                            text = getText(R.string.display_sets),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = getText(R.string.display_sets_desc),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                    net.ericclark.studiare.screens.UI_Components.SideSheetSection(
+                                        title = getText(R.string.display_sets),
+                                        description = getText(R.string.display_sets_desc),
+                                        showDivider = showColumnLayout
+                                    ) {
                                         ConnectedButtonGroup(
                                             items = listOf(
                                                 DeckSetsDisplayMode.OFF,
@@ -1105,20 +1144,12 @@ fun DeckListScreen(
                                     }
 
                                     // Column Layout (Tiles-only, desktop widths where a split fits)
-                                    if (canSplitColumns && savedStop != null) {
-                                        HorizontalDivider()
-                                        Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                                            Text(
-                                                text = getText(R.string.decks_column_layout_title),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Text(
-                                                text = getText(R.string.decks_column_layout_desc),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                    if (showColumnLayout) {
+                                        net.ericclark.studiare.screens.UI_Components.SideSheetSection(
+                                            title = getText(R.string.decks_column_layout_title),
+                                            description = getText(R.string.decks_column_layout_desc),
+                                            showDivider = false
+                                        ) {
                                             net.ericclark.studiare.screens.UI_Components.ColumnLayoutSnapPicker(
                                                 snapStops = column1SnapWidths,
                                                 screenWidth = screenWidth,
@@ -1148,18 +1179,11 @@ fun DeckListScreen(
                                 } else {
                                     listOf(TreeLayoutMode.VERTICAL, TreeLayoutMode.PANES)
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                                    Text(
-                                        text = getText(R.string.tree_layout),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = getText(R.string.tree_layout_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                net.ericclark.studiare.screens.UI_Components.SideSheetSection(
+                                    title = getText(R.string.tree_layout),
+                                    description = getText(R.string.tree_layout_desc),
+                                    showDivider = false
+                                ) {
                                     ConnectedButtonGroup(
                                         items = treeOptions,
                                         selected = resolvedTreeLayoutMode,
@@ -1200,16 +1224,23 @@ fun DeckListScreen(
                         }
                     }
                 }
-            )
+                )
+            } else null
             val shortcutsTab = net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
                 id = "shortcuts",
                 icon = Icons.Default.Keyboard,
                 label = getText(R.string.session_sheet_tab_keyboard),
                 content = {
+                    val primaryScreen = if (decksVisible) ShortcutScreen.DECKS else activePaneChrome.screenId
+                    val extraScreens = if (decksVisible && paneOpen && activePaneChrome.screenId != ShortcutScreen.DECKS) {
+                        listOf(activePaneChrome.screenId)
+                    } else {
+                        emptyList()
+                    }
                     KeyboardShortcutsContent(
                         viewModel = viewModel,
-                        currentScreen = ShortcutScreen.DECKS,
-                        extraScreens = if (paneTab != null) listOf(activePaneChrome.screenId) else emptyList(),
+                        currentScreen = primaryScreen,
+                        extraScreens = extraScreens,
                         listMaxHeight = 2000.dp
                     )
                 }
@@ -1468,7 +1499,9 @@ fun DeckListScreen(
                                                     userInitiatedLayoutChange = userInitiatedTreeLayoutChange,
                                                     selection = selection,
                                                     snackbarHostState = snackbarHostState,
-                                                    onBackupData = { showExportDialog = true }
+                                                    onBackupData = { showExportDialog = true },
+                                                    coachTipController = homeCoachTipController,
+                                                    sessionCoachTipController = treeSessionCoachTipController
                                                 )
                                             }
                                         }

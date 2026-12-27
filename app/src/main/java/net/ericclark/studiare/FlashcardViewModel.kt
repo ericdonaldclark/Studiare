@@ -505,6 +505,24 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     val sessionTileSortDirection: StateFlow<Direction> = preferenceManager.sessionTileSortDirectionFlow
         .map { it.toDirection() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), Direction.DESC)
+    // Independent Tree-view mini session tile sort (never alters Study Hub's sessionTileSort*).
+    val treeSessionSortMode: StateFlow<TreeSessionSortMode> = preferenceManager.treeSessionSortModeFlow
+        .map { TreeSessionSortMode.fromInt(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TreeSessionSortMode.LAST_ACCESSED)
+    val treeSessionSortDirection: StateFlow<Direction> = preferenceManager.treeSessionSortDirectionFlow
+        .map { it.toDirection() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Direction.DESC)
+    val treeShowPinnedSessionsFirst: StateFlow<Boolean> = preferenceManager.treeShowPinnedSessionsFirstFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    fun setTreeSessionSortMode(mode: TreeSessionSortMode) {
+        viewModelScope.launch { preferenceManager.setTreeSessionSortMode(mode.value) }
+    }
+    fun setTreeSessionSortDirection(direction: Direction) {
+        viewModelScope.launch { preferenceManager.setTreeSessionSortDirection(direction.name) }
+    }
+    fun setTreeShowPinnedSessionsFirst(enabled: Boolean) {
+        viewModelScope.launch { preferenceManager.setTreeShowPinnedSessionsFirst(enabled) }
+    }
     // Overrides categorySortMode/categorySortDirection above (but not groupByCategory) when enabled.
     val useCustomCategoryOrder: StateFlow<Boolean> = preferenceManager.useCustomCategoryOrderFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)

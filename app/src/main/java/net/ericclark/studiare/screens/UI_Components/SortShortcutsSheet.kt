@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.animation.AnimatedContent
@@ -309,6 +310,49 @@ private fun SortShortcutsSheetBody(
                     listMaxHeight = 2000.dp
                 )
             }
+        }
+    }
+}
+
+/**
+ * Standard section layout shared by side-sheet tabs across the app (matching Home Options → Layout):
+ * bold `primary` `titleSmall` section name, muted `bodySmall` description (when provided), section
+ * content spaced by `spacingSmall`, and an optional trailing `HorizontalDivider` with `spacingMedium`
+ * clearance before the next section.
+ */
+@Composable
+fun SideSheetSection(
+    title: String,
+    description: String? = null,
+    modifier: Modifier = Modifier,
+    showDivider: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val dimensions = LocalStudiareDimensions.current
+    Column(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold
+            )
+            if (!description.isNullOrBlank()) {
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            content()
+        }
+        if (showDivider) {
+            Spacer(Modifier.height(dimensions.spacingMedium))
+            HorizontalDivider()
+            Spacer(Modifier.height(dimensions.spacingMedium))
         }
     }
 }

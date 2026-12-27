@@ -19,6 +19,8 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +32,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.material3.ripple
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +41,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.rounded.PushPin
@@ -88,7 +92,8 @@ private enum class PlaygroundExperiment(val label: String) {
     PICK_AND_CHOOSE_REDESIGN("Pick & Choose Redesign"),
     COLUMN_LAYOUT("Column Layout"),
     HORIZONTAL_TREE("Horizontal Tree"),
-    RICH_TOOLTIPS("Rich Tooltips")
+    RICH_TOOLTIPS("Rich Tooltips"),
+    TREE_SESSION_CHIPS("Tree Session Chips")
 }
 
 @Composable
@@ -134,6 +139,7 @@ fun UiPlaygroundScreen(navController: NavController, viewModel: FlashcardViewMod
                 PlaygroundExperiment.COLUMN_LAYOUT -> ColumnLayoutPlayground()
                 PlaygroundExperiment.HORIZONTAL_TREE -> HorizontalTreePlayground()
                 PlaygroundExperiment.RICH_TOOLTIPS -> RichTooltipsPlayground()
+                PlaygroundExperiment.TREE_SESSION_CHIPS -> TreeSessionChipsPlayground()
             }
         }
     }
@@ -2799,5 +2805,470 @@ private fun PlaygroundCoachTooltipAnchor(
         enableUserInput = false
     ) {
         content(showTooltip && tooltipState.isVisible)
+    }
+}
+
+private data class MockTreeSession(
+    val id: String,
+    val customName: String?,
+    val modeLabel: String,
+    val categoryLabel: String,
+    val categoryIcon: ImageVector,
+    val timeAgo: String,
+    val progressText: String,
+    val progress: Float,
+    val isPinned: Boolean
+)
+
+private enum class UnnamedSubtitleStyle(val label: String) {
+    CATEGORY_AND_TIME("Category · Time"),
+    PROGRESS_AND_TIME("Progress · Time"),
+    TIME_ONLY("Time only")
+}
+
+@Composable
+private fun TreeSessionChipsPlayground() {
+    val dimensions = LocalStudiareDimensions.current
+    var showOverflowButton by remember { mutableStateOf(true) }
+    var showPinIcons by remember { mutableStateOf(true) }
+    var unnamedStyle by remember { mutableStateOf(UnnamedSubtitleStyle.CATEGORY_AND_TIME) }
+
+    val samples = remember {
+        listOf(
+            MockTreeSession(
+                id = "s1",
+                customName = null,
+                modeLabel = "Flashcard",
+                categoryLabel = "Learn",
+                categoryIcon = Icons.Default.School,
+                timeAgo = "11d",
+                progressText = "12/50",
+                progress = 0.24f,
+                isPinned = false
+            ),
+            MockTreeSession(
+                id = "s2",
+                customName = "Hard Verbs",
+                modeLabel = "Flashcard",
+                categoryLabel = "Practice",
+                categoryIcon = Icons.AutoMirrored.Filled.MenuBook,
+                timeAgo = "2h",
+                progressText = "18/30",
+                progress = 0.60f,
+                isPinned = true
+            ),
+            MockTreeSession(
+                id = "s3",
+                customName = null,
+                modeLabel = "Crossword",
+                categoryLabel = "Games",
+                categoryIcon = Icons.Default.SportsEsports,
+                timeAgo = "1d",
+                progressText = "8/20",
+                progress = 0.40f,
+                isPinned = true
+            ),
+            MockTreeSession(
+                id = "s4",
+                customName = "Chapter 4 Irregular Preterite Review",
+                modeLabel = "Multiple Choice",
+                categoryLabel = "Quiz",
+                categoryIcon = Icons.Default.Quiz,
+                timeAgo = "5m",
+                progressText = "17/20",
+                progress = 0.85f,
+                isPinned = false
+            )
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(dimensions.paddingLarge),
+        verticalArrangement = Arrangement.spacedBy(dimensions.spacingLarge)
+    ) {
+        // Controls card
+        Card(
+            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(dimensions.paddingMedium),
+                verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+            ) {
+                Text(
+                    "Tree Session Tile Options",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Show ⋮ overflow icon (touch menu)", style = MaterialTheme.typography.bodyMedium)
+                    StudiareSwitch(checked = showOverflowButton, onCheckedChange = { showOverflowButton = it })
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Show inline pin icon", style = MaterialTheme.typography.bodyMedium)
+                    StudiareSwitch(checked = showPinIcons, onCheckedChange = { showPinIcons = it })
+                }
+                Text(
+                    "Option 1 unnamed subtitle:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                ConnectedButtonGroup(
+                    items = UnnamedSubtitleStyle.entries,
+                    selected = unnamedStyle,
+                    onSelected = { unnamedStyle = it },
+                    labelFor = { it.label },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // Option 1 preview in realistic tree context
+        Surface(
+            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = dimensions.paddingMedium),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Text(
+                        "Option 1 — Compact 2-Line Tile",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        "Renamed: custom name on line 1, Mode · time on line 2. Unnamed: Mode on line 1 so every tile shares one height.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                MockTreeActionPreviewRow()
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(samples, key = { "opt1-${it.id}" }) { session ->
+                        MockTreeSessionTileOption1(
+                            session = session,
+                            showOverflowButton = showOverflowButton,
+                            showPin = showPinIcons && session.isPinned,
+                            unnamedStyle = unnamedStyle
+                        )
+                    }
+                }
+            }
+        }
+
+        // Option 2 preview in realistic tree context
+        Surface(
+            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 1.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = dimensions.paddingMedium),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Text(
+                        "Option 2 — Single-Line Inline",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        "Same single-line pill height as before; renamed sessions show Custom Name · Mode · time inline.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                MockTreeActionPreviewRow()
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(samples, key = { "opt2-${it.id}" }) { session ->
+                        MockTreeSessionTileOption2(
+                            session = session,
+                            showOverflowButton = showOverflowButton,
+                            showPin = showPinIcons && session.isPinned
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MockTreeActionPreviewRow() {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {}
+        StudySplitButton(
+            onStudyMain = {},
+            onResumeSession = {},
+            onRestartSession = {},
+            onCreateSession = null
+        )
+        ReversedActionButton(Icons.Default.Add, getText(R.string.new_study_session)) {}
+    }
+}
+
+@Composable
+private fun MockTreeSessionOverflowMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(text = { Text("Details") }, leadingIcon = { Icon(Icons.Default.Info, null) }, onClick = onDismiss)
+        DropdownMenuItem(text = { Text("Copy") }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) }, onClick = onDismiss)
+        DropdownMenuItem(text = { Text("Restart") }, leadingIcon = { Icon(Icons.Default.Refresh, null) }, onClick = onDismiss)
+        DropdownMenuItem(text = { Text("Rename") }, leadingIcon = { Icon(Icons.Default.Edit, null) }, onClick = onDismiss)
+        DropdownMenuItem(text = { Text("Pin") }, leadingIcon = { Icon(Icons.Default.PushPin, null) }, onClick = onDismiss)
+        DropdownMenuItem(
+            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+            leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
+            onClick = onDismiss
+        )
+    }
+}
+
+@Composable
+private fun MockTreeSessionTileOption1(
+    session: MockTreeSession,
+    showOverflowButton: Boolean,
+    showPin: Boolean,
+    unnamedStyle: UnnamedSubtitleStyle
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val hasCustomName = !session.customName.isNullOrBlank()
+    val titleText = if (hasCustomName) session.customName!! else session.modeLabel
+    val subtitleText = if (hasCustomName) {
+        "${session.modeLabel} · ${session.timeAgo}"
+    } else {
+        when (unnamedStyle) {
+            UnnamedSubtitleStyle.CATEGORY_AND_TIME -> "${session.categoryLabel} · ${session.timeAgo}"
+            UnnamedSubtitleStyle.PROGRESS_AND_TIME -> "${session.progressText} · ${session.timeAgo}"
+            UnnamedSubtitleStyle.TIME_ONLY -> session.timeAgo
+        }
+    }
+
+    Box {
+        ElevatedCard(
+            onClick = {},
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            modifier = Modifier.widthIn(min = 160.dp, max = 276.dp)
+        ) {
+            Column(modifier = Modifier.width(IntrinsicSize.Max)) {
+                Row(
+                    modifier = Modifier.padding(
+                        start = 12.dp,
+                        end = if (showOverflowButton) 0.dp else 12.dp
+                    ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        session.categoryIcon,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(vertical = 8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = titleText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (showPin) {
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    Icons.Default.PushPin,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = subtitleText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (showOverflowButton) {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = getText(R.string.options_more),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(session.progress)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                }
+            }
+        }
+        MockTreeSessionOverflowMenu(expanded = menuExpanded, onDismiss = { menuExpanded = false })
+    }
+}
+
+@Composable
+private fun MockTreeSessionTileOption2(
+    session: MockTreeSession,
+    showOverflowButton: Boolean,
+    showPin: Boolean
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val hasCustomName = !session.customName.isNullOrBlank()
+
+    Box {
+        ElevatedCard(
+            onClick = {},
+            shape = RoundedCornerShape(12.dp),
+            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            modifier = Modifier.widthIn(max = 320.dp)
+        ) {
+            Column(modifier = Modifier.width(IntrinsicSize.Max)) {
+                Row(
+                    modifier = Modifier.padding(
+                        start = 12.dp,
+                        end = if (showOverflowButton) 4.dp else 12.dp,
+                        top = 8.dp,
+                        bottom = 8.dp
+                    ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        session.categoryIcon,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    if (hasCustomName) {
+                        Text(
+                            text = session.customName!!,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Text(
+                            text = " · ${session.modeLabel}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    } else {
+                        Text(
+                            text = session.modeLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = session.timeAgo,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    if (showPin) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            Icons.Default.PushPin,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    if (showOverflowButton) {
+                        Spacer(Modifier.width(2.dp))
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = getText(R.string.options_more),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(session.progress)
+                            .fillMaxHeight()
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                }
+            }
+        }
+        MockTreeSessionOverflowMenu(expanded = menuExpanded, onDismiss = { menuExpanded = false })
     }
 }

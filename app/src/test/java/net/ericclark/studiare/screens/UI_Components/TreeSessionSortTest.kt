@@ -1,0 +1,132 @@
+package net.ericclark.studiare.screens.UI_Components
+
+import net.ericclark.studiare.data.ActiveSession
+import net.ericclark.studiare.data.DeckSortField
+import net.ericclark.studiare.data.DeckSortMode
+import net.ericclark.studiare.data.Direction
+import net.ericclark.studiare.data.SessionMode
+import net.ericclark.studiare.data.StudyCategory
+import net.ericclark.studiare.data.TreeSessionSortMode
+import net.ericclark.studiare.data.deckSortModeOf
+import net.ericclark.studiare.data.toFieldAndDirection
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class TreeSessionSortTest {
+
+    private fun session(
+        id: String,
+        name: String? = null,
+        mode: SessionMode = SessionMode.FLASHCARD,
+        category: StudyCategory = StudyCategory.LEARN,
+        createdAt: Long = 0L,
+        lastAccessed: Long = 0L,
+        currentCardIndex: Int = 0,
+        totalCards: Int = 10,
+        isPinned: Boolean = false
+    ) = ActiveSession(
+        id = id,
+        deckId = "deck-1",
+        mode = mode,
+        startedCategory = category,
+        name = name,
+        createdAt = createdAt,
+        lastAccessed = lastAccessed,
+        currentCardIndex = currentCardIndex,
+        totalCards = totalCards,
+        isPinned = isPinned
+    )
+
+    @Test
+    fun sortByLastAccessed_respectsDirectionAndPinnedFirst() {
+        val s1 = session(id = "s1", lastAccessed = 100L, isPinned = false)
+        val s2 = session(id = "s2", lastAccessed = 300L, isPinned = false)
+        val s3 = session(id = "s3", lastAccessed = 200L, isPinned = true)
+
+        assertEquals(
+            listOf("s3", "s2", "s1"),
+            sortTreeSessions(listOf(s1, s2, s3), TreeSessionSortMode.LAST_ACCESSED, Direction.DESC, showPinnedFirst = true).map { it.id }
+        )
+        assertEquals(
+            listOf("s2", "s3", "s1"),
+            sortTreeSessions(listOf(s1, s2, s3), TreeSessionSortMode.LAST_ACCESSED, Direction.DESC, showPinnedFirst = false).map { it.id }
+        )
+        assertEquals(
+            listOf("s3", "s1", "s2"),
+            sortTreeSessions(listOf(s1, s2, s3), TreeSessionSortMode.LAST_ACCESSED, Direction.ASC, showPinnedFirst = true).map { it.id }
+        )
+    }
+
+    @Test
+    fun sortByDateCreatedAndProgress_ordersAccurately() {
+        val s1 = session(id = "s1", createdAt = 10L, currentCardIndex = 9, totalCards = 10)
+        val s2 = session(id = "s2", createdAt = 30L, currentCardIndex = 2, totalCards = 10)
+        val s3 = session(id = "s3", createdAt = 20L, currentCardIndex = 5, totalCards = 10)
+
+        assertEquals(
+            listOf("s2", "s3", "s1"),
+            sortTreeSessions(listOf(s1, s2, s3), TreeSessionSortMode.DATE_CREATED, Direction.DESC, showPinnedFirst = false).map { it.id }
+        )
+        assertEquals(
+            listOf("s1", "s3", "s2"),
+            sortTreeSessions(listOf(s1, s2, s3), TreeSessionSortMode.PROGRESS, Direction.DESC, showPinnedFirst = false).map { it.id }
+        )
+        assertEquals(
+            listOf("s2", "s3", "s1"),
+            sortTreeSessions(listOf(s1, s2, s3), TreeSessionSortMode.PROGRESS, Direction.ASC, showPinnedFirst = false).map { it.id }
+        )
+    }
+
+    @Test
+    fun sortByNameAndMode_usesCustomNameFallbackAndCategoryModeOrder() {
+        val s1 = session(id = "s1", name = "Verbs Review", mode = SessionMode.FLASHCARD, category = StudyCategory.PRACTICE)
+        val s2 = session(id = "s2", name = null, mode = SessionMode.CROSSWORD, category = StudyCategory.GAMES)
+        val s3 = session(id = "s3", name = "Alpha Drill", mode = SessionMode.MULTIPLE_CHOICE, category = StudyCategory.QUIZ)
+
+        val modeLabels = mapOf(
+            SessionMode.FLASHCARD to "Flashcard",
+            SessionMode.CROSSWORD to "Crossword",
+            SessionMode.MULTIPLE_CHOICE to "Multiple Choice"
+        )
+        val categoryLabels = mapOf(
+            StudyCategory.GAMES to "Games",
+            StudyCategory.PRACTICE to "Practice",
+            StudyCategory.QUIZ to "Quiz"
+        )
+
+        assertEquals(
+            listOf("s3", "s2", "s1"),
+            sortTreeSessions(
+                listOf(s1, s2, s3),
+                TreeSessionSortMode.NAME,
+                Direction.ASC,
+                showPinnedFirst = false,
+                modeLabelFor = { modeLabels.getValue(it) },
+                categoryLabelFor = { categoryLabels.getValue(it) }
+            ).map { it.id }
+        )
+        assertEquals(
+            listOf("s2", "s1", "s3"),
+            sortTreeSessions(
+                listOf(s1, s2, s3),
+                TreeSessionSortMode.MODE,
+                Direction.ASC,
+                showPinnedFirst = false,
+                modeLabelFor = { modeLabels.getValue(it) },
+                categoryLabelFor = { categoryLabels.getValue(it) }
+            ).map { it.id }
+        )
+    }
+
+    @Test
+    fun deckSortMode_roundTripsAllFieldsAndDirections() {
+        DeckSortMode.entries.forEach { mode ->
+            val (field, direction) = mode.toFieldAndDirection()
+            assertEquals(mode, deckSortModeOf(field, direction))
+        }
+        assertEquals(DeckSortField.ALPHABETICAL to Direction.ASC, DeckSortMode.A_TO_Z.toFieldAndDirection())
+        assertEquals(DeckSortField.DATE_ADDED to Direction.DESC, DeckSortMode.DATE_ADDED_NEW_TO_OLD.toFieldAndDirection())
+        assertEquals(DeckSortField.DATE_MODIFIED to Direction.ASC, DeckSortMode.DATE_MODIFIED_OLD_TO_NEW.toFieldAndDirection())
+        assertEquals(DeckSortField.DIFFICULTY to Direction.DESC, DeckSortMode.FIVE_TO_ONE.toFieldAndDirection())
+    }
+}

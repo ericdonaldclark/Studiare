@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import net.ericclark.studiare.withShortcut
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -39,7 +40,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -83,7 +86,9 @@ fun DeckHierarchyTree(
     userInitiatedLayoutChange: Boolean = false,
     selection: SelectionController,
     snackbarHostState: SnackbarHostState,
-    onBackupData: () -> Unit
+    onBackupData: () -> Unit,
+    coachTipController: CoachTipController? = null,
+    sessionCoachTipController: CoachTipController? = null
 ) {
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val motionScheme = MaterialTheme.motionScheme
@@ -151,6 +156,36 @@ fun DeckHierarchyTree(
             },
             label = "treeLayoutModeTransition"
         ) { activeLayoutMode ->
+        val treeSessionSortMode by viewModel.treeSessionSortMode.collectAsState()
+        val treeSessionSortDirection by viewModel.treeSessionSortDirection.collectAsState()
+        val treeShowPinnedSessionsFirst by viewModel.treeShowPinnedSessionsFirst.collectAsState()
+
+        fun findFirstVisibleExpandedSessionId(nodes: List<DeckWithCards>): String? {
+            for (node in nodes) {
+                if (node.deck.id in viewModel.treeExpandedNodeIds) {
+                    val deckSessions = sessions.filter { it.deckId == node.deck.id }
+                    if (deckSessions.isNotEmpty()) {
+                        return sortTreeSessions(
+                            sessions = deckSessions,
+                            mode = treeSessionSortMode,
+                            direction = treeSessionSortDirection,
+                            showPinnedFirst = treeShowPinnedSessionsFirst
+                        ).firstOrNull()?.id
+                    }
+                    val childSets = decks.filter { it.deck.parentDeckId == node.deck.id }.let { children ->
+                        val order = orderedSetIds[node.deck.id]
+                        if (order == null) children else {
+                            val rank = order.withIndex().associate { it.value to it.index }
+                            children.sortedBy { rank[it.deck.id] ?: Int.MAX_VALUE }
+                        }
+                    }
+                    val nested = findFirstVisibleExpandedSessionId(childSets)
+                    if (nested != null) return nested
+                }
+            }
+            return null
+        }
+
         when (activeLayoutMode) {
             TreeLayoutMode.PANES -> {
                 // Panes (Miller-column browser), available on all widths (single-pane + breadcrumbs
@@ -164,10 +199,15 @@ fun DeckHierarchyTree(
                     orderedSetIds = orderedSetIds,
                     selection = selection,
                     snackbarHostState = snackbarHostState,
-                    onBackupData = onBackupData
+                    onBackupData = onBackupData,
+                    coachTipController = coachTipController,
+                    sessionCoachTipController = sessionCoachTipController
                 )
             }
             TreeLayoutMode.HORIZONTAL -> {
+                val anchorSessionId = if (sessionCoachTipController != null) {
+                    findFirstVisibleExpandedSessionId(rootDecks)
+                } else null
                 // Left-to-right branching tree canvas (Expanded widths only, resolved by caller).
                 HorizontalDeckTree(
                     rootDecks = rootDecks,
@@ -179,10 +219,16 @@ fun DeckHierarchyTree(
                     selection = selection,
                     highlightedDeckId = highlightedId,
                     snackbarHostState = snackbarHostState,
-                    onBackupData = onBackupData
+                    onBackupData = onBackupData,
+                    coachTipController = coachTipController,
+                    sessionCoachTipController = sessionCoachTipController,
+                    anchorSessionId = anchorSessionId
                 )
             }
             TreeLayoutMode.VERTICAL -> {
+                val anchorSessionId = if (sessionCoachTipController != null) {
+                    findFirstVisibleExpandedSessionId(rootDecks)
+                } else null
                 // Cap the width and center it so the tree doesn't stretch across wide screens.
                 Box(
                     modifier = Modifier
@@ -208,6 +254,9 @@ fun DeckHierarchyTree(
                                 highlightedDeckId = highlightedId,
                                 snackbarHostState = snackbarHostState,
                                 onBackupData = onBackupData,
+                                coachTipController = if (index == 0) coachTipController else null,
+                                sessionCoachTipController = sessionCoachTipController,
+                                anchorSessionId = anchorSessionId,
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = motionScheme.defaultEffectsSpec(),
                                     fadeOutSpec = motionScheme.defaultEffectsSpec(),
@@ -278,12 +327,17 @@ internal fun DeckHierarchyColumns(
     orderedSetIds: Map<String, List<String>>,
     selection: SelectionController,
     snackbarHostState: SnackbarHostState,
-    onBackupData: () -> Unit
+    onBackupData: () -> Unit,
+    coachTipController: CoachTipController? = null,
+    sessionCoachTipController: CoachTipController? = null
 ) {
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val dimensions = LocalStudiareDimensions.current
     val motionScheme = MaterialTheme.motionScheme
     val reducedMotion = LocalReducedMotion.current
+    val treeSessionSortMode by viewModel.treeSessionSortMode.collectAsState()
+    val treeSessionSortDirection by viewModel.treeSessionSortDirection.collectAsState()
+    val treeShowPinnedSessionsFirst by viewModel.treeShowPinnedSessionsFirst.collectAsState()
     val maxSlideOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
         MaxHorizontalSlideOffset.roundToPx()
     }
@@ -316,31 +370,65 @@ internal fun DeckHierarchyColumns(
     }
 
     val pathDecks = selectedPath.mapNotNull { deckById[it]?.deck }
+    var lastNonEmptyPathDecks by remember { mutableStateOf(pathDecks) }
+    if (pathDecks.isNotEmpty()) {
+        lastNonEmptyPathDecks = pathDecks
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // BreadcrumbsBar shown across all widths whenever drilled into any deck/set so hidden
-        // intermediate levels (and root) remain directly reachable.
-        AnimatedVisibility(visible = pathDecks.isNotEmpty()) {
-            if (pathDecks.isNotEmpty()) {
-                BreadcrumbsBar(
-                    currentDeck = pathDecks.last(),
-                    ancestorDecks = pathDecks.dropLast(1),
-                    onNavigateHome = { selectedPath.clear() },
-                    onNavigateToDeck = { deckId ->
-                        val idx = selectedPath.indexOf(deckId)
-                        if (idx >= 0) {
-                            while (selectedPath.size > idx + 1) selectedPath.removeAt(selectedPath.lastIndex)
+        // Reserve the exact BreadcrumbsBar height permanently so deck tiles sit at a constant Y
+        // position and never shift vertically when transitioning between 1 and 2+ panes.
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Invisible height-holder mirroring BreadcrumbsBar's exact vertical metrics so the
+            // reserved slot stays exact across all font scales.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .padding(horizontal = dimensions.paddingMedium, vertical = 4.dp)
+                    .alpha(0f)
+                    .clearAndSetSemantics {}
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                ) {
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        text = " ",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // BreadcrumbsBar fades in/out in place inside the reserved slot (no vertical expand/shrink).
+            androidx.compose.animation.AnimatedVisibility(
+                visible = pathDecks.isNotEmpty(),
+                enter = fadeIn(tween(if (reducedMotion) 100 else 200, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(if (reducedMotion) 100 else 150, easing = FastOutLinearInEasing))
+            ) {
+                val displayedPath = if (pathDecks.isNotEmpty()) pathDecks else lastNonEmptyPathDecks
+                if (displayedPath.isNotEmpty()) {
+                    BreadcrumbsBar(
+                        currentDeck = displayedPath.last(),
+                        ancestorDecks = displayedPath.dropLast(1),
+                        onNavigateHome = { selectedPath.clear() },
+                        onNavigateToDeck = { deckId ->
+                            val idx = selectedPath.indexOf(deckId)
+                            if (idx >= 0) {
+                                while (selectedPath.size > idx + 1) selectedPath.removeAt(selectedPath.lastIndex)
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
         }
 
         androidx.compose.foundation.layout.BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .padding(top = if (pathDecks.isEmpty()) dimensions.paddingLarge else 0.dp),
+                .fillMaxWidth(),
             contentAlignment = Alignment.TopCenter
         ) {
             val maxVisiblePanes = computeMaxVisibleTreePanes(
@@ -376,6 +464,17 @@ internal fun DeckHierarchyColumns(
                 ) { pathSnapshot ->
                     val activeId = pathSnapshot.lastOrNull()
                     val activeNode = activeId?.let { deckById[it] }
+                    val compactAnchorSessionId = if (sessionCoachTipController != null && activeId != null) {
+                        val nodeSessions = allSessions.filter { it.deckId == activeId }
+                        if (nodeSessions.isNotEmpty()) {
+                            sortTreeSessions(
+                                sessions = nodeSessions,
+                                mode = treeSessionSortMode,
+                                direction = treeSessionSortDirection,
+                                showPinnedFirst = treeShowPinnedSessionsFirst
+                            ).firstOrNull()?.id
+                        } else null
+                    } else null
                     TreeColumn(
                         node = activeNode,
                         children = childrenOf(activeNode?.deck?.id),
@@ -388,7 +487,10 @@ internal fun DeckHierarchyColumns(
                         onSelectChild = { id -> selectedPath.add(id) },
                         selection = selection,
                         snackbarHostState = snackbarHostState,
-                        onBackupData = onBackupData
+                        onBackupData = onBackupData,
+                        coachTipController = if (activeNode == null) coachTipController else null,
+                        sessionCoachTipController = sessionCoachTipController,
+                        anchorSessionId = compactAnchorSessionId
                     )
                 }
             } else {
@@ -399,6 +501,19 @@ internal fun DeckHierarchyColumns(
                 val rightSlots = visibleLevels.drop(1).mapNotNull { level ->
                     selectedPath.getOrNull(level - 1)?.let { deckId -> level to deckId }
                 }
+                val wideAnchorSessionId = if (sessionCoachTipController != null) {
+                    rightSlots.firstNotNullOfOrNull { (_, deckId) ->
+                        val nodeSessions = allSessions.filter { it.deckId == deckId }
+                        if (nodeSessions.isNotEmpty()) {
+                            sortTreeSessions(
+                                sessions = nodeSessions,
+                                mode = treeSessionSortMode,
+                                direction = treeSessionSortDirection,
+                                showPinnedFirst = treeShowPinnedSessionsFirst
+                            ).firstOrNull()?.id
+                        } else null
+                    }
+                } else null
                 val visibleCount = 1 + rightSlots.size
                 val targetColumnWidth = if (visibleCount < maxVisiblePanes) {
                     maxWidth / minOf(visibleCount + 1, maxVisiblePanes)
@@ -439,7 +554,8 @@ internal fun DeckHierarchyColumns(
                         },
                         selection = selection,
                         snackbarHostState = snackbarHostState,
-                        onBackupData = onBackupData
+                        onBackupData = onBackupData,
+                        coachTipController = coachTipController
                     )
 
                     // Right-side trailing levels (up to maxVisiblePanes - 1)
@@ -492,7 +608,9 @@ internal fun DeckHierarchyColumns(
                                         },
                                         selection = selection,
                                         snackbarHostState = snackbarHostState,
-                                        onBackupData = onBackupData
+                                        onBackupData = onBackupData,
+                                        sessionCoachTipController = sessionCoachTipController,
+                                        anchorSessionId = wideAnchorSessionId
                                     )
                                 }
                             }
@@ -523,7 +641,10 @@ internal fun TreeColumn(
     onSelectChild: (String) -> Unit,
     selection: SelectionController,
     snackbarHostState: SnackbarHostState,
-    onBackupData: () -> Unit
+    onBackupData: () -> Unit,
+    coachTipController: CoachTipController? = null,
+    sessionCoachTipController: CoachTipController? = null,
+    anchorSessionId: String? = null
 ) {
     val motionScheme = MaterialTheme.motionScheme
     Column(modifier = Modifier.width(width).fillMaxHeight()) {
@@ -544,10 +665,24 @@ internal fun TreeColumn(
                     isPinned = node.deck.isPinned
                 )
             }
-            TreeNodeDetail(node = node, allDecks = allDecks, allSessions = allSessions, navController = navController, viewModel = viewModel, selection = selection, snackbarHostState = snackbarHostState, onBackupData = onBackupData)
+            TreeNodeDetail(
+                node = node,
+                allDecks = allDecks,
+                allSessions = allSessions,
+                navController = navController,
+                viewModel = viewModel,
+                selection = selection,
+                snackbarHostState = snackbarHostState,
+                onBackupData = onBackupData,
+                sessionCoachTipController = sessionCoachTipController,
+                anchorSessionId = anchorSessionId
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
-        LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(top = 4.dp)
+        ) {
             if (children.isEmpty() && node != null) {
                 item {
                     Text(
@@ -578,7 +713,8 @@ internal fun TreeColumn(
                         onToggleSelect = { selection.toggle(child.deck.id) },
                         onLongClick = { selection.enterWith(child.deck.id) },
                         snackbarHostState = snackbarHostState,
-                        onBackupData = onBackupData
+                        onBackupData = onBackupData,
+                        coachTipController = if (node == null && index == 0) coachTipController else null
                     )
                 }
             }
@@ -597,7 +733,9 @@ internal fun TreeNodeDetail(
     viewModel: net.ericclark.studiare.FlashcardViewModel,
     selection: SelectionController,
     snackbarHostState: SnackbarHostState,
-    onBackupData: () -> Unit
+    onBackupData: () -> Unit,
+    sessionCoachTipController: CoachTipController? = null,
+    anchorSessionId: String? = null
 ) {
     val coroutineScope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -619,7 +757,10 @@ internal fun TreeNodeDetail(
     }
 
     val isDeck = node.deck.parentDeckId == null
-    val deckSessions = allSessions.filter { it.deckId == node.deck.id }.sortedByDescending { it.lastAccessed }
+    val deckSessions = rememberSortedTreeSessions(
+        sessions = remember(allSessions, node.deck.id) { allSessions.filter { it.deckId == node.deck.id } },
+        viewModel = viewModel
+    )
 
     sessionForDetails?.let { session -> SessionInfoDialog(session = session, onDismiss = { sessionForDetails = null }) }
     sessionToRestart?.let { session ->
@@ -688,7 +829,7 @@ internal fun TreeNodeDetail(
             ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
                 if (isDeck) navController.navigate(viewModel.deckEditRoute(node.deck.id)) else showSetEditor = true
             }
-            val latestSession = deckSessions.firstOrNull()
+            val latestSession = deckSessions.maxByOrNull { it.lastAccessed }
             StudySplitButton(
                 onStudyMain = {
                     viewModel.pushPaneAfter(
@@ -717,132 +858,20 @@ internal fun TreeNodeDetail(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(deckSessions) { session ->
-                val sessionInteractionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                val sessionKey = "session-${session.id}"
-                var showRenameDialog by remember { mutableStateOf(false) }
-                var showPinDialog by remember { mutableStateOf(false) }
-                if (showRenameDialog) {
-                    RenameDialog(
-                        title = getText(R.string.rename_session_title),
-                        currentName = session.name,
-                        onDismiss = { showRenameDialog = false },
-                        onConfirm = { newName -> showRenameDialog = false; viewModel.renameSession(session, newName) }
-                    )
-                }
-                if (showPinDialog) {
-                    PinNamingDialog(
-                        defaultName = defaultSessionPinName(context, session.mode, node.deck.name),
-                        onDismiss = { showPinDialog = false },
-                        onConfirm = { name -> showPinDialog = false; viewModel.pinSession(session, name) }
-                    )
-                }
-                Box {
-                    SelectableTileOverlay(selected = selection.isSelected(sessionKey), shape = RoundedCornerShape(12.dp)) {
-                    ElevatedCard(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .onRightClick { sessionMenuId = session.id }
-                            .combinedClickable(
-                                interactionSource = sessionInteractionSource,
-                                indication = androidx.compose.foundation.LocalIndication.current,
-                                onClick = {
-                                    if (selection.inSelectionMode) selection.toggle(sessionKey)
-                                    else { pendingResume = session; viewModel.resumeStudySession(session) }
-                                },
-                                onLongClick = { selection.enterWith(sessionKey) }
-                            ),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-                    ) {
-                        // width(IntrinsicSize.Min) keeps the tile hugging the row's own content
-                        // width; a plain fillMaxWidth() here would stretch the whole tile to the
-                        // LazyRow's full available width instead of staying compact.
-                        Column(modifier = Modifier.width(IntrinsicSize.Min)) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    sessionModeIcon(session),
-                                    contentDescription = sessionModeDescription(session),
-                                    modifier = Modifier.size(20.dp),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(session.mode.asString(), style = MaterialTheme.typography.bodyMedium, maxLines = 1, softWrap = false)
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    net.ericclark.studiare.components.formatTimeAgo(session.lastAccessed),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                            // Experimental: a thin progress line under the session tile. May be reverted.
-                            // A hand-drawn bar (not LinearProgressIndicator) so it has no library-imposed
-                            // minimum width and stays exactly as wide as the row above it.
-                            val sessionProgress = if (session.totalCards > 0) session.currentCardIndex.toFloat() / session.totalCards else 0f
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(1.5.dp))
-                                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(sessionProgress.coerceIn(0f, 1f))
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(1.5.dp))
-                                        .background(MaterialTheme.colorScheme.primary)
-                                )
-                            }
-                        }
-                    }
-                    }
-                    DropdownMenu(expanded = sessionMenuId == session.id, onDismissRequest = { sessionMenuId = null }) {
-                        DropdownMenuItem(
-                            text = { Text(getText(R.string.details)) },
-                            leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
-                            onClick = { sessionMenuId = null; sessionForDetails = session }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(getText(R.string.copy)) },
-                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                            onClick = { sessionMenuId = null; viewModel.copySession(session) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(getText(R.string.restart)) },
-                            leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
-                            onClick = { sessionMenuId = null; sessionToRestart = session }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(getText(R.string.rename)) },
-                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                            onClick = { sessionMenuId = null; showRenameDialog = true }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(if (session.isPinned) getText(R.string.unpin) else getText(R.string.pin)) },
-                            leadingIcon = {
-                                Icon(
-                                    if (session.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
-                                    contentDescription = null
-                                )
-                            },
-                            onClick = {
-                                sessionMenuId = null
-                                if (session.isPinned) viewModel.unpinSession(session) else showPinDialog = true
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) },
-                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                            onClick = { sessionMenuId = null; sessionToDelete = session }
-                        )
-                    }
-                }
+            items(deckSessions, key = { it.id }) { session ->
+                TreeSessionTile(
+                    session = session,
+                    deckName = node.deck.name,
+                    viewModel = viewModel,
+                    selection = selection,
+                    menuExpanded = sessionMenuId == session.id,
+                    onMenuExpandedChange = { open -> sessionMenuId = if (open) session.id else null },
+                    onResume = { pendingResume = session; viewModel.resumeStudySession(session) },
+                    onShowDetails = { sessionForDetails = session },
+                    onRestartRequest = { sessionToRestart = session },
+                    onDeleteRequest = { sessionToDelete = session },
+                    coachTipController = if (anchorSessionId != null && session.id == anchorSessionId) sessionCoachTipController else null
+                )
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -865,7 +894,8 @@ internal fun TreeChildRow(
     onToggleSelect: () -> Unit = {},
     onLongClick: () -> Unit = {},
     snackbarHostState: SnackbarHostState,
-    onBackupData: () -> Unit
+    onBackupData: () -> Unit,
+    coachTipController: CoachTipController? = null
 ) {
     var showOverflow by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -937,11 +967,17 @@ internal fun TreeChildRow(
         allDecks.count { it.deck.parentDeckId == deckWithCards.deck.id }
     }
     Box(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+    CoachTooltipAnchor(
+        stepId = "home_first_deck_multiselect",
+        controller = coachTipController,
+        positioning = TooltipAnchorPosition.Below,
+        highlightShape = RoundedCornerShape(12.dp)
+    ) {
     SelectableTileOverlay(selected = multiSelected, shape = RoundedCornerShape(12.dp)) {
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
             .let {
                 if (shortcutIndex in 0..8) it.withShortcut(keyMap[shortcutIndex], "${shortcutIndex + 1}") { onClick() } else it
             }
@@ -976,8 +1012,16 @@ internal fun TreeChildRow(
                 )
             }
             Box {
-                TooltipIconButton(description = getText(R.string.options_more), onClick = { showOverflow = true }, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.options_more))
+                CoachTooltipAnchor(
+                    stepId = "home_first_deck_sets",
+                    controller = coachTipController,
+                    positioning = TooltipAnchorPosition.Below,
+                    highlightShape = CircleShape,
+                    highlightContainerAlpha = 0.4f
+                ) {
+                    TooltipIconButton(description = getText(R.string.options_more), onClick = { showOverflow = true }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.options_more))
+                    }
                 }
                 // Rendered as two separate floating menu surfaces with a real gap between them
                 // (not a divider line) so the destructive actions read as visually distinct from
@@ -1061,6 +1105,8 @@ internal fun TreeChildRow(
                 )
             }
         }
+    }
+    }
     }
     }
     }

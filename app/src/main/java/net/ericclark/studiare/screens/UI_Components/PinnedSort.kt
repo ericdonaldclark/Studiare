@@ -92,7 +92,10 @@ internal fun PinnedSortContent(
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            DialogSection(title = getText(R.string.section_order_title)) {
+            SideSheetSection(
+                title = getText(R.string.section_order_title),
+                description = getText(R.string.pinned_section_order_desc)
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().clickable { showSectionOrderDialog = true }
@@ -106,27 +109,33 @@ internal fun PinnedSortContent(
                     }
                 }
             }
-            DialogSection(title = getText(R.string.pinned_decks_and_sets)) {
-                ExpressiveDropdownMenuField(
-                    options = DeckSortMode.entries.filter { it != DeckSortMode.ONE_TO_FIVE && it != DeckSortMode.FIVE_TO_ONE },
-                    selectedOption = deckSortMode,
-                    optionLabel = { it.asString() },
-                    onSelect = { deckSortMode = it }
+            SideSheetSection(
+                title = getText(R.string.pinned_decks_and_sets),
+                description = getText(R.string.pinned_decks_and_sets_desc)
+            ) {
+                DeckSortPicker(
+                    sortMode = deckSortMode,
+                    onSortModeChange = { deckSortMode = it },
+                    includeDifficulty = false
                 )
             }
-            Spacer(Modifier.height(dimensions.spacingMedium))
-            DialogSection(title = getText(R.string.pinned_cards)) {
-                ExpressiveDropdownMenuField(
-                    options = DeckSortMode.entries,
-                    selectedOption = cardSortMode,
-                    optionLabel = { it.asString() },
-                    onSelect = { cardSortMode = it }
+            SideSheetSection(
+                title = getText(R.string.pinned_cards),
+                description = getText(R.string.pinned_cards_desc)
+            ) {
+                DeckSortPicker(
+                    sortMode = cardSortMode,
+                    onSortModeChange = { cardSortMode = it },
+                    includeDifficulty = true
                 )
             }
-            Spacer(Modifier.height(dimensions.spacingMedium))
             // No divider here - the content's own HorizontalDivider right below the scrollable
             // content already separates the last section from the button row.
-            DialogSection(title = getText(R.string.pinned_saved_sessions), showDivider = false) {
+            SideSheetSection(
+                title = getText(R.string.pinned_saved_sessions),
+                description = getText(R.string.pinned_saved_sessions_desc),
+                showDivider = false
+            ) {
                 TileSortRow(sessionSortMode, { sessionSortMode = it }, sessionSortDirection, { sessionSortDirection = it })
             }
         }

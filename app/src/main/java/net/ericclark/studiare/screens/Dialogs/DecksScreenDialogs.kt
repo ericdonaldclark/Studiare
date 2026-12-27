@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -399,40 +401,34 @@ fun DeckSortContent(
     showPinnedFirst: Boolean,
     onDismiss: () -> Unit,
     onSortModeSelected: (DeckSortMode) -> Unit,
-    onShowPinnedFirstChange: (Boolean) -> Unit
+    onShowPinnedFirstChange: (Boolean) -> Unit,
+    extraContent: (@Composable () -> Unit)? = null
 ) {
-    // Filter out the difficulty sort options for Decks
-    val options = listOf(
-        DeckSortMode.A_TO_Z,
-        DeckSortMode.Z_TO_A,
-        DeckSortMode.DATE_ADDED_NEW_TO_OLD,
-        DeckSortMode.DATE_ADDED_OLD_TO_NEW,
-        DeckSortMode.DATE_MODIFIED_NEW_TO_OLD,
-        DeckSortMode.DATE_MODIFIED_OLD_TO_NEW
-    )
+    val dimensions = LocalStudiareDimensions.current
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+    ) {
+        net.ericclark.studiare.screens.UI_Components.SideSheetSection(
+            title = getText(R.string.sort_decks_sets_header),
+            description = getText(R.string.sort_decks_sets_desc),
+            showDivider = extraContent != null
         ) {
-            Text(getText(R.string.show_pinned_first), modifier = Modifier.weight(1f))
-            StudiareSwitch(checked = showPinnedFirst, onCheckedChange = onShowPinnedFirstChange)
-        }
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f, fill = false)
-        ) {
-            items(options) { mode ->
-                SelectableDialogItem(
-                    text = mode.asString(),
-                    isSelected = mode == currentSortMode,
-                    onClick = {
-                        onSortModeSelected(mode)
-                        onDismiss()
-                    }
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            ) {
+                Text(getText(R.string.show_pinned_first), modifier = Modifier.weight(1f))
+                StudiareSwitch(checked = showPinnedFirst, onCheckedChange = onShowPinnedFirstChange)
             }
+            net.ericclark.studiare.screens.UI_Components.DeckSortPicker(
+                sortMode = currentSortMode,
+                onSortModeChange = onSortModeSelected,
+                includeDifficulty = false
+            )
         }
+        extraContent?.invoke()
     }
 }

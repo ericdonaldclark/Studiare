@@ -204,7 +204,10 @@ internal fun SessionSortContent(
         // screens (or whenever Custom Category Order's reorder list was expanded), leaving
         // Categories/Modes/Sessions unreachable.
         Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-            DialogSection(title = getText(R.string.sort_section_preset_position), titleColor = sectionTitleColor, titleFontWeight = sectionTitleWeight) {
+            SideSheetSection(
+                title = getText(R.string.sort_section_preset_position),
+                description = getText(R.string.sort_section_preset_position_desc)
+            ) {
                 ConnectedButtonGroup(
                     items = listOf(PresetPosition.HIDE, PresetPosition.FIRST, PresetPosition.LAST),
                     selected = presetPosition,
@@ -214,13 +217,15 @@ internal fun SessionSortContent(
                     equalWidth = false
                 )
             }
-            DialogSection(title = getText(R.string.sort_section_custom_category_order), titleColor = sectionTitleColor, titleFontWeight = sectionTitleWeight) {
+            SideSheetSection(
+                title = getText(R.string.sort_section_custom_category_order),
+                description = getText(R.string.sort_section_custom_category_order_desc)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(getText(R.string.use_custom_category_order_label), modifier = Modifier.weight(1f))
                     StudiareSwitch(checked = useCustomCategoryOrder, onCheckedChange = { useCustomCategoryOrder = it })
                 }
                 if (useCustomCategoryOrder) {
-                    Spacer(Modifier.height(dimensions.spacingSmall))
                     ReorderableList(
                         items = customCategoryOrder,
                         onReorder = { customCategoryOrder = it },
@@ -230,13 +235,15 @@ internal fun SessionSortContent(
                     }
                 }
             }
-            DialogSection(title = getText(R.string.sort_section_custom_mode_order), titleColor = sectionTitleColor, titleFontWeight = sectionTitleWeight) {
+            SideSheetSection(
+                title = getText(R.string.sort_section_custom_mode_order),
+                description = getText(R.string.sort_section_custom_mode_order_desc)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(getText(R.string.use_custom_mode_order_label), modifier = Modifier.weight(1f))
                     StudiareSwitch(checked = useCustomModeOrder, onCheckedChange = { useCustomModeOrder = it })
                 }
                 if (useCustomModeOrder) {
-                    Spacer(Modifier.height(dimensions.spacingSmall))
                     // Same "pick a chip, edit the list below it" shape as Settings' Mode
                     // Defaults category/mode chip rows.
                     TypedChipRow(
@@ -245,7 +252,6 @@ internal fun SessionSortContent(
                         labelFor = { it.asString() },
                         onSelected = { modeOrderCategory = it }
                     )
-                    Spacer(Modifier.height(dimensions.spacingSmall))
                     val orderedSections = customModeOrder[modeOrderCategory].orEmpty().mapNotNull { sectionsByKey[it] }
                     ReorderableList(
                         items = orderedSections,
@@ -256,25 +262,33 @@ internal fun SessionSortContent(
                     }
                 }
             }
-            DialogSection(title = getText(R.string.sort_section_categories), titleColor = sectionTitleColor, titleFontWeight = sectionTitleWeight) {
+            SideSheetSection(
+                title = getText(R.string.sort_section_categories),
+                description = getText(R.string.sort_section_categories_desc)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(getText(R.string.group_by_category_label), modifier = Modifier.weight(1f))
                     StudiareSwitch(checked = groupByCategory, onCheckedChange = { groupByCategory = it })
                 }
-                Spacer(Modifier.height(dimensions.spacingSmall))
                 GroupSortRow(categorySortMode, { categorySortMode = it }, categorySortDirection, { categorySortDirection = it })
             }
-            DialogSection(title = getText(R.string.sort_section_modes), titleColor = sectionTitleColor, titleFontWeight = sectionTitleWeight) {
+            SideSheetSection(
+                title = getText(R.string.sort_section_modes),
+                description = getText(R.string.sort_section_modes_desc)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(getText(R.string.group_by_mode_label), modifier = Modifier.weight(1f))
                     StudiareSwitch(checked = groupByMode, onCheckedChange = { groupByMode = it })
                 }
-                Spacer(Modifier.height(dimensions.spacingSmall))
                 GroupSortRow(modeSortMode, { modeSortMode = it }, modeSortDirection, { modeSortDirection = it })
             }
             // No divider here - the content's own HorizontalDivider right below the
             // scrollable content already separates the last section from the button row.
-            DialogSection(title = getText(R.string.sort_section_cards), showDivider = false, titleColor = sectionTitleColor, titleFontWeight = sectionTitleWeight) {
+            SideSheetSection(
+                title = getText(R.string.sort_section_cards),
+                description = getText(R.string.sort_section_cards_desc),
+                showDivider = false
+            ) {
                 TileSortRow(tileSortMode, { tileSortMode = it }, tileSortDirection, { tileSortDirection = it })
             }
         }

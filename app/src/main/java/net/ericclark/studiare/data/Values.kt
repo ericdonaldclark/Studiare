@@ -156,6 +156,20 @@ enum class SessionTileSortMode(val value: Int, override val labelResId: Int) : S
     }
 }
 
+/** Orders the compact saved-session tiles inside Tree view (independent of Study Hub's
+ * [SessionTileSortMode]). */
+enum class TreeSessionSortMode(val value: Int, override val labelResId: Int) : StringResourceEnum {
+    LAST_ACCESSED(0, R.string.tile_sort_last_accessed),
+    DATE_CREATED(1, R.string.tile_sort_date_created),
+    PROGRESS(2, R.string.tile_sort_progress),
+    NAME(3, R.string.tree_session_sort_name),
+    MODE(4, R.string.tree_session_sort_mode);
+
+    companion object {
+        fun fromInt(value: Int?): TreeSessionSortMode = entries.find { it.value == value } ?: LAST_ACCESSED
+    }
+}
+
 enum class SessionMode(override val labelResId: Int) : StringResourceEnum {
     FLASHCARD(R.string.mode_flashcard),
     LIST(R.string.mode_list),
@@ -947,6 +961,35 @@ enum class DeckSortMode(val value: Int, override val labelResId: Int) : StringRe
             return DeckSortMode.entries.find { it.value == value } ?: DATE_ADDED_OLD_TO_NEW
         }
     }
+}
+
+/**
+ * Decoupled sort field paired with [Direction] for UI pickers (Filter Chips + Ascending/Descending
+ * Connected Button Group) that map 1-to-1 onto [DeckSortMode] without changing persistence.
+ */
+enum class DeckSortField(override val labelResId: Int) : StringResourceEnum {
+    ALPHABETICAL(R.string.sort_alphabetical),
+    DATE_ADDED(R.string.sort_date_added),
+    DATE_MODIFIED(R.string.sort_date_modified),
+    DIFFICULTY(R.string.difficulty);
+}
+
+fun DeckSortMode.toFieldAndDirection(): Pair<DeckSortField, Direction> = when (this) {
+    DeckSortMode.A_TO_Z -> DeckSortField.ALPHABETICAL to Direction.ASC
+    DeckSortMode.Z_TO_A -> DeckSortField.ALPHABETICAL to Direction.DESC
+    DeckSortMode.DATE_ADDED_OLD_TO_NEW -> DeckSortField.DATE_ADDED to Direction.ASC
+    DeckSortMode.DATE_ADDED_NEW_TO_OLD -> DeckSortField.DATE_ADDED to Direction.DESC
+    DeckSortMode.DATE_MODIFIED_OLD_TO_NEW -> DeckSortField.DATE_MODIFIED to Direction.ASC
+    DeckSortMode.DATE_MODIFIED_NEW_TO_OLD -> DeckSortField.DATE_MODIFIED to Direction.DESC
+    DeckSortMode.ONE_TO_FIVE -> DeckSortField.DIFFICULTY to Direction.ASC
+    DeckSortMode.FIVE_TO_ONE -> DeckSortField.DIFFICULTY to Direction.DESC
+}
+
+fun deckSortModeOf(field: DeckSortField, direction: Direction): DeckSortMode = when (field) {
+    DeckSortField.ALPHABETICAL -> if (direction == Direction.ASC) DeckSortMode.A_TO_Z else DeckSortMode.Z_TO_A
+    DeckSortField.DATE_ADDED -> if (direction == Direction.ASC) DeckSortMode.DATE_ADDED_OLD_TO_NEW else DeckSortMode.DATE_ADDED_NEW_TO_OLD
+    DeckSortField.DATE_MODIFIED -> if (direction == Direction.ASC) DeckSortMode.DATE_MODIFIED_OLD_TO_NEW else DeckSortMode.DATE_MODIFIED_NEW_TO_OLD
+    DeckSortField.DIFFICULTY -> if (direction == Direction.ASC) DeckSortMode.ONE_TO_FIVE else DeckSortMode.FIVE_TO_ONE
 }
 
 enum class TagSortMode(val value: Int, override val labelResId: Int) : StringResourceEnum {
