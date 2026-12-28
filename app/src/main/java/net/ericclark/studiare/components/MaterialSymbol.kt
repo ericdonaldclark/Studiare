@@ -57,6 +57,8 @@ object MaterialSymbols {
     const val VIEW_WEEK = '\ue8f3'
     const val YOUTUBE_SEARCHED_FOR = '\ue8fa'
     const val HISTORY = '\ue889'
+    const val NOTE_STACK = '\uf562'
+    const val NOTE_STACK_ADD = '\uf563'
 }
 
 /**

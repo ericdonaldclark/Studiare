@@ -527,7 +527,13 @@ private fun HorizontalDeckTreeNode(
                                     Column {
                                         DropdownMenuItem(
                                             text = { Text(getText(R.string.set_create)) },
-                                            leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                                            leadingIcon = {
+                                                net.ericclark.studiare.components.MaterialSymbol(
+                                                    codepoint = net.ericclark.studiare.components.MaterialSymbols.NOTE_STACK_ADD,
+                                                    contentDescription = null,
+                                                    size = 24.dp
+                                                )
+                                            },
                                             onClick = { showOverflow = false; showCreateSetOptions = true }
                                         )
                                         DropdownMenuItem(

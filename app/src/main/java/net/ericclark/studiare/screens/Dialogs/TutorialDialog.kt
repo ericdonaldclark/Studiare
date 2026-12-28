@@ -76,7 +76,8 @@ import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 
 private data class GuideConceptCardContent(
-    val icon: ImageVector,
+    val icon: ImageVector? = null,
+    val symbolCodepoint: Char? = null,
     val title: String,
     val bullets: List<String>
 )
@@ -179,7 +180,7 @@ fun StudiareGuideContent(
     val dimensions = LocalStudiareDimensions.current
     val guideCards = listOf(
         GuideConceptCardContent(
-            icon = Icons.Default.AccountTree,
+            symbolCodepoint = net.ericclark.studiare.components.MaterialSymbols.NOTE_STACK,
             title = getText(R.string.guide_card_decks_sets_title),
             bullets = listOf(
                 getText(R.string.guide_card_decks_sets_bullet_1),
@@ -671,12 +672,23 @@ private fun GuideConceptCard(card: GuideConceptCardContent) {
                     modifier = Modifier.size(36.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = card.icon,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        val symbolCodepoint = card.symbolCodepoint
+                        val vectorIcon = card.icon
+                        if (symbolCodepoint != null) {
+                            net.ericclark.studiare.components.MaterialSymbol(
+                                codepoint = symbolCodepoint,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                size = 20.dp
+                            )
+                        } else if (vectorIcon != null) {
+                            Icon(
+                                imageVector = vectorIcon,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
                 Text(

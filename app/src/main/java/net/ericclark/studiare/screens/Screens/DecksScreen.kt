@@ -1881,7 +1881,8 @@ fun DeckListScreen(
                                             onChromeChanged = { chrome ->
                                                 if (isActivePane) activePaneChrome =
                                                     chrome
-                                            }
+                                            },
+                                            availableWidth = availableWidth
                                         )
                                     }
                                 }

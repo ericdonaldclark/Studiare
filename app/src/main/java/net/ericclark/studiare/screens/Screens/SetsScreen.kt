@@ -105,7 +105,8 @@ fun SetManagerScreen(
     showBreadcrumbsInPane: Boolean = false,
     onNavigateHomeInPane: () -> Unit = {},
     onNavigateToDeckInPane: (String) -> Unit = {},
-    onChromeChanged: (PaneChrome) -> Unit = {}
+    onChromeChanged: (PaneChrome) -> Unit = {},
+    availableWidth: androidx.compose.ui.unit.Dp? = null
 ) {
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val context = LocalContext.current
@@ -527,6 +528,7 @@ fun SetManagerScreen(
                             displaySetsUnderDecks = displaySetsUnderDecks,
                             onDeleteRequested = { showDeleteDialog = it },
                             selection = selection,
+                            availableWidth = availableWidth,
                             onStudyTopLevel = { set, autoOpen ->
                                 if (isPane) {
                                     viewModel.pushPaneAfter("set:${parentDeck.deck.id}", net.ericclark.studiare.PaneDestination.StudyModeSelection(set.deck.id, autoOpen))
@@ -786,16 +788,21 @@ fun SetManagerScreen(
                                 containerCornerRadius = ToggleFloatingActionButtonDefaults.containerCornerRadiusMedium(),
                                 contentAlignment = Alignment.BottomEnd
                             ) {
-                                val imageVector by remember {
-                                    derivedStateOf {
-                                        if (checkedProgress > 0.5f) Icons.Filled.Close else Icons.Filled.AddCircle
-                                    }
+                                val isExpandedIcon by remember { derivedStateOf { checkedProgress > 0.5f } }
+                                if (isExpandedIcon) {
+                                    Icon(
+                                        painter = rememberVectorPainter(Icons.Filled.Close),
+                                        contentDescription = getText(R.string.set_create),
+                                        modifier = Modifier.animateIcon({ checkedProgress }, size = ToggleFloatingActionButtonDefaults.iconSizeMedium())
+                                    )
+                                } else {
+                                    net.ericclark.studiare.components.MaterialSymbol(
+                                        codepoint = net.ericclark.studiare.components.MaterialSymbols.NOTE_STACK_ADD,
+                                        contentDescription = getText(R.string.set_create),
+                                        size = ToggleFloatingActionButtonDefaults.iconSizeMedium()(checkedProgress),
+                                        tint = ToggleFloatingActionButtonDefaults.iconColor()(checkedProgress)
+                                    )
                                 }
-                                Icon(
-                                    painter = rememberVectorPainter(imageVector),
-                                    contentDescription = getText(R.string.set_create),
-                                    modifier = Modifier.animateIcon({ checkedProgress }, size = ToggleFloatingActionButtonDefaults.iconSizeMedium())
-                                )
                             }
                         }
                     }

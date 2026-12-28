@@ -370,11 +370,11 @@ fun DeckListItem(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Icon(
-                                Icons.Default.AccountTree,
+                            net.ericclark.studiare.components.MaterialSymbol(
+                                codepoint = net.ericclark.studiare.components.MaterialSymbols.NOTE_STACK,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(16.dp)
+                                size = 16.dp
                             )
                             Spacer(Modifier.width(6.dp))
                             Column(horizontalAlignment = Alignment.Start) {
@@ -703,7 +703,13 @@ fun SetListItem(
                                 text = { Text(getText(R.string.manage_sets)) },
                                 // This set's OWN manager (its children), not the parent deck's —
                                 // see onManageSets' doc comment on the composable's callers.
-                                leadingIcon = { Icon(Icons.Default.AccountTree, contentDescription = null) },
+                                leadingIcon = {
+                                    net.ericclark.studiare.components.MaterialSymbol(
+                                        codepoint = net.ericclark.studiare.components.MaterialSymbols.NOTE_STACK,
+                                        contentDescription = null,
+                                        size = 24.dp
+                                    )
+                                },
                                 onClick = { showOverflow = false; onManageSets() }
                             )
                         }
