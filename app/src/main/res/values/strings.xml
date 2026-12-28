@@ -987,6 +987,7 @@
     <string name="sessions_sort_tab_label">Sessions Sort</string>
     <string name="create_or_import_to_start">Create one or import to start.</string>
     <string name="delete_deck_question">Delete Deck?</string>
+    <string name="delete_items_question">Delete Items?</string>
     <string name="delete_deck_confirm">Are you sure you want to delete \"%1$s\"? This cannot be undone.</string>
     <string name="delete_decks_confirm_format">Are you sure you want to delete these %1$d items? This cannot be undone.</string>
     <string name="delete_template_question">Delete Template?</string>
@@ -1667,6 +1668,7 @@
     <string name="card_changes_applied">Card changes applied</string>
     <string name="deck_deleted">Deck deleted</string>
     <string name="decks_deleted_format">%1$d decks deleted</string>
+    <string name="items_deleted_format">%1$d items deleted</string>
     <string name="all_sets_deleted">All sets deleted</string>
     <string name="review_data_cleared">Review data cleared</string>
     <string name="session_deleted">Session deleted</string>

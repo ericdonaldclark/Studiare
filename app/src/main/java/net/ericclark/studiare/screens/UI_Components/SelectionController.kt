@@ -273,14 +273,14 @@ private fun SelectionActionBarScrollbar(
 
 /** A small "N/total" pill — shown above a multi-select screen's Close/anchor button. */
 @Composable
-fun SelectionCountTile(selectedCount: Int, totalCount: Int, modifier: Modifier = Modifier) {
+fun SelectionCountTile(selectedCount: Int, totalCount: Int? = null, modifier: Modifier = Modifier) {
     androidx.compose.material3.Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = modifier
     ) {
         Text(
-            text = "$selectedCount/$totalCount",
+            text = if (totalCount != null) "$selectedCount/$totalCount" else "$selectedCount",
             style = MaterialTheme.typography.labelLarge,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )

@@ -22,7 +22,7 @@ import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import kotlinx.coroutines.launch
 
 /** The ways sets can be created for (or removed from) a deck; mirrors the sets screen's floating menu. */
-enum class SetCreationAction { CLONE, PICK_AND_CHOOSE, FILTER_AND_SORT, DELETE_ALL }
+enum class SetCreationAction { CLONE, PICK_AND_CHOOSE, FILTER_AND_SORT }
 
 /**
  * Chooser listing the set-creation options, used where there is no floating menu (hierarchy
@@ -254,35 +254,4 @@ fun SetCreationDialogHost(
                 }
             )
         }
-
-
-        if (action == SetCreationAction.DELETE_ALL) {
-            ConfirmationDialog(
-                title = getText(R.string.delete_all_sets_question),
-                text = stringResource(R.string.delete_all_sets_confirm, parentDeck.deck.name),
-                onConfirm = {
-                    viewModel.deleteAllSetsForDeck(parentDeck.deck.id) { snapshot ->
-                        if (snackbarHostState != null) {
-                            coroutineScope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                val result = snackbarHostState.showSnackbar(
-                                    message = getText(context, R.string.all_sets_deleted),
-                                    actionLabel = getText(context, R.string.undo),
-                                    duration = SnackbarDuration.Short
-                                )
-                                if (result == SnackbarResult.ActionPerformed) {
-                                    viewModel.restoreDeletedSets(snapshot)
-                                }
-                            }
-                        }
-                    }
-                    onDismiss()
-                },
-                onDismiss = { onDismiss() },
-                confirmButtonText = getText(R.string.delete_all),
-                onBackupData = onBackupData
-            )
-        }
-
-
 }

@@ -290,8 +290,8 @@ private fun HorizontalDeckTreeNode(
     )
 
     val isDeck = deckWithCards.deck.parentDeckId == null
-    val hasActions = deckWithCards.cards.isNotEmpty() || isDeck
-    val canExpand = childSets.isNotEmpty() || deckSessions.isNotEmpty() || hasActions
+    // Every deck and set always exposes its action row (Edit is available even when empty).
+    val canExpand = true
 
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val isHighlighted = highlightedDeckId == deckWithCards.deck.id
@@ -578,24 +578,6 @@ private fun HorizontalDeckTreeNode(
                                             },
                                             onClick = { showOverflow = false; showDeleteConfirm = true }
                                         )
-                                        if (childSets.isNotEmpty()) {
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        getText(R.string.delete_all_sets),
-                                                        color = MaterialTheme.colorScheme.error
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        Icons.Default.Delete,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.error
-                                                    )
-                                                },
-                                                onClick = { showOverflow = false; setCreationAction = SetCreationAction.DELETE_ALL }
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -654,36 +636,38 @@ private fun HorizontalDeckTreeNode(
                     verticalSpacing = 8.dp,
                     lineColor = outlineColor
                 ) {
-                    // 1. Interactive Actions row
-                    if (hasActions) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    // 1. Interactive Actions row (always shown so empty sets can still be edited)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
+                            if (isDeck) navController.navigate(viewModel.deckEditRoute(deckWithCards.deck.id))
+                            else showSetEditor = true
+                        }
+                        val latestSession = deckSessions.maxByOrNull { it.lastAccessed }
+                        StudySplitButton(
+                            onStudyMain = {
+                                viewModel.pushPaneAfter(
+                                    "deckList",
+                                    net.ericclark.studiare.PaneDestination.StudyModeSelection(deckWithCards.deck.id, null)
+                                )
+                            },
+                            onResumeSession = latestSession?.let { session ->
+                                { pendingResume = session; viewModel.resumeStudySession(session) }
+                            },
+                            onRestartSession = latestSession?.let { session ->
+                                { sessionToRestart = session }
+                            },
+                            onCreateSession = null,
+                            enabled = deckWithCards.cards.isNotEmpty()
+                        )
+                        ReversedActionButton(
+                            icon = Icons.Default.Add,
+                            text = getText(R.string.new_study_session),
+                            enabled = deckWithCards.cards.isNotEmpty()
                         ) {
-                            ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
-                                if (isDeck) navController.navigate(viewModel.deckEditRoute(deckWithCards.deck.id))
-                                else showSetEditor = true
-                            }
-                            val latestSession = deckSessions.maxByOrNull { it.lastAccessed }
-                            StudySplitButton(
-                                onStudyMain = {
-                                    viewModel.pushPaneAfter(
-                                        "deckList",
-                                        net.ericclark.studiare.PaneDestination.StudyModeSelection(deckWithCards.deck.id, null)
-                                    )
-                                },
-                                onResumeSession = latestSession?.let { session ->
-                                    { pendingResume = session; viewModel.resumeStudySession(session) }
-                                },
-                                onRestartSession = latestSession?.let { session ->
-                                    { sessionToRestart = session }
-                                },
-                                onCreateSession = null,
-                                enabled = deckWithCards.cards.isNotEmpty()
-                            )
-                            ReversedActionButton(Icons.Default.Add, getText(R.string.new_study_session)) {
-                                showNewSessionDialog = true
-                            }
+                            showNewSessionDialog = true
                         }
                     }
 

@@ -854,40 +854,44 @@ internal fun TreeNodeDetail(
         showNewSessionDialog = false
     }
 
-    if (node.cards.isNotEmpty() || isDeck) {
-        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically
-        ) {
-            ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
-                if (isDeck) navController.navigate(viewModel.deckEditRoute(node.deck.id)) else showSetEditor = true
-            }
-            val latestSession = deckSessions.maxByOrNull { it.lastAccessed }
-            StudySplitButton(
-                onStudyMain = {
-                    viewModel.pushPaneAfter(
-                        "deckList",
-                        net.ericclark.studiare.PaneDestination.StudyModeSelection(node.deck.id, null)
-                    )
-                },
-                onResumeSession = latestSession?.let { session ->
-                    { pendingResume = session; viewModel.resumeStudySession(session) }
-                },
-                onRestartSession = latestSession?.let { session ->
-                    { sessionToRestart = session }
-                },
-                onCreateSession = null,
-                enabled = node.cards.isNotEmpty()
-            )
-            ReversedActionButton(Icons.Default.Add, getText(R.string.new_study_session)) {
-                showNewSessionDialog = true
-            }
+    // Always show the action row so empty sets can still be edited to add cards; Study & New
+    // Session are disabled whenever a deck or set has 0 cards.
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
+            if (isDeck) navController.navigate(viewModel.deckEditRoute(node.deck.id)) else showSetEditor = true
         }
-        Spacer(Modifier.height(8.dp))
+        val latestSession = deckSessions.maxByOrNull { it.lastAccessed }
+        StudySplitButton(
+            onStudyMain = {
+                viewModel.pushPaneAfter(
+                    "deckList",
+                    net.ericclark.studiare.PaneDestination.StudyModeSelection(node.deck.id, null)
+                )
+            },
+            onResumeSession = latestSession?.let { session ->
+                { pendingResume = session; viewModel.resumeStudySession(session) }
+            },
+            onRestartSession = latestSession?.let { session ->
+                { sessionToRestart = session }
+            },
+            onCreateSession = null,
+            enabled = node.cards.isNotEmpty()
+        )
+        ReversedActionButton(
+            icon = Icons.Default.Add,
+            text = getText(R.string.new_study_session),
+            enabled = node.cards.isNotEmpty()
+        ) {
+            showNewSessionDialog = true
+        }
     }
+    Spacer(Modifier.height(8.dp))
 
     if (deckSessions.isNotEmpty()) {
         LazyRow(
@@ -1130,13 +1134,6 @@ internal fun TreeChildRow(
                                 leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                                 onClick = { showOverflow = false; showDeleteConfirm = true }
                             )
-                            if (allDecks.any { it.deck.parentDeckId == deckWithCards.deck.id }) {
-                                DropdownMenuItem(
-                                    text = { Text(getText(R.string.delete_all_sets), color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                    onClick = { showOverflow = false; setCreationAction = SetCreationAction.DELETE_ALL }
-                                )
-                            }
                         }
                     }
                 }

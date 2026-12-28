@@ -2,8 +2,10 @@ package net.ericclark.studiare.screens.UI_Components
 
 import net.ericclark.studiare.data.ActiveSession
 import net.ericclark.studiare.data.CrosswordWord
+import net.ericclark.studiare.data.Deck
 import net.ericclark.studiare.data.DeckSortField
 import net.ericclark.studiare.data.DeckSortMode
+import net.ericclark.studiare.data.DeckWithCards
 import net.ericclark.studiare.data.Direction
 import net.ericclark.studiare.data.SessionMode
 import net.ericclark.studiare.data.StudyCategory
@@ -11,6 +13,7 @@ import net.ericclark.studiare.data.TreeSessionSortMode
 import net.ericclark.studiare.data.WordSearchWord
 import net.ericclark.studiare.data.deckSortModeOf
 import net.ericclark.studiare.data.toFieldAndDirection
+import net.ericclark.studiare.screens.Screens.filterDecksInRootCollection
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -202,5 +205,26 @@ class TreeSessionSortTest {
         // Standard card mode
         val flashcard = session(id = "fc", mode = SessionMode.FLASHCARD, currentCardIndex = 4, totalCards = 10)
         assertEquals(0.4f, sessionProgressFraction(flashcard), 0.0001f)
+    }
+
+    @Test
+    fun filterDecksInRootCollection_keepsDeepDescendantsAndExcludesOtherCollections() {
+        fun node(id: String, parentId: String? = null) = DeckWithCards(
+            deck = Deck(id = id, name = id, parentDeckId = parentId),
+            cards = emptyList()
+        )
+        val all = listOf(
+            node("d1"),
+            node("s1", "d1"),
+            node("s1_sub", "s1"),
+            node("s1_sub_sub", "s1_sub"),
+            node("d2"),
+            node("s2", "d2"),
+            node("s2_sub", "s2")
+        )
+
+        val scoped = filterDecksInRootCollection(all, setOf("d1")).map { it.deck.id }
+        assertEquals(listOf("d1", "s1", "s1_sub", "s1_sub_sub"), scoped)
+        assertEquals(emptyList<String>(), filterDecksInRootCollection(all, emptySet()).map { it.deck.id })
     }
 }

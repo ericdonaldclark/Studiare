@@ -143,7 +143,8 @@ fun DrawerDeckHierarchyNode(
     )
 
     val isDeck = deckWithCards.deck.parentDeckId == null
-    val canExpand = childSets.isNotEmpty() || deckSessions.isNotEmpty() || deckWithCards.cards.isNotEmpty() || isDeck
+    // Every deck and set always exposes its action row (Edit is available even when empty).
+    val canExpand = true
 
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
 
@@ -441,13 +442,6 @@ fun DrawerDeckHierarchyNode(
                                     leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                                     onClick = { showOverflow = false; showDeleteConfirm = true }
                                 )
-                                if (childSets.isNotEmpty()) {
-                                    DropdownMenuItem(
-                                        text = { Text(getText(R.string.delete_all_sets), color = MaterialTheme.colorScheme.error) },
-                                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                        onClick = { showOverflow = false; setCreationAction = SetCreationAction.DELETE_ALL }
-                                    )
-                                }
                             }
                         }
                     }
@@ -499,59 +493,61 @@ fun DrawerDeckHierarchyNode(
                         )
                     }
             ) {
-                // 1. Interactive Action Row
-                if (deckWithCards.cards.isNotEmpty() || isDeck) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                start = (16 + (depth + 1) * 24).dp,
-                                end = 16.dp,
-                                top = 4.dp,
-                                bottom = 4.dp
+                // 1. Interactive Action Row (always shown so empty sets can still be edited)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = (16 + (depth + 1) * 24).dp,
+                            end = 16.dp,
+                            top = 4.dp,
+                            bottom = 4.dp
+                        )
+                        .drawBehind {
+                            val stroke = 2.dp.toPx()
+                            val cy = size.height / 2
+                            drawLine(
+                                color = outlineColor,
+                                start = Offset((-12).dp.toPx(), cy),
+                                end = Offset(0f, cy),
+                                strokeWidth = stroke
                             )
-                            .drawBehind {
-                                val stroke = 2.dp.toPx()
-                                val cy = size.height / 2
-                                drawLine(
-                                    color = outlineColor,
-                                    start = Offset((-12).dp.toPx(), cy),
-                                    end = Offset(0f, cy),
-                                    strokeWidth = stroke
-                                )
-                            }
+                        }
+                ) {
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
                     ) {
-                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
-                                if (isDeck) navController.navigate(viewModel.deckEditRoute(deckWithCards.deck.id)) else showSetEditor = true
-                            }
+                        ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
+                            if (isDeck) navController.navigate(viewModel.deckEditRoute(deckWithCards.deck.id)) else showSetEditor = true
+                        }
 
-                            val latestSession = deckSessions.maxByOrNull { it.lastAccessed }
-                            StudySplitButton(
-                                onStudyMain = {
-                                    viewModel.pushPaneAfter(
-                                        "deckList",
-                                        net.ericclark.studiare.PaneDestination.StudyModeSelection(deckWithCards.deck.id, null)
-                                    )
-                                },
-                                onResumeSession = latestSession?.let { session ->
-                                    { pendingResume = session; viewModel.resumeStudySession(session) }
-                                },
-                                onRestartSession = latestSession?.let { session ->
-                                    { sessionToRestart = session }
-                                },
-                                onCreateSession = null,
-                                enabled = deckWithCards.cards.isNotEmpty()
-                            )
-                            ReversedActionButton(Icons.Default.Add, getText(R.string.new_study_session)) {
-                                showNewSessionDialog = true
-                            }
+                        val latestSession = deckSessions.maxByOrNull { it.lastAccessed }
+                        StudySplitButton(
+                            onStudyMain = {
+                                viewModel.pushPaneAfter(
+                                    "deckList",
+                                    net.ericclark.studiare.PaneDestination.StudyModeSelection(deckWithCards.deck.id, null)
+                                )
+                            },
+                            onResumeSession = latestSession?.let { session ->
+                                { pendingResume = session; viewModel.resumeStudySession(session) }
+                            },
+                            onRestartSession = latestSession?.let { session ->
+                                { sessionToRestart = session }
+                            },
+                            onCreateSession = null,
+                            enabled = deckWithCards.cards.isNotEmpty()
+                        )
+                        ReversedActionButton(
+                            icon = Icons.Default.Add,
+                            text = getText(R.string.new_study_session),
+                            enabled = deckWithCards.cards.isNotEmpty()
+                        ) {
+                            showNewSessionDialog = true
                         }
                     }
                 }
