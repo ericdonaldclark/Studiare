@@ -1,12 +1,14 @@
 package net.ericclark.studiare.screens.UI_Components
 
 import net.ericclark.studiare.data.ActiveSession
+import net.ericclark.studiare.data.CrosswordWord
 import net.ericclark.studiare.data.DeckSortField
 import net.ericclark.studiare.data.DeckSortMode
 import net.ericclark.studiare.data.Direction
 import net.ericclark.studiare.data.SessionMode
 import net.ericclark.studiare.data.StudyCategory
 import net.ericclark.studiare.data.TreeSessionSortMode
+import net.ericclark.studiare.data.WordSearchWord
 import net.ericclark.studiare.data.deckSortModeOf
 import net.ericclark.studiare.data.toFieldAndDirection
 import org.junit.Assert.assertEquals
@@ -128,5 +130,77 @@ class TreeSessionSortTest {
         assertEquals(DeckSortField.DATE_ADDED to Direction.DESC, DeckSortMode.DATE_ADDED_NEW_TO_OLD.toFieldAndDirection())
         assertEquals(DeckSortField.DATE_MODIFIED to Direction.ASC, DeckSortMode.DATE_MODIFIED_OLD_TO_NEW.toFieldAndDirection())
         assertEquals(DeckSortField.DIFFICULTY to Direction.DESC, DeckSortMode.FIVE_TO_ONE.toFieldAndDirection())
+    }
+
+    @Test
+    fun sessionProgressFraction_handlesAllPuzzleAndCardModes() {
+        // Memory: distinct matchedPairs across batches (currentCardIndex stays 0)
+        val memory = ActiveSession(
+            id = "mem",
+            deckId = "deck-1",
+            mode = SessionMode.MEMORY,
+            totalCards = 10,
+            currentCardIndex = 0,
+            matchedPairs = listOf("c1", "c2", "c3", "c3")
+        )
+        assertEquals(0.3f, sessionProgressFraction(memory), 0.0001f)
+
+        // Matching: completed previous rounds (currentCardIndex=5) + active round matches (2)
+        val matchingMidRound2 = ActiveSession(
+            id = "match-mid",
+            deckId = "deck-1",
+            mode = SessionMode.MATCHING,
+            totalCards = 10,
+            currentCardIndex = 5,
+            matchedPairs = listOf("c6", "c7")
+        )
+        assertEquals(7, matchingMatchedPairCount(matchingMidRound2))
+        assertEquals(0.7f, sessionProgressFraction(matchingMidRound2), 0.0001f)
+
+        // Matching at start of round 2 (matchedPairs cleared, currentCardIndex=5)
+        val matchingStartRound2 = ActiveSession(
+            id = "match-start-r2",
+            deckId = "deck-1",
+            mode = SessionMode.MATCHING,
+            totalCards = 10,
+            currentCardIndex = 5,
+            matchedPairs = emptyList()
+        )
+        assertEquals(5, matchingMatchedPairCount(matchingStartRound2))
+        assertEquals(0.5f, sessionProgressFraction(matchingStartRound2), 0.0001f)
+
+        // Crossword: 1 of 2 words fully filled
+        val crossword = ActiveSession(
+            id = "cw",
+            deckId = "deck-1",
+            mode = SessionMode.CROSSWORD,
+            totalCards = 2,
+            crosswordWords = listOf(
+                CrosswordWord(id = "w1", word = "CAT", clue = "feline", startX = 0, startY = 0, isAcross = true, number = 1),
+                CrosswordWord(id = "w2", word = "DOG", clue = "canine", startX = 0, startY = 2, isAcross = true, number = 2)
+            ),
+            crosswordUserInputs = mapOf("0,0" to "C", "1,0" to "A", "2,0" to "T", "0,2" to "D")
+        )
+        assertEquals(0.5f, sessionProgressFraction(crossword), 0.0001f)
+
+        // Word Search: 1 of 4 words found
+        val wordSearch = ActiveSession(
+            id = "ws",
+            deckId = "deck-1",
+            mode = SessionMode.WORD_SEARCH,
+            totalCards = 4,
+            wordSearchWords = listOf(
+                WordSearchWord("w1", "ONE", "1", 0, 0, 2, 0),
+                WordSearchWord("w2", "TWO", "2", 0, 1, 2, 1),
+                WordSearchWord("w3", "SIX", "6", 0, 2, 2, 2),
+                WordSearchWord("w4", "TEN", "10", 0, 3, 2, 3)
+            ),
+            wordSearchFoundWordIds = setOf("w1")
+        )
+        assertEquals(0.25f, sessionProgressFraction(wordSearch), 0.0001f)
+
+        // Standard card mode
+        val flashcard = session(id = "fc", mode = SessionMode.FLASHCARD, currentCardIndex = 4, totalCards = 10)
+        assertEquals(0.4f, sessionProgressFraction(flashcard), 0.0001f)
     }
 }

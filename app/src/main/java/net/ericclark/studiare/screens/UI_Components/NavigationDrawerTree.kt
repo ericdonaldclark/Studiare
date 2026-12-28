@@ -105,6 +105,14 @@ fun DeckHierarchyTree(
     // happens to be mounted when a search result is picked is the one that consumes it.
     val lazyListState = rememberLazyListState()
     var highlightedId by remember { mutableStateOf<String?>(null) }
+    // Clear highlightedId once highlightFlash completes (~1.2s) so searching for the same deck/set
+    // a second time triggers a fresh flash instead of being a no-op.
+    LaunchedEffect(highlightedId) {
+        if (highlightedId != null) {
+            kotlinx.coroutines.delay(1400)
+            highlightedId = null
+        }
+    }
     val pendingHighlightVersion by viewModel.pendingHighlightVersion.collectAsState()
     LaunchedEffect(pendingHighlightVersion, layoutMode) {
         val targetId = viewModel.consumePendingHighlight("deckList") ?: return@LaunchedEffect
@@ -120,10 +128,15 @@ fun DeckHierarchyTree(
             }
         }
         if (chain.isEmpty()) return@LaunchedEffect
+        if (highlightedId == targetId) {
+            highlightedId = null
+            kotlinx.coroutines.yield()
+        }
         when (layoutMode) {
             TreeLayoutMode.PANES -> {
                 viewModel.treeSelectedPath.clear()
                 viewModel.treeSelectedPath.addAll(chain)
+                highlightedId = targetId
             }
             TreeLayoutMode.VERTICAL -> {
                 chain.dropLast(1).forEach { viewModel.treeExpandedNodeIds.add(it) }
@@ -198,6 +211,7 @@ fun DeckHierarchyTree(
                     viewModel = viewModel,
                     orderedSetIds = orderedSetIds,
                     selection = selection,
+                    highlightedDeckId = highlightedId,
                     snackbarHostState = snackbarHostState,
                     onBackupData = onBackupData,
                     coachTipController = coachTipController,
@@ -326,6 +340,7 @@ internal fun DeckHierarchyColumns(
     viewModel: net.ericclark.studiare.FlashcardViewModel,
     orderedSetIds: Map<String, List<String>>,
     selection: SelectionController,
+    highlightedDeckId: String? = null,
     snackbarHostState: SnackbarHostState,
     onBackupData: () -> Unit,
     coachTipController: CoachTipController? = null,
@@ -486,6 +501,7 @@ internal fun DeckHierarchyColumns(
                         viewModel = viewModel,
                         onSelectChild = { id -> selectedPath.add(id) },
                         selection = selection,
+                        highlightedDeckId = highlightedDeckId,
                         snackbarHostState = snackbarHostState,
                         onBackupData = onBackupData,
                         coachTipController = if (activeNode == null) coachTipController else null,
@@ -553,6 +569,7 @@ internal fun DeckHierarchyColumns(
                             else { selectedPath.clear(); selectedPath.add(id) }
                         },
                         selection = selection,
+                        highlightedDeckId = highlightedDeckId,
                         snackbarHostState = snackbarHostState,
                         onBackupData = onBackupData,
                         coachTipController = coachTipController
@@ -607,6 +624,7 @@ internal fun DeckHierarchyColumns(
                                             }
                                         },
                                         selection = selection,
+                                        highlightedDeckId = highlightedDeckId,
                                         snackbarHostState = snackbarHostState,
                                         onBackupData = onBackupData,
                                         sessionCoachTipController = sessionCoachTipController,
@@ -640,6 +658,7 @@ internal fun TreeColumn(
     viewModel: net.ericclark.studiare.FlashcardViewModel,
     onSelectChild: (String) -> Unit,
     selection: SelectionController,
+    highlightedDeckId: String? = null,
     snackbarHostState: SnackbarHostState,
     onBackupData: () -> Unit,
     coachTipController: CoachTipController? = null,
@@ -647,10 +666,25 @@ internal fun TreeColumn(
     anchorSessionId: String? = null
 ) {
     val motionScheme = MaterialTheme.motionScheme
+    val listState = rememberLazyListState()
+    LaunchedEffect(highlightedDeckId, selectedChildId, children) {
+        val target = highlightedDeckId ?: return@LaunchedEffect
+        val directIdx = children.indexOfFirst { it.deck.id == target }
+        if (directIdx >= 0) {
+            listState.animateScrollToItem(directIdx)
+        } else if (selectedChildId != null) {
+            val ancestorIdx = children.indexOfFirst { it.deck.id == selectedChildId }
+            if (ancestorIdx >= 0) listState.animateScrollToItem(ancestorIdx)
+        }
+    }
     Column(modifier = Modifier.width(width).fillMaxHeight()) {
         if (node != null) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                    .highlightFlash(highlightedDeckId == node.deck.id, 8.dp)
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
             ) {
                 Text(
                     text = node.deck.name,
@@ -680,6 +714,7 @@ internal fun TreeColumn(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         }
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxWidth().weight(1f),
             contentPadding = PaddingValues(top = 4.dp)
         ) {
@@ -712,6 +747,7 @@ internal fun TreeColumn(
                         selectionMode = selection.inSelectionMode,
                         onToggleSelect = { selection.toggle(child.deck.id) },
                         onLongClick = { selection.enterWith(child.deck.id) },
+                        highlightedDeckId = highlightedDeckId,
                         snackbarHostState = snackbarHostState,
                         onBackupData = onBackupData,
                         coachTipController = if (node == null && index == 0) coachTipController else null
@@ -893,6 +929,7 @@ internal fun TreeChildRow(
     selectionMode: Boolean = false,
     onToggleSelect: () -> Unit = {},
     onLongClick: () -> Unit = {},
+    highlightedDeckId: String? = null,
     snackbarHostState: SnackbarHostState,
     onBackupData: () -> Unit,
     coachTipController: CoachTipController? = null
@@ -974,7 +1011,11 @@ internal fun TreeChildRow(
         positioning = TooltipAnchorPosition.Below,
         highlightShape = RoundedCornerShape(12.dp)
     ) {
-    SelectableTileOverlay(selected = multiSelected, shape = RoundedCornerShape(12.dp)) {
+    SelectableTileOverlay(
+        selected = multiSelected,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().highlightFlash(highlightedDeckId == deckWithCards.deck.id, 12.dp)
+    ) {
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()

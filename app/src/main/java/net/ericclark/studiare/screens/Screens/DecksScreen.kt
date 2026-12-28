@@ -174,6 +174,7 @@ fun DeckListScreen(
     val allCollections by viewModel.allCollectionsWithDecks.collectAsState()
 
     val deckSortMode by viewModel.deckSortMode.collectAsState()
+    val showPinnedDecksFirst by viewModel.showPinnedDecksFirst.collectAsState()
     // Hoisted out of the tree-view branch below (it used to be declared only inside the
     // view-mode AnimatedContent's TREE branch) so the bulk-selection bar further down — which
     // sits outside that AnimatedContent — can resolve selected session ids too.
@@ -686,6 +687,31 @@ fun DeckListScreen(
     // chrome flashes on screen right before the empty state replaces it.
     val expectDecks = stableScreenState == 2 || !deckSetCountsSnapshot.isNullOrEmpty()
 
+    // Hoisted above BoxWithConstraints & Scaffold (both SubcomposeLayouts) so cold start never
+    // deadlocks with SplashScreen's OnPreDrawListener blocking dispatchDraw() before those
+    // SubcomposeLayouts can run their first subcomposition pass.
+    val layer1WouldBeVisible = stableScreenState != 1 && layer1CompositionReady
+    var deckTilesSettled by remember { mutableStateOf(false) }
+    LaunchedEffect(layer1WouldBeVisible) {
+        if (layer1WouldBeVisible) {
+            withFrameNanos { }
+            withFrameNanos { }
+            deckTilesSettled = true
+            // Only meaningful the first time (a cold launch) — MainActivity's splash
+            // screen has already dismissed on every later visit, so this is a no-op then.
+            viewModel.decksScreenContentReady = true
+        } else {
+            deckTilesSettled = false
+            // stableScreenState == 1 means confirmed-empty (Layer 2, not Layer 1, is what
+            // will show) — deckTilesSettled above never fires in that case since there are
+            // no tiles, so this would otherwise hold the splash on screen forever for a
+            // user with zero decks.
+            if (stableScreenState == 1) {
+                viewModel.decksScreenContentReady = true
+            }
+        }
+    }
+
     val focusRequester = remember { FocusRequester() }
 
     // --- UI Structure ---
@@ -1034,9 +1060,9 @@ fun DeckListScreen(
         }
     ) { padding ->
         // The merged Options sheet - shows only the tabs relevant to what is currently visible on
-        // screen (Decks/Sets vs Study Hub/Sessions). In single-pane mode each screen gets a plain
-        // "Sort" tab and Study Hub omits Home's Layout/Sort tabs; in 2-column mode with both Decks
-        // and Study Hub visible side by side, both sort tabs appear as "Home Sort" / "Sessions Sort".
+        // screen (Decks/Sets vs Study Hub/Sessions). Always exposes a single "Sort" tab; when both
+        // Decks and Study Hub are visible side by side in 2-column mode, a ConnectedButtonGroup at
+        // the top of the Sort tab switches between Decks and Sessions sort.
         run {
             val paneStackForSheet by viewModel.paneStack.collectAsState()
             val topPane = paneStackForSheet.lastOrNull()
@@ -1045,24 +1071,56 @@ fun DeckListScreen(
             val setsVisible = paneOpen && topPane is net.ericclark.studiare.PaneDestination.SetManager
             val sessionsVisible = paneOpen && topPane is net.ericclark.studiare.PaneDestination.StudyModeSelection
             val decksOrSetsVisible = decksVisible || setsVisible
-            val sortPlainLabel = getText(R.string.sort_shortcuts_sheet_tab_sort)
-
-            val homeTab = if (decksOrSetsVisible) {
-                net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
-                    id = "home",
-                    icon = Icons.Default.Sort,
-                    label = if (sessionsVisible) getText(R.string.home_sort_tab_label) else sortPlainLabel,
-                    content = deckSortContent
-                )
-            } else null
-
             val paneSortContent = activePaneChrome.sortContent
-            val paneTab = if (sessionsVisible && paneSortContent != null) {
+            val hasDecksSort = decksOrSetsVisible
+            val hasSessionsSort = sessionsVisible && paneSortContent != null
+
+            // When both Decks and Study Hub are visible side by side in 2-column mode, default the
+            // Sort tab's gate to Sessions (1) whenever Study Hub opens in column 2.
+            var selectedSortDomain by rememberSaveable { mutableIntStateOf(1) }
+            LaunchedEffect(sessionsVisible) {
+                if (sessionsVisible) selectedSortDomain = 1
+            }
+
+            val sortTab = if (hasDecksSort || hasSessionsSort) {
                 net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
-                    id = "pane",
+                    id = "sort",
                     icon = Icons.Default.Sort,
-                    label = if (decksOrSetsVisible) activePaneChrome.sortTabLabel else sortPlainLabel,
-                    content = paneSortContent
+                    label = getText(R.string.sort_shortcuts_sheet_tab_sort),
+                    content = {
+                        when {
+                            hasDecksSort && hasSessionsSort -> {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    ConnectedButtonGroup(
+                                        items = listOf(0, 1),
+                                        selected = selectedSortDomain,
+                                        onSelected = { selectedSortDomain = it },
+                                        labelFor = { domain ->
+                                            if (domain == 0) getText(R.string.decks)
+                                            else getText(R.string.sort_section_cards)
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(Modifier.height(dimensions.spacingMedium))
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                    Spacer(Modifier.height(dimensions.spacingMedium))
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        AnimatedContent(
+                                            targetState = selectedSortDomain,
+                                            transitionSpec = {
+                                                fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(150))
+                                            },
+                                            label = "mergedSortDomainContent"
+                                        ) { domain ->
+                                            if (domain == 0) deckSortContent() else paneSortContent()
+                                        }
+                                    }
+                                }
+                            }
+                            hasSessionsSort -> paneSortContent()
+                            else -> deckSortContent()
+                        }
+                    }
                 )
             } else null
 
@@ -1248,7 +1306,7 @@ fun DeckListScreen(
             net.ericclark.studiare.screens.UI_Components.ModalOptionsSheet(
                 isOpen = optionsSheetOpen,
                 onDismiss = { optionsSheetOpen = false },
-                tabs = listOfNotNull(layoutTab, homeTab, paneTab, shortcutsTab)
+                tabs = listOfNotNull(layoutTab, sortTab, shortcutsTab)
             )
         }
 
@@ -1305,41 +1363,8 @@ fun DeckListScreen(
             //   2. Empty state — fades independently of the other layers.
             //   3. Loading indicator — starts opaque, fades OUT with EnterTransition.None so it
             //                   can never accidentally flash back in on recomposition.
-
-            // Deck tiles decide which of two text styles their name renders at (see
-            // DeckListItem's own nameStyle logic) by measuring against their real, laid-out
-            // width — that measurement only lands a frame or two after a tile's very first
-            // composition, same as any BoxWithConstraints-driven decision. Every tile that was
-            // hidden behind the loading indicator already had that frame or two to settle while
-            // invisible (deckGroups being non-empty is exactly what first gives them real content
-            // to measure), but a *returning* visit to this screen skips the loading indicator
-            // entirely (stableScreenState seeds straight to 2 from already-cached data, see its
-            // own comment below) — so those tiles' settling was instead happening in full view,
-            // visibly resizing/reflowing a beat after the screen appeared. Holding Layer 1's
-            // reveal back by a couple of frames after it would otherwise show covers that
-            // settling window the same way the loading indicator already covers the cold-start
-            // case, regardless of which visit type this is.
-            val layer1WouldBeVisible = stableScreenState != 1 && layer1CompositionReady
-            var deckTilesSettled by remember { mutableStateOf(false) }
-            LaunchedEffect(layer1WouldBeVisible) {
-                if (layer1WouldBeVisible) {
-                    withFrameNanos { }
-                    withFrameNanos { }
-                    deckTilesSettled = true
-                    // Only meaningful the first time (a cold launch) — MainActivity's splash
-                    // screen has already dismissed on every later visit, so this is a no-op then.
-                    viewModel.decksScreenContentReady = true
-                } else {
-                    deckTilesSettled = false
-                    // stableScreenState == 1 means confirmed-empty (Layer 2, not Layer 1, is what
-                    // will show) — deckTilesSettled above never fires in that case since there are
-                    // no tiles, so this would otherwise hold the splash on screen forever for a
-                    // user with zero decks.
-                    if (stableScreenState == 1) {
-                        viewModel.decksScreenContentReady = true
-                    }
-                }
-            }
+            // (layer1WouldBeVisible / deckTilesSettled / decksScreenContentReady are hoisted above
+            // BoxWithConstraints & Scaffold so they aren't gated behind SubcomposeLayout.)
 
             Box(modifier = Modifier.fillMaxSize()) {
 
@@ -1486,6 +1511,17 @@ fun DeckListScreen(
                                                     coachTipController = homeCoachTipController
                                                 )
                                             } else {
+                                                // Map every parent deck/set id (at any nesting depth) to its sorted child set ids
+                                                // using the same comparator as root decks and Set Manager so depth >= 2 sub-sets
+                                                // also respect deckSortMode and showPinnedDecksFirst.
+                                                val allOrderedSetIds = remember(allDecksWithCards, deckSortMode, showPinnedDecksFirst) {
+                                                    val comparator = viewModel.getDeckComparator(deckSortMode, showPinnedDecksFirst)
+                                                    allDecksWithCards
+                                                        .filter { it.deck.parentDeckId != null }
+                                                        .map { DeckSummary(it.deck, it.cards.size) }
+                                                        .groupBy { it.deck.parentDeckId!! }
+                                                        .mapValues { (_, children) -> children.sortedWith(comparator).map { it.deck.id } }
+                                                }
                                                 DeckHierarchyTree(
                                                     decks = allDecksWithCards,
                                                     sessions = activeSessions,
@@ -1494,7 +1530,7 @@ fun DeckListScreen(
                                                     viewModel = viewModel,
                                                     onNavigateAction = { },
                                                     orderedRootIds = deckGroups.map { it.first.deck.id },
-                                                    orderedSetIds = deckGroups.associate { (main, sets) -> main.deck.id to sets.map { it.deck.id } },
+                                                    orderedSetIds = allOrderedSetIds,
                                                     layoutMode = resolvedTreeLayoutMode,
                                                     userInitiatedLayoutChange = userInitiatedTreeLayoutChange,
                                                     selection = selection,

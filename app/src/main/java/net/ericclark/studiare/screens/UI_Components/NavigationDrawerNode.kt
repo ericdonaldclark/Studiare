@@ -46,6 +46,8 @@ import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import net.ericclark.studiare.ConfirmationDialog
 import net.ericclark.studiare.data.ActiveSession
 import net.ericclark.studiare.data.DeckWithCards
@@ -144,6 +146,15 @@ fun DrawerDeckHierarchyNode(
     val canExpand = childSets.isNotEmpty() || deckSessions.isNotEmpty() || deckWithCards.cards.isNotEmpty() || isDeck
 
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
+
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    val isHighlighted = highlightedDeckId == deckWithCards.deck.id
+    LaunchedEffect(isHighlighted) {
+        if (isHighlighted) {
+            kotlinx.coroutines.delay(150)
+            bringIntoViewRequester.bringIntoView()
+        }
+    }
 
     val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -268,7 +279,10 @@ fun DrawerDeckHierarchyNode(
         SelectableTileOverlay(
             selected = selection.isSelected(deckWithCards.deck.id),
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().highlightFlash(highlightedDeckId == deckWithCards.deck.id, 12.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .bringIntoViewRequester(bringIntoViewRequester)
+                .highlightFlash(isHighlighted, 12.dp)
         ) {
         ElevatedCard(
             modifier = Modifier

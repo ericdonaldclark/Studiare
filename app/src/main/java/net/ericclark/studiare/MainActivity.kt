@@ -285,6 +285,19 @@ class MainActivity : ComponentActivity() {
             AppLogger.init(BuildConfig.DEBUG)
         }.start()
 
+        val viewModel = androidx.lifecycle.ViewModelProvider(
+            this,
+            FlashcardViewModelFactory(application)
+        )[FlashcardViewModel::class.java]
+
+        // Register once in onCreate (not inside setContent) so early recompositions don't
+        // tear down and re-register SplashScreen's OnPreDrawListener.
+        splashScreen.setKeepOnScreenCondition {
+            val resolvedTab = viewModel.startupTabResolved
+            !viewModel.hasStartedLoading || resolvedTab == null || viewModel.isLoading ||
+                (startDestinationForTab(resolvedTab) == "deckList" && !viewModel.decksScreenContentReady)
+        }
+
         setContent {
             val windowSizeClass = calculateWindowSizeClass(this)
             val widthSizeClass = windowSizeClass.widthSizeClass
@@ -292,45 +305,9 @@ class MainActivity : ComponentActivity() {
             val isDesktopWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= DESKTOP_MIN_WIDTH_DP &&
                 heightSizeClass > WindowHeightSizeClass.Compact
 
-            val context = LocalContext.current
-            val viewModel: FlashcardViewModel =
-                viewModel(factory = FlashcardViewModelFactory(context.applicationContext as Application))
-
             val themeMode by viewModel.themeMode.collectAsState()
             val useSystemTheme by viewModel.useSystemTheme.collectAsState()
             val customColors by viewModel.customThemeColors.collectAsState()
-
-            // hasStartedLoading flips true as the very first line of the ViewModel's init {} —
-            // long before DecksScreen (the start destination) has actually composed/measured its
-            // real content, which is expensive enough under debug's JIT interpretation to itself
-            // cause the jank users see (confirmed: a trivial Text() in place of the real content
-            // tree shows zero skipped-frame/Davey log lines on the same cold start, where the real
-            // tree shows 30-50 skipped frames and 700-1000ms Davey durations every time; confirmed
-            // again via screen recording that a generic "wait a couple of frames" heuristic here
-            // wasn't enough — the splash still exited while the deck grid's body was still blank).
-            // decksScreenContentReady is DecksScreen's own real readiness signal instead (see its
-            // declaration on FlashcardViewModel) — holding the splash on screen until that actual
-            // content is ready hides the first expensive composition burst behind the splash's
-            // cheap static window instead of behind a drawn-but-still-blank real screen. Only
-            // waited on when DecksScreen is actually the start destination — on a Pinned/Recents
-            // startup tab it never composes, so decksScreenContentReady would otherwise never flip
-            // and the splash would sit through the 5s safety-fallback timer every single launch.
-            // Also stays up until startupTabResolved itself has loaded — reading it as null here
-            // means the real DataStore value hasn't arrived yet, so we don't yet know whether
-            // "deckList" even applies.
-            //
-            // isLoading covers the other two destinations (Pinned/Recents have no per-screen
-            // settle signal of their own, unlike DecksScreen's deckTilesSettled/
-            // decksScreenContentReady dance) — it's the same "core Room data has actually loaded"
-            // flag the rest of the app already uses, so waiting on it here means Pinned/Recents no
-            // longer render their empty/"nothing pinned yet" state for a frame before real data
-            // arrives. Kept as an extra condition (not a deckList-only one) since it's strictly
-            // tightening, not loosening, what deckList itself already waited on.
-            splashScreen.setKeepOnScreenCondition {
-                val resolvedTab = viewModel.startupTabResolved
-                !viewModel.hasStartedLoading || resolvedTab == null || viewModel.isLoading ||
-                    (startDestinationForTab(resolvedTab) == "deckList" && !viewModel.decksScreenContentReady)
-            }
 
             val spacingMode by viewModel.spacingMode.collectAsState()
             val studiareDimensions = when (spacingMode) {

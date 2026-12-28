@@ -306,40 +306,12 @@ fun StudyModeSelectionScreen(
     }
 
 
-    // The Sort tab's content for the Study Hub side sheet below - built here (rather than inline
-    // in that call) since it closes over all the sort/grouping state collected above.
+    // The Sort tab's content for the Study Hub side sheet (collects live state from viewModel
+    // directly inside SessionSortContent so it stays reactive even when held by PaneChrome).
     val studyHubSortContent: @Composable () -> Unit = {
         net.ericclark.studiare.screens.UI_Components.SessionSortContent(
-            initialGroupByCategory = groupByCategory,
-            initialGroupByMode = groupByMode,
-            initialCategorySortMode = categorySortMode,
-            initialCategorySortDirection = categorySortDirection,
-            initialModeSortMode = modeSortMode,
-            initialModeSortDirection = modeSortDirection,
-            initialTileSortMode = sessionTileSortMode,
-            initialTileSortDirection = sessionTileSortDirection,
-            initialUseCustomCategoryOrder = useCustomCategoryOrder,
-            initialCustomCategoryOrder = customCategoryOrder,
-            initialPresetPosition = presetPosition,
-            initialUseCustomModeOrder = useCustomModeOrder,
-            initialCustomModeOrder = customModeOrder,
-            sections = sections,
-            onSave = { newGroupByCategory, newGroupByMode, newCategorySortMode, newCategorySortDirection, newModeSortMode, newModeSortDirection, newTileSortMode, newTileSortDirection, newUseCustomCategoryOrder, newCustomCategoryOrder, newPresetPosition, newUseCustomModeOrder, newCustomModeOrder ->
-                viewModel.setGroupByCategory(newGroupByCategory)
-                viewModel.setGroupByMode(newGroupByMode)
-                viewModel.setCategorySortMode(newCategorySortMode)
-                viewModel.setCategorySortDirection(newCategorySortDirection)
-                viewModel.setModeSortMode(newModeSortMode)
-                viewModel.setModeSortDirection(newModeSortDirection)
-                viewModel.setSessionTileSortMode(newTileSortMode)
-                viewModel.setSessionTileSortDirection(newTileSortDirection)
-                viewModel.setUseCustomCategoryOrder(newUseCustomCategoryOrder)
-                viewModel.setCustomCategoryOrder(newCustomCategoryOrder)
-                viewModel.setPresetPosition(newPresetPosition)
-                viewModel.setUseCustomModeOrder(newUseCustomModeOrder)
-                viewModel.setCustomModeOrder(modeOrderToStoredString(newCustomModeOrder))
-            },
-            onDismiss = { studyHubSheetTab = null }
+            viewModel = viewModel,
+            sections = sections
         )
     }
 

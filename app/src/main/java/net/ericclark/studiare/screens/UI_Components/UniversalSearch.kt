@@ -602,10 +602,18 @@ fun navigateToSearchResult(
             viewModel.setPendingHighlight("deckList", result.id)
         }
         SearchResultType.SET -> {
-            val parentDeckId = allDecks.find { it.id == result.id }?.parentDeckId
-            if (parentDeckId != null) {
-                viewModel.pushPaneAfter("deckList", PaneDestination.SetManager(parentDeckId))
-                viewModel.setPendingHighlight("set:$parentDeckId", result.id)
+            if (viewModel.deckViewMode.value == 1) {
+                // Tree view renders decks and sets inline inside DeckHierarchyTree, so jump
+                // directly to deckList and let its ancestor-chain handler expand/select & flash
+                // the set instead of pushing Tiles' SetManagerScreen.
+                viewModel.popToPane("deckList")
+                viewModel.setPendingHighlight("deckList", result.id)
+            } else {
+                val parentDeckId = allDecks.find { it.id == result.id }?.parentDeckId
+                if (parentDeckId != null) {
+                    viewModel.pushPaneAfter("deckList", PaneDestination.SetManager(parentDeckId))
+                    viewModel.setPendingHighlight("set:$parentDeckId", result.id)
+                }
             }
         }
         SearchResultType.CARD -> {
