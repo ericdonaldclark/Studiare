@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.ChecklistRtl
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material3.*
@@ -187,12 +188,15 @@ fun SetManagerScreen(
             ConfirmationDialog(
                 title = getText(R.string.delete_set_question),
                 text = stringResource(R.string.delete_set_confirm, deckToDelete.deck.name),
+                icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+                confirmButtonText = getText(R.string.delete),
+                confirmButtonColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 onConfirm = {
                     viewModel.deleteDeck(deckToDelete.deck.id) { snapshotDecks, snapshotCards ->
                         coroutineScope.launch {
                             snackbarHostState.currentSnackbarData?.dismiss()
                             val result = snackbarHostState.showSnackbar(
-                                message = getText(context, R.string.deck_deleted),
+                                message = getText(context, R.string.set_deleted),
                                 actionLabel = getText(context, R.string.undo),
                                 duration = SnackbarDuration.Short
                             )

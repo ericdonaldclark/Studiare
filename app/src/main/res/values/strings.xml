@@ -1667,6 +1667,7 @@
     <string name="template_removed">Template removed</string>
     <string name="card_changes_applied">Card changes applied</string>
     <string name="deck_deleted">Deck deleted</string>
+    <string name="set_deleted">Set deleted</string>
     <string name="decks_deleted_format">%1$d decks deleted</string>
     <string name="items_deleted_format">%1$d items deleted</string>
     <string name="all_sets_deleted">All sets deleted</string>

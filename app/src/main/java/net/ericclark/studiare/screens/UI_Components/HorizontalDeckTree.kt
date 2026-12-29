@@ -3,12 +3,14 @@ package net.ericclark.studiare.screens.UI_Components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +21,8 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -102,10 +106,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import net.ericclark.studiare.ConfirmationDialog
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.R
+import net.ericclark.studiare.TextWithOverflowTooltip
 import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.components.formatTimeAgo
 import net.ericclark.studiare.components.getText
@@ -121,6 +127,7 @@ import net.ericclark.studiare.screens.Dialogs.SetCreationDialogHost
 import net.ericclark.studiare.screens.Dialogs.studyRouteFor
 import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
+import net.ericclark.studiare.ui.theme.pressSquish
 import net.ericclark.studiare.withShortcut
 import kotlin.math.roundToInt
 
@@ -155,6 +162,9 @@ internal fun HorizontalDeckTree(
     selection: SelectionController,
     highlightedDeckId: String?,
     snackbarHostState: SnackbarHostState,
+    snackbarScope: CoroutineScope = rememberCoroutineScope(),
+    horizontalScrollState: ScrollState = rememberScrollState(),
+    verticalScrollState: ScrollState = rememberScrollState(),
     onBackupData: () -> Unit,
     coachTipController: CoachTipController? = null,
     sessionCoachTipController: CoachTipController? = null,
@@ -162,8 +172,6 @@ internal fun HorizontalDeckTree(
     modifier: Modifier = Modifier
 ) {
     val dimensions = LocalStudiareDimensions.current
-    val horizontalScrollState = rememberScrollState()
-    val verticalScrollState = rememberScrollState()
 
     Box(
         modifier = modifier
@@ -191,6 +199,7 @@ internal fun HorizontalDeckTree(
                     selection = selection,
                     highlightedDeckId = highlightedDeckId,
                     snackbarHostState = snackbarHostState,
+                    snackbarScope = snackbarScope,
                     onBackupData = onBackupData,
                     coachTipController = if (index == 0) coachTipController else null,
                     sessionCoachTipController = sessionCoachTipController,
@@ -215,6 +224,7 @@ private fun HorizontalDeckTreeNode(
     selection: SelectionController,
     highlightedDeckId: String?,
     snackbarHostState: SnackbarHostState,
+    snackbarScope: CoroutineScope,
     onBackupData: () -> Unit,
     coachTipController: CoachTipController? = null,
     sessionCoachTipController: CoachTipController? = null,
@@ -223,15 +233,15 @@ private fun HorizontalDeckTreeNode(
     val motionScheme = MaterialTheme.motionScheme
     val reducedMotion = LocalReducedMotion.current
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
-    val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
+    val isDeck = deckWithCards.deck.parentDeckId == null
 
     // Shared with DrawerDeckHierarchyNode so switching between Vertical and Horizontal preserves
     // which branches the user had open.
     val expanded = viewModel.treeExpandedNodeIds.contains(deckWithCards.deck.id)
     fun setExpanded(value: Boolean) {
-        if (value) viewModel.treeExpandedNodeIds.add(deckWithCards.deck.id)
-        else viewModel.treeExpandedNodeIds.remove(deckWithCards.deck.id)
+        if (value) viewModel.expandTreeNode(deckWithCards.deck.id)
+        else viewModel.collapseTreeNode(deckWithCards.deck.id)
     }
 
     var showNewSessionDialog by remember { mutableStateOf(false) }
@@ -247,12 +257,14 @@ private fun HorizontalDeckTreeNode(
     var sessionToDelete by remember { mutableStateOf<ActiveSession?>(null) }
 
     fun deleteDeckWithUndo() {
+        val deletedMessage = getText(context, if (isDeck) R.string.deck_deleted else R.string.set_deleted)
+        val undoLabel = getText(context, R.string.undo)
         viewModel.deleteDeck(deckWithCards.deck.id) { snapshotDecks, snapshotCards ->
-            coroutineScope.launch {
+            snackbarScope.launch {
                 snackbarHostState.currentSnackbarData?.dismiss()
                 val result = snackbarHostState.showSnackbar(
-                    message = getText(context, R.string.deck_deleted),
-                    actionLabel = getText(context, R.string.undo),
+                    message = deletedMessage,
+                    actionLabel = undoLabel,
                     duration = SnackbarDuration.Short
                 )
                 if (result == SnackbarResult.ActionPerformed) {
@@ -289,7 +301,6 @@ private fun HorizontalDeckTreeNode(
         viewModel = viewModel
     )
 
-    val isDeck = deckWithCards.deck.parentDeckId == null
     // Every deck and set always exposes its action row (Edit is available even when empty).
     val canExpand = true
 
@@ -297,6 +308,7 @@ private fun HorizontalDeckTreeNode(
     val isHighlighted = highlightedDeckId == deckWithCards.deck.id
     LaunchedEffect(isHighlighted) {
         if (isHighlighted) {
+            kotlinx.coroutines.delay(150)
             bringIntoViewRequester.bringIntoView()
         }
     }
@@ -321,6 +333,9 @@ private fun HorizontalDeckTreeNode(
             ConfirmationDialog(
                 title = getText(R.string.delete_set_question),
                 text = stringResource(R.string.delete_set_confirm, deckWithCards.deck.name),
+                icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+                confirmButtonText = getText(R.string.delete),
+                confirmButtonColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 onConfirm = { deleteDeckWithUndo(); showDeleteConfirm = false },
                 onDismiss = { showDeleteConfirm = false },
                 onBackupData = onBackupData
@@ -351,12 +366,14 @@ private fun HorizontalDeckTreeNode(
             title = getText(R.string.delete_session_title),
             text = getText(R.string.delete_session_desc),
             onConfirm = {
+                val deletedMessage = getText(context, R.string.session_deleted)
+                val undoLabel = getText(context, R.string.undo)
                 viewModel.deleteSession(session)
-                coroutineScope.launch {
+                snackbarScope.launch {
                     snackbarHostState.currentSnackbarData?.dismiss()
                     val result = snackbarHostState.showSnackbar(
-                        message = getText(context, R.string.session_deleted),
-                        actionLabel = getText(context, R.string.undo),
+                        message = deletedMessage,
+                        actionLabel = undoLabel,
                         duration = SnackbarDuration.Short
                     )
                     if (result == SnackbarResult.ActionPerformed) {
@@ -401,6 +418,14 @@ private fun HorizontalDeckTreeNode(
 
     val parentAnchorHolder = remember { HorizontalAnchorYHolder() }
     var measuredCardHeightPx by remember { mutableIntStateOf(0) }
+    val dimensions = LocalStudiareDimensions.current
+    val cardShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+    val isSelected = selection.isSelected(deckWithCards.deck.id)
+    val pinTint by animateColorAsState(
+        targetValue = if (deckWithCards.deck.isPinned) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+        animationSpec = motionScheme.fastEffectsSpec(),
+        label = "horizontalPinTint"
+    )
 
     HorizontalTreeNodeRow(
         parentAnchorHolder = parentAnchorHolder,
@@ -409,19 +434,21 @@ private fun HorizontalDeckTreeNode(
                 stepId = "home_first_deck_multiselect",
                 controller = coachTipController,
                 positioning = TooltipAnchorPosition.Below,
-                highlightShape = RoundedCornerShape(12.dp)
+                highlightShape = cardShape
             ) {
             SelectableTileOverlay(
-                selected = selection.isSelected(deckWithCards.deck.id),
-                shape = RoundedCornerShape(12.dp),
+                selected = isSelected,
+                shape = cardShape,
+                showBadge = false,
                 modifier = Modifier
                     .bringIntoViewRequester(bringIntoViewRequester)
-                    .highlightFlash(isHighlighted, 12.dp)
+                    .highlightFlash(isHighlighted, dimensions.cornerRadiusMedium)
                     .onSizeChanged { measuredCardHeightPx = it.height }
             ) {
                 ElevatedCard(
                     modifier = Modifier
                         .width(390.dp)
+                        .pressSquish(interactionSource, pressedScale = 0.98f)
                         .onPreviewKeyEvent { event ->
                             if (event.type == KeyEventType.KeyDown) {
                                 when (event.key) {
@@ -452,8 +479,8 @@ private fun HorizontalDeckTreeNode(
                                 }
                             } else it
                         }
-                        .border(if (isFocused) 6.dp else 0.dp, borderColor, RoundedCornerShape(12.dp))
-                        .clip(RoundedCornerShape(12.dp))
+                        .border(if (isFocused) 6.dp else 0.dp, borderColor, cardShape)
+                        .clip(cardShape)
                         .onRightClick { showOverflow = true }
                         .combinedClickable(
                             interactionSource = interactionSource,
@@ -463,7 +490,7 @@ private fun HorizontalDeckTreeNode(
                             if (selection.inSelectionMode) selection.toggle(deckWithCards.deck.id)
                             else if (canExpand) setExpanded(!expanded)
                         },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = cardShape,
                     colors = CardDefaults.elevatedCardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
@@ -471,16 +498,25 @@ private fun HorizontalDeckTreeNode(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        AnimatedVisibility(
+                            visible = isSelected,
+                            enter = expandHorizontally() + fadeIn(),
+                            exit = shrinkHorizontally() + fadeOut()
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                SelectionCheckBadge()
+                                Spacer(Modifier.width(12.dp))
+                            }
+                        }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
+                            TextWithOverflowTooltip(
                                 text = deckWithCards.deck.name,
                                 style = if (depth == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
                                 fontWeight = if (depth == 0) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 2
                             )
                             TreeNodeMetaSubtitle(
                                 cardCount = deckWithCards.cards.size,
@@ -489,7 +525,7 @@ private fun HorizontalDeckTreeNode(
                             )
                         }
 
-                        // Overflow menu (same two-surface structure as DrawerDeckHierarchyNode)
+                        // Overflow menu (same two-surface structure as VerticalDeckTree)
                         Box {
                             CoachTooltipAnchor(
                                 stepId = "home_first_deck_sets",
@@ -501,12 +537,11 @@ private fun HorizontalDeckTreeNode(
                                 TooltipIconButton(
                                     description = getText(R.string.options_more),
                                     onClick = { showOverflow = true },
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.MoreVert,
-                                        contentDescription = getText(R.string.options_more),
-                                        modifier = Modifier.size(20.dp)
+                                        contentDescription = getText(R.string.options_more)
                                     )
                                 }
                             }
@@ -547,7 +582,7 @@ private fun HorizontalDeckTreeNode(
                                                 Icon(
                                                     Icons.Rounded.PushPin,
                                                     contentDescription = null,
-                                                    tint = if (pinned) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                                                    tint = pinTint
                                                 )
                                             },
                                             onClick = { showOverflow = false; viewModel.toggleDeckPinned(deckWithCards.deck) }
@@ -584,20 +619,21 @@ private fun HorizontalDeckTreeNode(
                         }
 
                         if (canExpand) {
-                            val rotation by animateFloatAsState(
-                                targetValue = if (expanded) 180f else 0f,
+                            val targetRotation = if (expanded) 180f else 0f
+                            val animatedRotation by animateFloatAsState(
+                                targetValue = targetRotation,
                                 label = "horizontalTreeChevron"
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { setExpanded(!expanded) },
-                                contentAlignment = Alignment.Center
+                            val rotation = if (reducedMotion) targetRotation else animatedRotation
+                            val expandLabel = getText(if (expanded) R.string.collapse else R.string.expand)
+                            TooltipIconButton(
+                                description = expandLabel,
+                                onClick = { setExpanded(!expanded) },
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = getText(if (expanded) R.string.collapse else R.string.expand),
+                                    contentDescription = expandLabel,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.graphicsLayer { rotationZ = rotation }
                                 )
@@ -637,9 +673,12 @@ private fun HorizontalDeckTreeNode(
                     lineColor = outlineColor
                 ) {
                     // 1. Interactive Actions row (always shown so empty sets can still be edited)
-                    Row(
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        modifier = Modifier.widthIn(max = 520.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
                     ) {
                         ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
                             if (isDeck) navController.navigate(viewModel.deckEditRoute(deckWithCards.deck.id))
@@ -671,15 +710,18 @@ private fun HorizontalDeckTreeNode(
                         }
                     }
 
-                    // 2. Saved Sessions row (bounded width so many sessions scroll inside the row
-                    //    instead of stretching the outer horizontal canvas indefinitely)
+                    // 2. Saved Sessions row — wrapped via FlowRow instead of a nested LazyRow so
+                    //    dragging horizontally over a session tile never fights the outer tree
+                    //    canvas's horizontalScroll or clips tiles mid-card.
                     if (deckSessions.isNotEmpty()) {
-                        LazyRow(
-                            modifier = Modifier.widthIn(max = 520.dp),
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
+                            modifier = Modifier.widthIn(max = 580.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
-                            items(deckSessions, key = { it.id }) { session ->
+                            deckSessions.forEach { session ->
                                 TreeSessionTile(
                                     session = session,
                                     deckName = deckWithCards.deck.name,
@@ -710,6 +752,7 @@ private fun HorizontalDeckTreeNode(
                             selection = selection,
                             highlightedDeckId = highlightedDeckId,
                             snackbarHostState = snackbarHostState,
+                            snackbarScope = snackbarScope,
                             onBackupData = onBackupData,
                             sessionCoachTipController = sessionCoachTipController,
                             anchorSessionId = anchorSessionId

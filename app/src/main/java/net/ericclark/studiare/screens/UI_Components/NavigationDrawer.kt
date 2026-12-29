@@ -1,5 +1,7 @@
 package net.ericclark.studiare.screens.UI_Components
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.R
 import net.ericclark.studiare.StudiareSwitch
+import net.ericclark.studiare.TextWithOverflowTooltip
 import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.components.formatTimeAgo
 import net.ericclark.studiare.components.getText
@@ -43,6 +46,7 @@ import net.ericclark.studiare.data.asString
 import net.ericclark.studiare.data.displayCategory
 import net.ericclark.studiare.onRightClick
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
+import net.ericclark.studiare.ui.theme.pressSquish
 
 /** The icon associated with a study category — used both for [sessionModeIcon] (saved-session
  * tiles) and directly wherever a category itself needs representing, e.g. the create-session
@@ -69,6 +73,8 @@ fun sessionModeDescription(session: net.ericclark.studiare.data.ActiveSession): 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReversedActionButton(icon: ImageVector, text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val dimensions = LocalStudiareDimensions.current
+    val buttonShape = RoundedCornerShape(dimensions.cornerRadiusButton)
     val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val borderColor = if (isFocused) MaterialTheme.colorScheme.onPrimary else Color.Transparent
@@ -77,8 +83,10 @@ fun ReversedActionButton(icon: ImageVector, text: String, enabled: Boolean = tru
         onClick = onClick,
         enabled = enabled,
         interactionSource = interactionSource,
-        modifier = Modifier.border(if (isFocused) 6.dp else 0.dp, borderColor, RoundedCornerShape(12.dp)),
-        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .pressSquish(interactionSource, pressedScale = 0.92f)
+            .border(if (isFocused) 6.dp else 0.dp, borderColor, buttonShape),
+        shape = buttonShape,
         // disabledElevation = 0.dp — a transparent container (see disabledContainerColor below)
         // would otherwise still cast a faint drop shadow at the default disabled elevation,
         // outlining a box-shaped artifact around the dimmed text/icon instead of disappearing.
@@ -124,6 +132,7 @@ internal fun TreeNodeMetaSubtitle(
     cardCount: Int,
     setCount: Int,
     isPinned: Boolean,
+    contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     modifier: Modifier = Modifier
 ) {
     val cardsLabel = pluralStringResource(R.plurals.cards_count, cardCount, cardCount)
@@ -141,14 +150,14 @@ internal fun TreeNodeMetaSubtitle(
         Text(
             text = metaText,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         if (isPinned) {
             Icon(
                 imageVector = Icons.Rounded.PushPin,
-                contentDescription = null,
+                contentDescription = getText(R.string.pinned_label),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(14.dp)
             )
@@ -182,10 +191,18 @@ internal fun TreeSessionTile(
     coachTipController: CoachTipController? = null
 ) {
     val context = LocalContext.current
+    val dimensions = LocalStudiareDimensions.current
+    val tileShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val borderColor = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent
     val sessionKey = "session-${session.id}"
+    val isSelected = selection.isSelected(sessionKey)
+    val pinTint by animateColorAsState(
+        targetValue = if (session.isPinned) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "sessionPinTint"
+    )
     var showRenameDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
 
@@ -217,14 +234,16 @@ internal fun TreeSessionTile(
 
     Box {
         SelectableTileOverlay(
-            selected = selection.isSelected(sessionKey),
-            shape = RoundedCornerShape(12.dp)
+            selected = isSelected,
+            shape = tileShape,
+            showBadge = false
         ) {
             ElevatedCard(
                 modifier = Modifier
                     .widthIn(min = 160.dp, max = 276.dp)
-                    .border(if (isFocused) 2.dp else 0.dp, borderColor, RoundedCornerShape(12.dp))
-                    .clip(RoundedCornerShape(12.dp))
+                    .pressSquish(interactionSource, pressedScale = 0.98f)
+                    .border(if (isFocused) 2.dp else 0.dp, borderColor, tileShape)
+                    .clip(tileShape)
                     .onRightClick { onMenuExpandedChange(true) }
                     .combinedClickable(
                         interactionSource = interactionSource,
@@ -235,7 +254,7 @@ internal fun TreeSessionTile(
                         },
                         onLongClick = { selection.enterWith(sessionKey) }
                     ),
-                shape = RoundedCornerShape(12.dp),
+                shape = tileShape,
                 colors = CardDefaults.elevatedCardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 )
@@ -245,12 +264,23 @@ internal fun TreeSessionTile(
                         modifier = Modifier.padding(start = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            sessionModeIcon(session),
-                            contentDescription = sessionModeDescription(session),
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                        Box(
+                            modifier = Modifier.size(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Crossfade(targetState = isSelected, label = "sessionTileSelectIcon") { selectedNow ->
+                                if (selectedNow) {
+                                    SelectionCheckBadge()
+                                } else {
+                                    Icon(
+                                        sessionModeIcon(session),
+                                        contentDescription = sessionModeDescription(session),
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
                         Spacer(Modifier.width(8.dp))
                         Column(
                             modifier = Modifier
@@ -258,12 +288,11 @@ internal fun TreeSessionTile(
                                 .padding(vertical = 8.dp)
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
+                                TextWithOverflowTooltip(
                                     text = titleText,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 if (session.isPinned) {
@@ -272,7 +301,7 @@ internal fun TreeSessionTile(
                                         imageVector = Icons.Rounded.PushPin,
                                         contentDescription = getText(R.string.pinned_label),
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(13.dp)
+                                        modifier = Modifier.size(14.dp)
                                     )
                                 }
                             }
@@ -307,46 +336,73 @@ internal fun TreeSessionTile(
                             }
                             DropdownMenu(
                                 expanded = menuExpanded,
-                                onDismissRequest = { onMenuExpandedChange(false) }
+                                onDismissRequest = { onMenuExpandedChange(false) },
+                                containerColor = Color.Transparent,
+                                tonalElevation = 0.dp,
+                                shadowElevation = 0.dp
                             ) {
-                                DropdownMenuItem(
-                                    text = { Text(getText(R.string.details)) },
-                                    leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
-                                    onClick = { onMenuExpandedChange(false); onShowDetails() }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(getText(R.string.copy)) },
-                                    leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                                    onClick = { onMenuExpandedChange(false); viewModel.copySession(session) }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(getText(R.string.restart)) },
-                                    leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
-                                    onClick = { onMenuExpandedChange(false); onRestartRequest() }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(getText(R.string.rename)) },
-                                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                    onClick = { onMenuExpandedChange(false); showRenameDialog = true }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(if (session.isPinned) getText(R.string.unpin) else getText(R.string.pin)) },
-                                    leadingIcon = {
-                                        Icon(
-                                            if (session.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
-                                            contentDescription = null
+                                Surface(
+                                    shape = MenuDefaults.shape,
+                                    color = MenuDefaults.containerColor,
+                                    tonalElevation = MenuDefaults.TonalElevation,
+                                    shadowElevation = MenuDefaults.ShadowElevation
+                                ) {
+                                    Column {
+                                        DropdownMenuItem(
+                                            text = { Text(getText(R.string.details)) },
+                                            leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                                            onClick = { onMenuExpandedChange(false); onShowDetails() }
                                         )
-                                    },
-                                    onClick = {
-                                        onMenuExpandedChange(false)
-                                        if (session.isPinned) viewModel.unpinSession(session) else showPinDialog = true
+                                        DropdownMenuItem(
+                                            text = { Text(getText(R.string.copy)) },
+                                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
+                                            onClick = { onMenuExpandedChange(false); viewModel.copySession(session) }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(getText(R.string.restart)) },
+                                            leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                                            onClick = { onMenuExpandedChange(false); onRestartRequest() }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(getText(R.string.rename)) },
+                                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                            onClick = { onMenuExpandedChange(false); showRenameDialog = true }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(if (session.isPinned) getText(R.string.unpin) else getText(R.string.pin)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Rounded.PushPin,
+                                                    contentDescription = null,
+                                                    tint = pinTint
+                                                )
+                                            },
+                                            onClick = {
+                                                onMenuExpandedChange(false)
+                                                when {
+                                                    session.isPinned -> viewModel.unpinSession(session)
+                                                    !session.name.isNullOrBlank() -> viewModel.pinSession(session, session.name)
+                                                    else -> showPinDialog = true
+                                                }
+                                            }
+                                        )
                                     }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) },
-                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                    onClick = { onMenuExpandedChange(false); onDeleteRequest() }
-                                )
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Surface(
+                                    shape = MenuDefaults.shape,
+                                    color = MenuDefaults.containerColor,
+                                    tonalElevation = MenuDefaults.TonalElevation,
+                                    shadowElevation = MenuDefaults.ShadowElevation
+                                ) {
+                                    Column {
+                                        DropdownMenuItem(
+                                            text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) },
+                                            leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                            onClick = { onMenuExpandedChange(false); onDeleteRequest() }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

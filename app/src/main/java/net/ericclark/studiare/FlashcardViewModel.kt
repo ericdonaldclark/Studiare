@@ -775,10 +775,30 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     // screen and back. It's in-memory only, so it resets like everything else when the app restarts.
     val treeSelectedPath = mutableStateListOf<String>()
     val treeExpandedNodeIds = mutableStateSetOf<String>()
+    // Chronological expansion order (oldest -> most recently expanded) so switching from
+    // Vertical/Horizontal to Panes can open the most recently expanded visible branch.
+    val treeExpandedOrder = mutableStateListOf<String>()
+
+    fun expandTreeNode(id: String) {
+        treeExpandedNodeIds.add(id)
+        treeExpandedOrder.remove(id)
+        treeExpandedOrder.add(id)
+    }
+
+    fun collapseTreeNode(id: String) {
+        treeExpandedNodeIds.remove(id)
+        treeExpandedOrder.remove(id)
+    }
+
+    fun pruneTreeExpandedNodes(existingIds: Set<String>) {
+        treeExpandedNodeIds.removeAll { it !in existingIds }
+        treeExpandedOrder.removeAll { it !in existingIds }
+    }
 
     fun collapseTreeToTopLevel() {
         treeSelectedPath.clear()
         treeExpandedNodeIds.clear()
+        treeExpandedOrder.clear()
     }
 
     var isProcessing by mutableStateOf(false)

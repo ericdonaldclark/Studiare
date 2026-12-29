@@ -1564,16 +1564,16 @@ fun DeckListScreen(
                                                 DeckHierarchyTree(
                                                     decks = allDecksWithCards,
                                                     sessions = activeSessions,
-                                                    isLoading = viewModel.isLoading,
                                                     navController = navController,
                                                     viewModel = viewModel,
-                                                    onNavigateAction = { },
                                                     orderedRootIds = deckGroups.map { it.first.deck.id },
                                                     orderedSetIds = allOrderedSetIds,
                                                     layoutMode = resolvedTreeLayoutMode,
                                                     userInitiatedLayoutChange = userInitiatedTreeLayoutChange,
                                                     selection = selection,
                                                     snackbarHostState = snackbarHostState,
+                                                    snackbarScope = coroutineScope,
+                                                    blockBackNavigation = fabMenuExpanded,
                                                     onBackupData = { showExportDialog = true },
                                                     coachTipController = homeCoachTipController,
                                                     sessionCoachTipController = treeSessionCoachTipController
@@ -1814,18 +1814,20 @@ fun DeckListScreen(
                                             val selectionTotalCount: Int? = when {
                                                 isMixedSelection -> null
                                                 onlySessionsSelected -> {
-                                                    val collectionIds = collectionScopedDecksWithCards.map { it.deck.id }.toSet()
-                                                    val visibleSessionDeckIds = if (resolvedTreeLayoutMode == TreeLayoutMode.PANES) {
-                                                        if (windowWidthSizeClass == WindowWidthSizeClass.Compact) {
-                                                            setOfNotNull(viewModel.treeSelectedPath.lastOrNull())
-                                                        } else {
-                                                            viewModel.treeSelectedPath.toSet()
-                                                        }
-                                                    } else {
-                                                        viewModel.treeExpandedNodeIds.toSet()
-                                                    }
+                                                    val maxVisiblePanes = net.ericclark.studiare.screens.UI_Components.computeMaxVisibleTreePanes(
+                                                        availableWidth = availableWidth,
+                                                        deckTileWidth = dimensions.deckTileWidth,
+                                                        isCompactWidth = windowWidthSizeClass == WindowWidthSizeClass.Compact
+                                                    )
+                                                    val visibleSessionDeckIds = net.ericclark.studiare.screens.UI_Components.computeVisibleTreeSessionDeckIds(
+                                                        layoutMode = resolvedTreeLayoutMode,
+                                                        collectionScopedDecks = collectionScopedDecksWithCards,
+                                                        expandedNodeIds = viewModel.treeExpandedNodeIds.toSet(),
+                                                        selectedPath = viewModel.treeSelectedPath.toList(),
+                                                        maxVisiblePanes = maxVisiblePanes
+                                                    )
                                                     activeSessions
-                                                        .count { it.deckId in visibleSessionDeckIds && it.deckId in collectionIds }
+                                                        .count { it.deckId in visibleSessionDeckIds }
                                                         .coerceAtLeast(selectedSessions.size)
                                                 }
                                                 else -> allVisibleDeckSummaries.size
@@ -2357,8 +2359,7 @@ fun DeckListScreen(
                     ),
                     label = "loadingFade"
                 )
-                // Tree view draws its own loading indicator, so this one is grid-only.
-                if (loadingAlpha > 0f && currentViewMode == DeckViewMode.GRID) {
+                if (loadingAlpha > 0f) {
                     DelayedLoadingIndicator(isLoading = stableScreenState == 0, modifier = Modifier.graphicsLayer { alpha = loadingAlpha })
                 }
             }

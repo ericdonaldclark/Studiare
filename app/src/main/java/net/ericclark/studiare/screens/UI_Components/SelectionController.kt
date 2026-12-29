@@ -288,18 +288,43 @@ fun SelectionCountTile(selectedCount: Int, totalCount: Int? = null, modifier: Mo
 }
 
 /**
- * Wraps a tile with a selected-state overlay — a tinted border/scrim plus an animated checkmark
- * badge in the top-end corner — for screens using the general tile-overlay multi-select model
- * (long-press an item to select it; see [SelectionController.enterWith]/[toggle]), as opposed to
- * the Bulk Editor's table-view exception (see the roadmap plan file's "Bulk Editor specifics"
+ * Compact circular checkmark badge indicating a selected tile. Used by [SelectableTileOverlay] in
+ * the top-end corner by default, and placed inline on compact horizontal Tree rows/session tiles
+ * (with `showBadge = false` on [SelectableTileOverlay]) so it never overlaps trailing icons.
+ */
+@Composable
+internal fun SelectionCheckBadge(modifier: Modifier = Modifier) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier.size(24.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                Icons.Default.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(16.dp).padding(2.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Wraps a tile with a selected-state overlay — a tinted border/scrim plus an optional animated
+ * checkmark badge in the top-end corner — for screens using the general tile-overlay multi-select
+ * model (long-press an item to select it; see [SelectionController.enterWith]/[toggle]), as opposed
+ * to the Bulk Editor's table-view exception (see the roadmap plan file's "Bulk Editor specifics"
  * section). [shape] should match the wrapped tile's own shape so the border/scrim lines up with
- * its edges.
+ * its edges. Pass `showBadge = false` on compact horizontal rows that render [SelectionCheckBadge]
+ * inline so the badge never covers trailing menu or chevron buttons.
  */
 @Composable
 fun SelectableTileOverlay(
     selected: Boolean,
     modifier: Modifier = Modifier,
     shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(12.dp),
+    showBadge: Boolean = true,
     content: @Composable () -> Unit
 ) {
     Box(modifier = modifier) {
@@ -317,25 +342,14 @@ fun SelectableTileOverlay(
                     .border(2.dp, MaterialTheme.colorScheme.primary, shape)
             )
         }
-        AnimatedVisibility(
-            visible = selected,
-            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-            enter = scaleIn() + fadeIn(),
-            exit = scaleOut() + fadeOut()
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
+        if (showBadge) {
+            AnimatedVisibility(
+                visible = selected,
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                enter = scaleIn() + fadeIn(),
+                exit = scaleOut() + fadeOut()
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Default.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(16.dp).padding(2.dp)
-                    )
-                }
+                SelectionCheckBadge()
             }
         }
     }

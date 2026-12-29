@@ -1,5 +1,6 @@
 package net.ericclark.studiare.screens.UI_Components
 
+import androidx.compose.ui.unit.dp
 import net.ericclark.studiare.data.ActiveSession
 import net.ericclark.studiare.data.CrosswordWord
 import net.ericclark.studiare.data.Deck
@@ -9,6 +10,7 @@ import net.ericclark.studiare.data.DeckWithCards
 import net.ericclark.studiare.data.Direction
 import net.ericclark.studiare.data.SessionMode
 import net.ericclark.studiare.data.StudyCategory
+import net.ericclark.studiare.data.TreeLayoutMode
 import net.ericclark.studiare.data.TreeSessionSortMode
 import net.ericclark.studiare.data.WordSearchWord
 import net.ericclark.studiare.data.deckSortModeOf
@@ -226,5 +228,224 @@ class TreeSessionSortTest {
         val scoped = filterDecksInRootCollection(all, setOf("d1")).map { it.deck.id }
         assertEquals(listOf("d1", "s1", "s1_sub", "s1_sub_sub"), scoped)
         assertEquals(emptyList<String>(), filterDecksInRootCollection(all, emptySet()).map { it.deck.id })
+    }
+
+    @Test
+    fun computeVisibleTreeSessionDeckIds_excludesCollapsedAncestorsAndHiddenIntermediatePanes() {
+        fun node(id: String, parentId: String? = null) = DeckWithCards(
+            deck = Deck(id = id, name = id, parentDeckId = parentId),
+            cards = emptyList()
+        )
+        val collectionDecks = listOf(
+            node("d1"),
+            node("s1", "d1"),
+            node("s1_sub", "s1"),
+            node("s1_leaf", "s1_sub")
+        )
+
+        // Vertical/Horizontal: collapsing d1 hides s1 and s1_sub even if still in expandedNodeIds
+        assertEquals(
+            setOf("d1", "s1"),
+            computeVisibleTreeSessionDeckIds(
+                layoutMode = TreeLayoutMode.VERTICAL,
+                collectionScopedDecks = collectionDecks,
+                expandedNodeIds = setOf("d1", "s1", "s1_leaf"),
+                selectedPath = emptyList(),
+                maxVisiblePanes = 1
+            )
+        )
+        assertEquals(
+            emptySet<String>(),
+            computeVisibleTreeSessionDeckIds(
+                layoutMode = TreeLayoutMode.HORIZONTAL,
+                collectionScopedDecks = collectionDecks,
+                expandedNodeIds = setOf("s1", "s1_sub"),
+                selectedPath = emptyList(),
+                maxVisiblePanes = 3
+            )
+        )
+
+        // Panes Compact (maxVisiblePanes = 1): only deepest path node is visible
+        assertEquals(
+            setOf("s1_sub"),
+            computeVisibleTreeSessionDeckIds(
+                layoutMode = TreeLayoutMode.PANES,
+                collectionScopedDecks = collectionDecks,
+                expandedNodeIds = emptySet(),
+                selectedPath = listOf("d1", "s1", "s1_sub"),
+                maxVisiblePanes = 1
+            )
+        )
+
+        // Panes Expanded (maxVisiblePanes = 3) at depth 4: Level 0 (root) + levels 2 & 3 visible,
+        // so level 1 ("d1") is hidden and excluded from visible session deck IDs
+        assertEquals(
+            setOf("s1", "s1_sub"),
+            computeVisibleTreeSessionDeckIds(
+                layoutMode = TreeLayoutMode.PANES,
+                collectionScopedDecks = collectionDecks,
+                expandedNodeIds = emptySet(),
+                selectedPath = listOf("d1", "s1", "s1_sub"),
+                maxVisiblePanes = 3
+            )
+        )
+
+        // Panes with path belonging to another collection -> empty
+        assertEquals(
+            emptySet<String>(),
+            computeVisibleTreeSessionDeckIds(
+                layoutMode = TreeLayoutMode.PANES,
+                collectionScopedDecks = collectionDecks,
+                expandedNodeIds = emptySet(),
+                selectedPath = listOf("other_root", "other_set"),
+                maxVisiblePanes = 3
+            )
+        )
+    }
+
+    @Test
+    fun computeWideTreePaneWidths_accountsForVerticalDividersWithoutClipping() {
+        // Expanded 3-pane width (900dp): 3 columns + 2 dividers must fit exactly in 900dp
+        val full3 = computeWideTreePaneWidths(maxWidth = 900.dp, visibleCount = 3, maxVisiblePanes = 3)
+        assertEquals(900f, full3.viewportWidth.value, 0.01f)
+        assertEquals(900f, full3.columnWidth.value * 3f + 2f, 0.01f)
+
+        // Expanded 2 visible panes (of 3 max): 2 columns + 1 divider, reserving space for a 3rd pane
+        val twoOfThree = computeWideTreePaneWidths(maxWidth = 900.dp, visibleCount = 2, maxVisiblePanes = 3)
+        assertEquals(twoOfThree.columnWidth.value * 2f + 1f, twoOfThree.viewportWidth.value, 0.01f)
+        assertEquals(full3.columnWidth.value, twoOfThree.columnWidth.value, 0.01f)
+
+        // Medium 2-pane width (700dp): 2 columns + 1 divider must fit exactly in 700dp
+        val full2 = computeWideTreePaneWidths(maxWidth = 700.dp, visibleCount = 2, maxVisiblePanes = 2)
+        assertEquals(700f, full2.viewportWidth.value, 0.01f)
+        assertEquals(349.5f, full2.columnWidth.value, 0.01f)
+    }
+
+    @Test
+    fun derivePanesPathFromExpanded_prefersMostRecentlyExpandedVisibleBranch() {
+        fun node(id: String, parentId: String? = null) = DeckWithCards(
+            deck = Deck(id = id, name = id, parentDeckId = parentId),
+            cards = emptyList()
+        )
+        val roots = listOf(node("d1"), node("d2"))
+        val all = roots + listOf(
+            node("s1", "d1"),
+            node("s2", "d1"),
+            node("s2_sub", "s2"),
+            node("d2_s1", "d2")
+        )
+        val ordered = mapOf("d1" to listOf("s2", "s1"))
+
+        // Expanding d1 -> s2 -> d2 -> d2_s1 opens d2 -> d2_s1 (most recent)
+        assertEquals(
+            listOf("d2", "d2_s1"),
+            derivePanesPathFromExpanded(
+                rootDecks = roots,
+                allDecks = all,
+                orderedSetIds = ordered,
+                expandedIds = setOf("d1", "s2", "d2", "d2_s1"),
+                expandedOrder = listOf("d1", "s2", "d2", "d2_s1")
+            )
+        )
+
+        // Expanding s1 after d2 switches back to d1 -> s1
+        assertEquals(
+            listOf("d1", "s1"),
+            derivePanesPathFromExpanded(
+                rootDecks = roots,
+                allDecks = all,
+                orderedSetIds = ordered,
+                expandedIds = setOf("d1", "s1", "s2", "d2"),
+                expandedOrder = listOf("d1", "s2", "d2", "s1")
+            )
+        )
+
+        // Most recent entry hidden under a collapsed parent is skipped in favor of next visible
+        assertEquals(
+            listOf("d2"),
+            derivePanesPathFromExpanded(
+                rootDecks = roots,
+                allDecks = all,
+                orderedSetIds = ordered,
+                expandedIds = setOf("s2", "s2_sub", "d2"),
+                expandedOrder = listOf("d2", "s2", "s2_sub")
+            )
+        )
+
+        // Fallback when expandedOrder is empty uses display order
+        assertEquals(
+            listOf("d1", "s2", "s2_sub"),
+            derivePanesPathFromExpanded(
+                rootDecks = roots,
+                allDecks = all,
+                orderedSetIds = ordered,
+                expandedIds = setOf("d1", "s1", "s2", "s2_sub")
+            )
+        )
+
+        // No visible root expanded -> empty path
+        assertEquals(
+            emptyList<String>(),
+            derivePanesPathFromExpanded(
+                rootDecks = roots,
+                allDecks = all,
+                orderedSetIds = ordered,
+                expandedIds = setOf("s2", "s2_sub"),
+                expandedOrder = listOf("s2", "s2_sub")
+            )
+        )
+    }
+
+    @Test
+    fun flattenVerticalTreeRows_emitsOrderedRowsWithExactTrunkContinuationFlags() {
+        fun node(id: String, parentId: String? = null) = DeckWithCards(
+            deck = Deck(id = id, name = id, parentDeckId = parentId),
+            cards = emptyList()
+        )
+        val roots = listOf(node("d1"), node("d2"))
+        val all = roots + listOf(
+            node("s1", "d1"),
+            node("s2", "d1")
+        )
+        val ordered = mapOf("d1" to listOf("s2", "s1"))
+        val sessions = listOf(
+            ActiveSession(id = "sess-d1", deckId = "d1", mode = SessionMode.FLASHCARD, totalCards = 5)
+        )
+
+        val rows = flattenVerticalTreeRows(
+            rootDecks = roots,
+            allDecks = all,
+            allSessions = sessions,
+            orderedSetIds = ordered,
+            expandedIds = setOf("d1", "s2", "s1")
+        )
+
+        assertEquals(
+            listOf(
+                "node-d1",
+                "actions-d1",
+                "sessions-d1",
+                "node-s2",
+                "actions-s2",
+                "node-s1",
+                "actions-s1",
+                "node-d2"
+            ),
+            rows.map { it.key }
+        )
+
+        // s2 is NOT last under d1 -> s2's child (actions-s2) continues d1's trunk (ancestorHasMore=[true])
+        val actionsS2 = rows.first { it.key == "actions-s2" }
+        assertEquals(2, actionsS2.depth)
+        assertEquals(listOf(true), actionsS2.ancestorHasMore)
+        assertEquals(true, actionsS2.isLastInParent)
+
+        // s1 IS last under d1 -> s1's child (actions-s1) does NOT continue d1's trunk (ancestorHasMore=[false])
+        val nodeS1 = rows.first { it.key == "node-s1" }
+        assertEquals(true, nodeS1.isLastInParent)
+        val actionsS1 = rows.first { it.key == "actions-s1" }
+        assertEquals(2, actionsS1.depth)
+        assertEquals(listOf(false), actionsS1.ancestorHasMore)
+        assertEquals(true, actionsS1.isLastInParent)
     }
 }
