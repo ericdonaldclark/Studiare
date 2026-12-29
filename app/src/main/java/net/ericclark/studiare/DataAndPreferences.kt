@@ -185,6 +185,10 @@ class PreferenceManager(context: Context) {
         val MODE_SORT_DIRECTION = stringPreferencesKey("mode_sort_direction")
         val SESSION_TILE_SORT_MODE = intPreferencesKey("session_tile_sort_mode")
         val SESSION_TILE_SORT_DIRECTION = stringPreferencesKey("session_tile_sort_direction")
+        // Independent sort preferences for Tree view's inline mini session tiles (separate from Study Hub).
+        val TREE_SESSION_SORT_MODE = intPreferencesKey("tree_session_sort_mode")
+        val TREE_SESSION_SORT_DIRECTION = stringPreferencesKey("tree_session_sort_direction")
+        val TREE_SHOW_PINNED_SESSIONS_FIRST = booleanPreferencesKey("tree_show_pinned_sessions_first")
         val USE_CUSTOM_CATEGORY_ORDER = booleanPreferencesKey("use_custom_category_order")
         val CUSTOM_CATEGORY_ORDER = stringPreferencesKey("custom_category_order")
         // "\u001F"-joined, most recent first — see FlashcardViewModel (recent searches / items).
@@ -355,6 +359,9 @@ class PreferenceManager(context: Context) {
     val modeSortDirectionFlow: Flow<String> = dataStore.data.map { it[MODE_SORT_DIRECTION] ?: Direction.DESC.name }.distinctUntilChanged()
     val sessionTileSortModeFlow: Flow<Int> = dataStore.data.map { it[SESSION_TILE_SORT_MODE] ?: SessionTileSortMode.LAST_ACCESSED.value }.distinctUntilChanged()
     val sessionTileSortDirectionFlow: Flow<String> = dataStore.data.map { it[SESSION_TILE_SORT_DIRECTION] ?: Direction.DESC.name }.distinctUntilChanged()
+    val treeSessionSortModeFlow: Flow<Int> = dataStore.data.map { it[TREE_SESSION_SORT_MODE] ?: TreeSessionSortMode.LAST_ACCESSED.value }.distinctUntilChanged()
+    val treeSessionSortDirectionFlow: Flow<String> = dataStore.data.map { it[TREE_SESSION_SORT_DIRECTION] ?: Direction.DESC.name }.distinctUntilChanged()
+    val treeShowPinnedSessionsFirstFlow: Flow<Boolean> = dataStore.data.map { it[TREE_SHOW_PINNED_SESSIONS_FIRST] ?: true }.distinctUntilChanged()
     // Overrides categorySortMode/categorySortDirection above (but not groupByCategory) when enabled.
     val useCustomCategoryOrderFlow: Flow<Boolean> = dataStore.data.map { it[USE_CUSTOM_CATEGORY_ORDER] ?: false }.distinctUntilChanged()
     val customCategoryOrderFlow: Flow<String?> = dataStore.data.map { it[CUSTOM_CATEGORY_ORDER] }.distinctUntilChanged()
@@ -516,6 +523,15 @@ class PreferenceManager(context: Context) {
     }
     suspend fun setSessionTileSortDirection(direction: String) {
         dataStore.edit { settings -> settings[SESSION_TILE_SORT_DIRECTION] = direction }
+    }
+    suspend fun setTreeSessionSortMode(mode: Int) {
+        dataStore.edit { settings -> settings[TREE_SESSION_SORT_MODE] = mode }
+    }
+    suspend fun setTreeSessionSortDirection(direction: String) {
+        dataStore.edit { settings -> settings[TREE_SESSION_SORT_DIRECTION] = direction }
+    }
+    suspend fun setTreeShowPinnedSessionsFirst(enabled: Boolean) {
+        dataStore.edit { settings -> settings[TREE_SHOW_PINNED_SESSIONS_FIRST] = enabled }
     }
     suspend fun setUseCustomCategoryOrder(value: Boolean) {
         dataStore.edit { settings -> settings[USE_CUSTOM_CATEGORY_ORDER] = value }

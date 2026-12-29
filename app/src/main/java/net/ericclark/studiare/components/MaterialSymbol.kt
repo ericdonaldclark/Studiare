@@ -1,5 +1,6 @@
 package net.ericclark.studiare.components
 
+import android.content.Context
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
@@ -12,28 +13,40 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
 
 private const val FONT_ASSET_PATH = "fonts/material_symbols_outlined.ttf"
 
 /**
- * Codepoints into the Material Symbols Outlined variable font (assets/fonts/material_symbols_outlined.ttf),
- * from Google's MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].codepoints.
+ * Codepoints into the subsetted Material Symbols Outlined variable font
+ * (`assets/fonts/material_symbols_outlined.ttf`), from Google's
+ * `MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].codepoints`.
+ *
+ * Whenever you add a new constant here, regenerate the subsetted asset from
+ * `tools/fonts/material_symbols_outlined_full.ttf` by running:
+ * `./gradlew :app:subsetMaterialSymbols` (or `python3 tools/subset_material_symbols.py`).
+ * `MaterialSymbolsFontTest` verifies during `testDebugUnitTest` that every constant below
+ * exists in the bundled font.
  */
 object MaterialSymbols {
-    const val HOME = ''
-    const val PUSH_PIN = ''
-    const val SCHEDULE = ''
-    const val SETTINGS = ''
-    const val CHECK_CIRCLE = ''
-    const val PENDING = ''
+    const val HOME = '\ue9b2'
+    const val PUSH_PIN = '\uf10d'
+    const val SCHEDULE = '\uefd6'
+    const val SETTINGS = '\ue8b8'
+    const val CHECK_CIRCLE = '\uf0be'
+    const val PENDING = '\uef64'
     const val SIDE_NAVIGATION = '\ue9e2'
     const val GRID_VIEW = '\ue9b0'
     const val CARDS_STACK = '\uf38f'
@@ -44,12 +57,47 @@ object MaterialSymbols {
     const val VIEW_WEEK = '\ue8f3'
     const val YOUTUBE_SEARCHED_FOR = '\ue8fa'
     const val HISTORY = '\ue889'
+    const val NOTE_STACK = '\uf562'
+    const val NOTE_STACK_ADD = '\uf563'
 }
 
 /**
- * Renders one glyph from the Material Symbols variable font. [fill] (0f outline -> 1f filled) and
- * [weight] are continuous axes on the font itself, so a single glyph can morph between states
- * instead of swapping between two separate icon assets.
+ * Process-wide cache of Material Symbols variable-font [Typeface] instances.
+ *
+ * Quantizes [fill] to 0.05 increments (`0..20`) so smooth `0f -> 1f` morph animations reuse at
+ * most 21 cached instances process-wide instead of calling [Typeface.Builder.build] on every
+ * animation frame and every composable instance.
+ */
+private object MaterialSymbolTypefaceCache {
+    private const val FILL_STEPS = 20
+    private val cache = ConcurrentHashMap<Long, Typeface>()
+
+    fun get(context: Context, fill: Float, weight: Int): Typeface {
+        val fillStep = (fill.coerceIn(0f, 1f) * FILL_STEPS).roundToInt()
+        val safeWeight = weight.coerceIn(100, 700)
+        val key = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            (safeWeight.toLong() shl 16) or fillStep.toLong()
+        } else {
+            0L
+        }
+        return cache.getOrPut(key) {
+            val appAssets = context.applicationContext.assets
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val quantizedFill = fillStep / FILL_STEPS.toFloat()
+                Typeface.Builder(appAssets, FONT_ASSET_PATH)
+                    .setFontVariationSettings("'FILL' $quantizedFill, 'wght' $safeWeight, 'GRAD' 0")
+                    .build()
+            } else {
+                Typeface.createFromAsset(appAssets, FONT_ASSET_PATH)
+            }
+        }
+    }
+}
+
+/**
+ * Renders one glyph from the subsetted Material Symbols variable font. [fill] (`0f` outline ->
+ * `1f` filled) and [weight] are continuous axes on the font itself, so a single glyph can morph
+ * between states instead of swapping between two separate icon assets.
  *
  * Drawn with a raw [android.graphics.Paint] on a [Canvas] instead of Compose's [androidx.compose.material3.Text]:
  * this font's own ascent/descent metrics (reserved for accents/descenders that a real line of text
@@ -67,26 +115,25 @@ fun MaterialSymbol(
     size: Dp = 24.dp,
     fill: Float = 0f,
     weight: Int = 400,
-    tint: Color = LocalContentColor.current
+    tint: Color = LocalContentColor.current,
+    autoMirrored: Boolean = false
 ) {
     val context = LocalContext.current
-    // Variable-font axes need API 26's Typeface.Builder.setFontVariationSettings (loaded from the
-    // asset path directly, since that overload is what exposes it — below API 26 the glyph just
-    // renders at the font's built-in default axis values instead of morphing fill/weight).
     val typeface = remember(context, fill, weight) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Typeface.Builder(context.assets, FONT_ASSET_PATH)
-                .setFontVariationSettings("'FILL' $fill, 'wght' $weight, 'GRAD' 0")
-                .build()
-        } else {
-            Typeface.createFromAsset(context.assets, FONT_ASSET_PATH)
-        }
+        MaterialSymbolTypefaceCache.get(context, fill, weight)
     }
-    val text = codepoint.toString()
+    val text = remember(codepoint) { codepoint.toString() }
     val tintArgb = tint.toArgb()
     // Computed here, outside the DrawScope lambda below, where plain `size` still means this
     // function's Dp parameter rather than DrawScope's own same-named Size property.
     val fontSizePx = with(LocalDensity.current) { size.toPx() }
+    val mirror = autoMirrored && LocalLayoutDirection.current == LayoutDirection.Rtl
+    val paint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+        }
+    }
+    val bounds = remember { Rect() }
 
     Canvas(
         modifier = modifier
@@ -97,19 +144,22 @@ fun MaterialSymbol(
                 } else Modifier
             )
     ) {
-        drawIntoCanvas { canvas ->
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.typeface = typeface
-                textSize = fontSizePx
-                color = tintArgb
-                textAlign = Paint.Align.CENTER
+        paint.typeface = typeface
+        paint.textSize = fontSizePx
+        paint.color = tintArgb
+        paint.getTextBounds(text, 0, text.length, bounds)
+        // Centers the glyph's actual ink (bounds, relative to the baseline) in the canvas,
+        // rather than trusting the font's ascent/descent to place it there on its own.
+        val baselineY = this.size.height / 2f - bounds.exactCenterY()
+        val drawGlyph = {
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawText(text, this.size.width / 2f, baselineY, paint)
             }
-            val bounds = Rect()
-            paint.getTextBounds(text, 0, text.length, bounds)
-            // Centers the glyph's actual ink (bounds, relative to the baseline) in the canvas,
-            // rather than trusting the font's ascent/descent to place it there on its own.
-            val baselineY = this.size.height / 2f - bounds.exactCenterY()
-            canvas.nativeCanvas.drawText(text, this.size.width / 2f, baselineY, paint)
+        }
+        if (mirror) {
+            scale(scaleX = -1f, scaleY = 1f) { drawGlyph() }
+        } else {
+            drawGlyph()
         }
     }
 }

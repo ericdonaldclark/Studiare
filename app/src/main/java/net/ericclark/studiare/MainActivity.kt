@@ -285,6 +285,19 @@ class MainActivity : ComponentActivity() {
             AppLogger.init(BuildConfig.DEBUG)
         }.start()
 
+        val viewModel = androidx.lifecycle.ViewModelProvider(
+            this,
+            FlashcardViewModelFactory(application)
+        )[FlashcardViewModel::class.java]
+
+        // Register once in onCreate (not inside setContent) so early recompositions don't
+        // tear down and re-register SplashScreen's OnPreDrawListener.
+        splashScreen.setKeepOnScreenCondition {
+            val resolvedTab = viewModel.startupTabResolved
+            !viewModel.hasStartedLoading || resolvedTab == null || viewModel.isLoading ||
+                (startDestinationForTab(resolvedTab) == "deckList" && !viewModel.decksScreenContentReady)
+        }
+
         setContent {
             val windowSizeClass = calculateWindowSizeClass(this)
             val widthSizeClass = windowSizeClass.widthSizeClass
@@ -292,45 +305,9 @@ class MainActivity : ComponentActivity() {
             val isDesktopWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= DESKTOP_MIN_WIDTH_DP &&
                 heightSizeClass > WindowHeightSizeClass.Compact
 
-            val context = LocalContext.current
-            val viewModel: FlashcardViewModel =
-                viewModel(factory = FlashcardViewModelFactory(context.applicationContext as Application))
-
             val themeMode by viewModel.themeMode.collectAsState()
             val useSystemTheme by viewModel.useSystemTheme.collectAsState()
             val customColors by viewModel.customThemeColors.collectAsState()
-
-            // hasStartedLoading flips true as the very first line of the ViewModel's init {} —
-            // long before DecksScreen (the start destination) has actually composed/measured its
-            // real content, which is expensive enough under debug's JIT interpretation to itself
-            // cause the jank users see (confirmed: a trivial Text() in place of the real content
-            // tree shows zero skipped-frame/Davey log lines on the same cold start, where the real
-            // tree shows 30-50 skipped frames and 700-1000ms Davey durations every time; confirmed
-            // again via screen recording that a generic "wait a couple of frames" heuristic here
-            // wasn't enough — the splash still exited while the deck grid's body was still blank).
-            // decksScreenContentReady is DecksScreen's own real readiness signal instead (see its
-            // declaration on FlashcardViewModel) — holding the splash on screen until that actual
-            // content is ready hides the first expensive composition burst behind the splash's
-            // cheap static window instead of behind a drawn-but-still-blank real screen. Only
-            // waited on when DecksScreen is actually the start destination — on a Pinned/Recents
-            // startup tab it never composes, so decksScreenContentReady would otherwise never flip
-            // and the splash would sit through the 5s safety-fallback timer every single launch.
-            // Also stays up until startupTabResolved itself has loaded — reading it as null here
-            // means the real DataStore value hasn't arrived yet, so we don't yet know whether
-            // "deckList" even applies.
-            //
-            // isLoading covers the other two destinations (Pinned/Recents have no per-screen
-            // settle signal of their own, unlike DecksScreen's deckTilesSettled/
-            // decksScreenContentReady dance) — it's the same "core Room data has actually loaded"
-            // flag the rest of the app already uses, so waiting on it here means Pinned/Recents no
-            // longer render their empty/"nothing pinned yet" state for a frame before real data
-            // arrives. Kept as an extra condition (not a deckList-only one) since it's strictly
-            // tightening, not loosening, what deckList itself already waited on.
-            splashScreen.setKeepOnScreenCondition {
-                val resolvedTab = viewModel.startupTabResolved
-                !viewModel.hasStartedLoading || resolvedTab == null || viewModel.isLoading ||
-                    (startDestinationForTab(resolvedTab) == "deckList" && !viewModel.decksScreenContentReady)
-            }
 
             val spacingMode by viewModel.spacingMode.collectAsState()
             val studiareDimensions = when (spacingMode) {
@@ -564,10 +541,26 @@ fun AppNavigation(
         }
     }
 
-    // Drilling into sets/study happens as panes inside the deckList route, so "home"
-    // means the deckList route AND only the root pane showing.
+    // Drilling into sets/study happens as panes inside the deckList route (or along Panes mode's
+    // treeSelectedPath), so "home" means the deckList route at root with no drilled-in pane.
     val paneStack by viewModel.paneStack.collectAsState()
-    val isAtHome = (currentRoute == "deckList" || currentRoute == null) && paneStack.size <= 1
+    val deckViewMode by viewModel.deckViewMode.collectAsState()
+    val treeLayoutModeState by viewModel.treeLayoutModeState.collectAsState()
+    val currentWindowWidthSizeClass = LocalWindowWidthSizeClass.current
+    val currentWindowHeightSizeClass = LocalWindowHeightSizeClass.current
+    val activeTreeLayout = (treeLayoutModeState as? FlashcardViewModel.TreeLayoutPrefState.Loaded)?.let { loaded ->
+        net.ericclark.studiare.data.TreeLayoutMode.resolve(
+            stored = loaded.mode,
+            widthSizeClass = currentWindowWidthSizeClass,
+            heightSizeClass = currentWindowHeightSizeClass
+        )
+    }
+    val isPanesTreeDrilledIn = deckViewMode == 1 &&
+        activeTreeLayout == net.ericclark.studiare.data.TreeLayoutMode.PANES &&
+        viewModel.treeSelectedPath.isNotEmpty()
+    val isAtHome = (currentRoute == "deckList" || currentRoute == null) &&
+        paneStack.size <= 1 &&
+        !isPanesTreeDrilledIn
 
     // The home screen's root is the bottom of every back stack (deckList is the NavHost's own
     // start destination, so there's nothing left for the system/gesture back action to pop) —
@@ -643,28 +636,29 @@ fun AppNavigation(
     // See openDockRoute's comment above for why this is gated the same way.
     val goHome = {
         viewModel.attemptLeaveStudySession {
-            // Collapsing the tree view's expanded/selected state back to its root list used to be
-            // its own dedicated FAB (DecksScreen.kt) — folded into Home instead, since "go home"
-            // already means "back to the top" everywhere else in the app. Harmless to call
-            // unconditionally even when the grid (not the tree) is showing, or there's nothing
-            // expanded to collapse — it's just clearing two in-memory collections.
-            viewModel.collapseTreeToTopLevel()
             if (currentRoute in dockRoutes) {
-                // First press returns to the screen the dock was opened from; the next press (from there) goes home
+                // First press from another dock tab (Settings/Pinned/Recents) returns to Home
+                // preserving any open Tiles pane or Tree path/expansion; tapping Home again from
+                // Home collapses back to the top-level deck list.
                 if (!navController.popBackStack()) {
                     navController.navigate("deckList") { popUpTo(currentRoute!!) { inclusive = true } }
                 }
-            } else if (!isAtHome) {
-                viewModel.popToPane("deckList")
-                if (currentRoute != "deckList" && currentRoute != null) {
-                    // deckList is always already on the back stack beneath whatever full-screen
-                    // study route we're on (those are pushed with a plain navigate(), never
-                    // popUpTo/launchSingleTop), so popping back to it is correct and, unlike
-                    // navigate(route) { popUpTo(route) { saveState = true }; restoreState = true },
-                    // reliably works here — that combo was a no-op when the target route was
-                    // already further down the same back stack instead of the current top.
-                    if (!navController.popBackStack("deckList", inclusive = false)) {
-                        navigateTo("deckList")
+            } else {
+                // Already on Home or a study route: collapse any Tree path/expansion back to root
+                // and pop any stacked Tiles panes back to deckList.
+                viewModel.collapseTreeToTopLevel()
+                if (!isAtHome) {
+                    viewModel.popToPane("deckList")
+                    if (currentRoute != "deckList" && currentRoute != null) {
+                        // deckList is always already on the back stack beneath whatever full-screen
+                        // study route we're on (those are pushed with a plain navigate(), never
+                        // popUpTo/launchSingleTop), so popping back to it is correct and, unlike
+                        // navigate(route) { popUpTo(route) { saveState = true }; restoreState = true },
+                        // reliably works here — that combo was a no-op when the target route was
+                        // already further down the same back stack instead of the current top.
+                        if (!navController.popBackStack("deckList", inclusive = false)) {
+                            navigateTo("deckList")
+                        }
                     }
                 }
             }
@@ -672,8 +666,6 @@ fun AppNavigation(
     }
 
     val goHomeKey = resolveShortcutKey(LocalShortcutRemaps.current, "global.go_home", Key.H)
-    val currentWindowWidthSizeClass = LocalWindowWidthSizeClass.current
-    val currentWindowHeightSizeClass = LocalWindowHeightSizeClass.current
 
     Box(
         modifier = Modifier

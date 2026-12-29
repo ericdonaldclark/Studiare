@@ -130,37 +130,66 @@ class DeckGridLayoutTest {
     }
 
     @Test
-    fun desktopSplitSnapStops_matchResolvedColumnCountOneToOne() {
+    fun desktopSplitSnapStops_matchResolvedColumnCountAndEqualTileWidthsAcrossBothPanes() {
         val configs = listOf(
             Triple(CompactDimensions, 316.dp, 268.dp),
             Triple(NormalDimensions, 332.dp, 284.dp),
             Triple(ComfortableDimensions, 352.dp, 304.dp)
         )
+        val desktopWidths = listOf(1200.dp, 1440.dp, 1920.dp)
+        val divider = 1.dp
 
-        configs.forEach { (dims, fullWidth, minWidth) ->
-            val stops = computeDecksColumnSnapWidths(
-                screenWidth = 1920.dp,
-                dimensions = dims,
-                minPaneWidth = 320.dp,
-                columnTileWidth = fullWidth
-            )
-            assertTrue("Expected at least 3 snap stops on 1920dp desktop", stops.size >= 3)
-            stops.forEachIndexed { idx, stopWidth ->
-                val expectedCols = idx + 1
-                val layout = resolveDeckGridLayout(
-                    availableWidth = stopWidth,
-                    preferredTileWidth = fullWidth,
-                    minTileWidth = minWidth,
-                    columnGap = dims.spacingLarge,
-                    preferredOuterPadding = dims.paddingLarge
+        desktopWidths.forEach { screenWidth ->
+            configs.forEach { (dims, fullWidth, minWidth) ->
+                val stops = computeDecksColumnSnapWidths(
+                    screenWidth = screenWidth,
+                    dimensions = dims,
+                    minPaneWidth = 320.dp,
+                    dividerThickness = divider,
+                    columnTileWidth = fullWidth
                 )
-                assertEquals(
-                    "Stop $expectedCols should render exactly $expectedCols columns",
-                    expectedCols,
-                    layout.columns
-                )
-                assertEquals(dims.paddingLarge.value, layout.outerHorizontalPadding.value, 0.01f)
-                assertEquals(fullWidth.value, layout.deckWidth.value, 0.05f)
+                assertTrue("Expected at least 1 snap stop on $screenWidth", stops.isNotEmpty())
+                val totalColumns = stops.size + 1
+                stops.forEachIndexed { idx, leftWidth ->
+                    val expectedLeftCols = idx + 1
+                    val expectedRightCols = totalColumns - expectedLeftCols
+                    val rightWidth = screenWidth - divider - leftWidth
+
+                    val leftLayout = resolveDeckGridLayout(
+                        availableWidth = leftWidth,
+                        preferredTileWidth = fullWidth,
+                        minTileWidth = minWidth,
+                        columnGap = dims.spacingLarge,
+                        preferredOuterPadding = dims.paddingLarge
+                    )
+                    val rightLayout = resolveDeckGridLayout(
+                        availableWidth = rightWidth,
+                        preferredTileWidth = fullWidth,
+                        minTileWidth = minWidth,
+                        columnGap = dims.spacingLarge,
+                        preferredOuterPadding = dims.paddingLarge
+                    )
+
+                    assertEquals(
+                        "Left stop $expectedLeftCols on $screenWidth should render $expectedLeftCols cols",
+                        expectedLeftCols,
+                        leftLayout.columns
+                    )
+                    assertEquals(
+                        "Right pane for stop $expectedLeftCols on $screenWidth should render $expectedRightCols cols",
+                        expectedRightCols,
+                        rightLayout.columns
+                    )
+                    assertEquals(dims.paddingLarge.value, leftLayout.outerHorizontalPadding.value, 0.01f)
+                    assertEquals(dims.paddingLarge.value, rightLayout.outerHorizontalPadding.value, 0.01f)
+                    assertTrue(leftLayout.deckWidth >= fullWidth - 0.05.dp)
+                    assertEquals(
+                        "Deck and Set tiles must have equal width on $screenWidth stop $expectedLeftCols",
+                        leftLayout.deckWidth.value,
+                        rightLayout.deckWidth.value,
+                        0.05f
+                    )
+                }
             }
         }
     }

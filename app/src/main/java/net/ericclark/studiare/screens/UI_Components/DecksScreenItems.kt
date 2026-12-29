@@ -370,11 +370,11 @@ fun DeckListItem(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Icon(
-                                Icons.Default.AccountTree,
+                            net.ericclark.studiare.components.MaterialSymbol(
+                                codepoint = net.ericclark.studiare.components.MaterialSymbols.NOTE_STACK,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(16.dp)
+                                size = 16.dp
                             )
                             Spacer(Modifier.width(6.dp))
                             Column(horizontalAlignment = Alignment.Start) {
@@ -703,7 +703,13 @@ fun SetListItem(
                                 text = { Text(getText(R.string.manage_sets)) },
                                 // This set's OWN manager (its children), not the parent deck's —
                                 // see onManageSets' doc comment on the composable's callers.
-                                leadingIcon = { Icon(Icons.Default.AccountTree, contentDescription = null) },
+                                leadingIcon = {
+                                    net.ericclark.studiare.components.MaterialSymbol(
+                                        codepoint = net.ericclark.studiare.components.MaterialSymbols.NOTE_STACK,
+                                        contentDescription = null,
+                                        size = 24.dp
+                                    )
+                                },
                                 onClick = { showOverflow = false; onManageSets() }
                             )
                         }
@@ -807,6 +813,9 @@ fun StudySplitButton(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val dimensions = LocalStudiareDimensions.current
+    LaunchedEffect(enabled) {
+        if (!enabled) expanded = false
+    }
 
     // M3's own split button spec uses a fixed 4.dp "inner corner" for the facing edge regardless
     // of the button's overall size (SplitButtonSmallTokens.InnerCornerCornerSize) - a small fixed
@@ -837,11 +846,12 @@ fun StudySplitButton(
         bottomEnd = dimensions.cornerRadiusButton
     )
 
-    Box(modifier = modifier.onRightClick { expanded = true }) {
+    Box(modifier = modifier.onRightClick { if (enabled) expanded = true }) {
         SplitButtonLayout(
             leadingButton = {
                 SplitButtonDefaults.LeadingButton(
                     onClick = onStudyMain,
+                    enabled = enabled,
                     // checkedShape is never consulted here - LeadingButton has no `checked`
                     // parameter at all, so it can't react to the trailing button being
                     // pressed/expanded regardless of what's set here. Repeating `shape` rather
@@ -879,6 +889,7 @@ fun StudySplitButton(
                 SplitButtonDefaults.TrailingButton(
                     checked = expanded,
                     onCheckedChange = { expanded = it },
+                    enabled = enabled,
                     // checkedShape was forced to the same flat trailingShape as the resting state,
                     // which is the actual bug this whole component had: it silently threw away the
                     // library's built-in "morph to a full circle when checked" animation (and, with

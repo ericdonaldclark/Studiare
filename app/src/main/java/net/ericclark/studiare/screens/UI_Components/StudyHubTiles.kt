@@ -378,8 +378,8 @@ fun SessionTile(
             // "12 / 40 cards" style, dynamically singular/plural on the total — shown below the
             // divider, above the progress bar (see the right-hand Column further down).
             val progressText = when (session.mode) {
-                SessionMode.MEMORY -> formatSessionTileProgressText(session.matchedPairs.size, session.totalCards, "pair", "pairs")
-                SessionMode.MATCHING -> formatSessionTileProgressText(session.matchedPairs.size, session.totalCards, "pair", "pairs")
+                SessionMode.MEMORY -> formatSessionTileProgressText(session.matchedPairs.distinct().size.coerceIn(0, session.totalCards), session.totalCards, "pair", "pairs")
+                SessionMode.MATCHING -> formatSessionTileProgressText(matchingMatchedPairCount(session), session.totalCards, "pair", "pairs")
                 SessionMode.CROSSWORD -> formatSessionTileProgressText(completedCrosswordCount, session.crosswordWords.size, "word", "words")
                 SessionMode.WORD_SEARCH -> formatSessionTileProgressText(session.wordSearchFoundWordIds.size, session.wordSearchWords.size, "word", "words")
                 else -> formatSessionTileProgressText(session.currentCardIndex, session.totalCards, "card", "cards")

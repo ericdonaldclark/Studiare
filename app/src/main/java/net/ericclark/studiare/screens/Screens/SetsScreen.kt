@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.ChecklistRtl
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material3.*
@@ -105,7 +106,8 @@ fun SetManagerScreen(
     showBreadcrumbsInPane: Boolean = false,
     onNavigateHomeInPane: () -> Unit = {},
     onNavigateToDeckInPane: (String) -> Unit = {},
-    onChromeChanged: (PaneChrome) -> Unit = {}
+    onChromeChanged: (PaneChrome) -> Unit = {},
+    availableWidth: androidx.compose.ui.unit.Dp? = null
 ) {
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val context = LocalContext.current
@@ -186,12 +188,15 @@ fun SetManagerScreen(
             ConfirmationDialog(
                 title = getText(R.string.delete_set_question),
                 text = stringResource(R.string.delete_set_confirm, deckToDelete.deck.name),
+                icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+                confirmButtonText = getText(R.string.delete),
+                confirmButtonColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 onConfirm = {
                     viewModel.deleteDeck(deckToDelete.deck.id) { snapshotDecks, snapshotCards ->
                         coroutineScope.launch {
                             snackbarHostState.currentSnackbarData?.dismiss()
                             val result = snackbarHostState.showSnackbar(
-                                message = getText(context, R.string.deck_deleted),
+                                message = getText(context, R.string.set_deleted),
                                 actionLabel = getText(context, R.string.undo),
                                 duration = SnackbarDuration.Short
                             )
@@ -527,6 +532,7 @@ fun SetManagerScreen(
                             displaySetsUnderDecks = displaySetsUnderDecks,
                             onDeleteRequested = { showDeleteDialog = it },
                             selection = selection,
+                            availableWidth = availableWidth,
                             onStudyTopLevel = { set, autoOpen ->
                                 if (isPane) {
                                     viewModel.pushPaneAfter("set:${parentDeck.deck.id}", net.ericclark.studiare.PaneDestination.StudyModeSelection(set.deck.id, autoOpen))
@@ -786,16 +792,21 @@ fun SetManagerScreen(
                                 containerCornerRadius = ToggleFloatingActionButtonDefaults.containerCornerRadiusMedium(),
                                 contentAlignment = Alignment.BottomEnd
                             ) {
-                                val imageVector by remember {
-                                    derivedStateOf {
-                                        if (checkedProgress > 0.5f) Icons.Filled.Close else Icons.Filled.AddCircle
-                                    }
+                                val isExpandedIcon by remember { derivedStateOf { checkedProgress > 0.5f } }
+                                if (isExpandedIcon) {
+                                    Icon(
+                                        painter = rememberVectorPainter(Icons.Filled.Close),
+                                        contentDescription = getText(R.string.set_create),
+                                        modifier = Modifier.animateIcon({ checkedProgress }, size = ToggleFloatingActionButtonDefaults.iconSizeMedium())
+                                    )
+                                } else {
+                                    net.ericclark.studiare.components.MaterialSymbol(
+                                        codepoint = net.ericclark.studiare.components.MaterialSymbols.NOTE_STACK_ADD,
+                                        contentDescription = getText(R.string.set_create),
+                                        size = ToggleFloatingActionButtonDefaults.iconSizeMedium()(checkedProgress),
+                                        tint = ToggleFloatingActionButtonDefaults.iconColor()(checkedProgress)
+                                    )
                                 }
-                                Icon(
-                                    painter = rememberVectorPainter(imageVector),
-                                    contentDescription = getText(R.string.set_create),
-                                    modifier = Modifier.animateIcon({ checkedProgress }, size = ToggleFloatingActionButtonDefaults.iconSizeMedium())
-                                )
                             }
                         }
                     }

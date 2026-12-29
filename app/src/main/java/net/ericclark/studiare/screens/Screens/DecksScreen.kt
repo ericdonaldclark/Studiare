@@ -81,6 +81,42 @@ import net.ericclark.studiare.screens.UI_Components.shouldUseFlowLayout
 enum class DeckViewMode { GRID, TREE }
 
 /**
+ * Returns every deck/set in [allDecks] whose top-most root ancestor belongs to [rootDeckIds],
+ * preserving arbitrary nesting depth (depth 0, 1, 2, ...) while honoring the active collection
+ * filter.
+ */
+internal fun filterDecksInRootCollection(
+    allDecks: List<DeckWithCards>,
+    rootDeckIds: Set<String>
+): List<DeckWithCards> {
+    if (rootDeckIds.isEmpty()) return emptyList()
+    val byId = allDecks.associateBy { it.deck.id }
+    val memo = HashMap<String, Boolean>(allDecks.size)
+    fun belongs(id: String): Boolean {
+        memo[id]?.let { return it }
+        val visited = HashSet<String>()
+        var current: String? = id
+        var result = false
+        while (current != null && visited.add(current)) {
+            val cached = memo[current]
+            if (cached != null) {
+                result = cached
+                break
+            }
+            val parentId = byId[current]?.deck?.parentDeckId
+            if (parentId == null) {
+                result = current in rootDeckIds
+                break
+            }
+            current = parentId
+        }
+        visited.forEach { memo[it] = result }
+        return result
+    }
+    return allDecks.filter { belongs(it.deck.id) }
+}
+
+/**
  * The main screen of the app, redesigned with Material 3 Expressive principles.
  * Features bolder shapes (28dp corners), large FABs, and elevated card hierarchies.
  */
@@ -104,6 +140,9 @@ fun DeckListScreen(
     // for the pattern these two mirror.
     var showBulkRestartSessionsDialog by remember { mutableStateOf<List<net.ericclark.studiare.data.ActiveSession>?>(null) }
     var showBulkDeleteSessionsDialog by remember { mutableStateOf<List<net.ericclark.studiare.data.ActiveSession>?>(null) }
+    var showBulkDeleteMixedDialog by remember { mutableStateOf<Pair<List<DeckSummary>, List<net.ericclark.studiare.data.ActiveSession>>?>(null) }
+    var setToEditFromSelection by remember { mutableStateOf<DeckSummary?>(null) }
+    var sessionToPinFromSelection by remember { mutableStateOf<net.ericclark.studiare.data.ActiveSession?>(null) }
     var showAdvancedSelectionDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     // Whether the merged Options sheet (one icon, far right of the app bar - see
@@ -174,6 +213,7 @@ fun DeckListScreen(
     val allCollections by viewModel.allCollectionsWithDecks.collectAsState()
 
     val deckSortMode by viewModel.deckSortMode.collectAsState()
+    val showPinnedDecksFirst by viewModel.showPinnedDecksFirst.collectAsState()
     // Hoisted out of the tree-view branch below (it used to be declared only inside the
     // view-mode AnimatedContent's TREE branch) so the bulk-selection bar further down — which
     // sits outside that AnimatedContent — can resolve selected session ids too.
@@ -236,12 +276,28 @@ fun DeckListScreen(
     // The Sort tab's content for the Sort + Shortcuts side sheet below.
     val deckSortContent: @Composable () -> Unit = {
         val showPinnedFirst by viewModel.showPinnedDecksFirst.collectAsState()
+        val treeSessionSortMode by viewModel.treeSessionSortMode.collectAsState()
+        val treeSessionSortDirection by viewModel.treeSessionSortDirection.collectAsState()
+        val treeShowPinnedSessionsFirst by viewModel.treeShowPinnedSessionsFirst.collectAsState()
+        val isTreeMode = currentViewMode == DeckViewMode.TREE
         net.ericclark.studiare.screens.Dialogs.DeckSortContent(
             currentSortMode = deckSortMode,
             showPinnedFirst = showPinnedFirst,
             onDismiss = { optionsSheetOpen = false },
             onSortModeSelected = { viewModel.setDeckSortMode(it) },
-            onShowPinnedFirstChange = { viewModel.setShowPinnedDecksFirst(it) }
+            onShowPinnedFirstChange = { viewModel.setShowPinnedDecksFirst(it) },
+            extraContent = if (isTreeMode) {
+                {
+                    net.ericclark.studiare.screens.UI_Components.TreeSessionSortSection(
+                        sortMode = treeSessionSortMode,
+                        onSortModeChange = { viewModel.setTreeSessionSortMode(it) },
+                        sortDirection = treeSessionSortDirection,
+                        onSortDirectionChange = { viewModel.setTreeSessionSortDirection(it) },
+                        showPinnedFirst = treeShowPinnedSessionsFirst,
+                        onShowPinnedFirstChange = { viewModel.setTreeShowPinnedSessionsFirst(it) }
+                    )
+                }
+            } else null
         )
     }
 
@@ -670,6 +726,31 @@ fun DeckListScreen(
     // chrome flashes on screen right before the empty state replaces it.
     val expectDecks = stableScreenState == 2 || !deckSetCountsSnapshot.isNullOrEmpty()
 
+    // Hoisted above BoxWithConstraints & Scaffold (both SubcomposeLayouts) so cold start never
+    // deadlocks with SplashScreen's OnPreDrawListener blocking dispatchDraw() before those
+    // SubcomposeLayouts can run their first subcomposition pass.
+    val layer1WouldBeVisible = stableScreenState != 1 && layer1CompositionReady
+    var deckTilesSettled by remember { mutableStateOf(false) }
+    LaunchedEffect(layer1WouldBeVisible) {
+        if (layer1WouldBeVisible) {
+            withFrameNanos { }
+            withFrameNanos { }
+            deckTilesSettled = true
+            // Only meaningful the first time (a cold launch) — MainActivity's splash
+            // screen has already dismissed on every later visit, so this is a no-op then.
+            viewModel.decksScreenContentReady = true
+        } else {
+            deckTilesSettled = false
+            // stableScreenState == 1 means confirmed-empty (Layer 2, not Layer 1, is what
+            // will show) — deckTilesSettled above never fires in that case since there are
+            // no tiles, so this would otherwise hold the splash on screen forever for a
+            // user with zero decks.
+            if (stableScreenState == 1) {
+                viewModel.decksScreenContentReady = true
+            }
+        }
+    }
+
     val focusRequester = remember { FocusRequester() }
 
     // --- UI Structure ---
@@ -744,43 +825,45 @@ fun DeckListScreen(
             hasSeenFirstTimeSetup == true &&
             "home_keyboard_alt" !in (seenInAppTipGroups ?: emptySet())
 
+        val treeRootVisible = !(
+            currentViewMode == DeckViewMode.TREE &&
+                resolvedTreeLayoutMode == TreeLayoutMode.PANES &&
+                windowWidthSizeClass == WindowWidthSizeClass.Compact &&
+                viewModel.treeSelectedPath.isNotEmpty()
+        )
+
         val showFirstDeckTips = canShowHomeTips &&
             !showAltHintTip &&
             stableScreenState == 2 &&
             deckGroups.isNotEmpty() &&
+            treeRootVisible &&
             "home_first_deck" !in (seenInAppTipGroups ?: emptySet())
 
         val optionsTipBody = getText(
             if (hasHardwareKeyboard) R.string.tip_home_options_body_keyboard
             else R.string.tip_home_options_body
         )
-        val firstDeckTipSteps = if (currentViewMode == DeckViewMode.GRID) {
-            listOf(
-                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
-                    id = "home_first_deck_sets",
-                    title = getText(R.string.tip_home_sets_title),
-                    body = getText(R.string.tip_home_sets_body)
-                ),
-                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
-                    id = "home_first_deck_options",
-                    title = getText(R.string.tip_home_options_title),
-                    body = optionsTipBody
-                ),
-                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
-                    id = "home_first_deck_multiselect",
-                    title = getText(R.string.tip_home_multiselect_title),
-                    body = getText(R.string.tip_home_multiselect_body)
-                )
+        val setsTipBody = getText(
+            if (currentViewMode == DeckViewMode.GRID) R.string.tip_home_sets_body
+            else R.string.tip_home_sets_tree_body
+        )
+        val firstDeckTipSteps = listOf(
+            net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                id = "home_first_deck_sets",
+                title = getText(R.string.tip_home_sets_title),
+                body = setsTipBody
+            ),
+            net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                id = "home_first_deck_options",
+                title = getText(R.string.tip_home_options_title),
+                body = optionsTipBody
+            ),
+            net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                id = "home_first_deck_multiselect",
+                title = getText(R.string.tip_home_multiselect_title),
+                body = getText(R.string.tip_home_multiselect_body)
             )
-        } else {
-            listOf(
-                net.ericclark.studiare.screens.UI_Components.CoachTipStep(
-                    id = "home_first_deck_options",
-                    title = getText(R.string.tip_home_options_title),
-                    body = optionsTipBody
-                )
-            )
-        }
+        )
 
         var firstDeckStepIndex by remember { mutableIntStateOf(0) }
         LaunchedEffect(showFirstDeckTips, firstDeckTipSteps.size) {
@@ -816,6 +899,31 @@ fun DeckListScreen(
                 },
                 onDismissAll = { viewModel.dismissAllInAppTips() },
                 onDismissOutside = { viewModel.markInAppTipGroupSeen("home_first_deck") }
+            )
+        } else null
+
+        val showTreeSessionTip = canShowHomeTips &&
+            currentViewMode == DeckViewMode.TREE &&
+            !showAltHintTip &&
+            !showFirstDeckTips &&
+            stableScreenState == 2 &&
+            activeSessions.isNotEmpty() &&
+            "study_hub_session_menu" !in (seenInAppTipGroups ?: emptySet())
+
+        val treeSessionCoachTipController = if (showTreeSessionTip) {
+            net.ericclark.studiare.screens.UI_Components.CoachTipController(
+                steps = listOf(
+                    net.ericclark.studiare.screens.UI_Components.CoachTipStep(
+                        id = "study_hub_session_menu",
+                        title = getText(R.string.tip_study_hub_session_title),
+                        body = getText(R.string.tip_study_hub_session_body)
+                    )
+                ),
+                activeStepIndex = 0,
+                onPrevious = {},
+                onNext = { viewModel.markInAppTipGroupSeen("study_hub_session_menu") },
+                onDismissAll = { viewModel.dismissAllInAppTips() },
+                onDismissOutside = { viewModel.markInAppTipGroupSeen("study_hub_session_menu") }
             )
         } else null
 
@@ -990,53 +1098,89 @@ fun DeckListScreen(
             }
         }
     ) { padding ->
-        // The merged Options sheet - Home's own sort always, the active pane's sort when one is
-        // open (labeled per PaneChrome.sortTabLabel), and one Shortcuts tab covering both
-        // screens' bindings. Built here (rather than per-column) since it's one sheet shared by
-        // the whole screen, opened by the one button in the app bar above.
+        // The merged Options sheet - shows only the tabs relevant to what is currently visible on
+        // screen (Decks/Sets vs Study Hub/Sessions). Always exposes a single "Sort" tab; when both
+        // Decks and Study Hub are visible side by side in 2-column mode, a ConnectedButtonGroup at
+        // the top of the Sort tab switches between Decks and Sessions sort.
         run {
             val paneStackForSheet by viewModel.paneStack.collectAsState()
+            val topPane = paneStackForSheet.lastOrNull()
             val paneOpen = paneStackForSheet.size > 1
-            val homeTab = net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
-                id = "home",
-                icon = Icons.Default.Sort,
-                label = getText(R.string.home_sort_tab_label),
-                content = deckSortContent
-            )
+            val decksVisible = !paneOpen || showSplitColumns
+            val setsVisible = paneOpen && topPane is net.ericclark.studiare.PaneDestination.SetManager
+            val sessionsVisible = paneOpen && topPane is net.ericclark.studiare.PaneDestination.StudyModeSelection
+            val decksOrSetsVisible = decksVisible || setsVisible
             val paneSortContent = activePaneChrome.sortContent
-            val paneTab = if (paneOpen && paneSortContent != null) {
+            val hasDecksSort = decksOrSetsVisible
+            val hasSessionsSort = sessionsVisible && paneSortContent != null
+
+            // When both Decks and Study Hub are visible side by side in 2-column mode, default the
+            // Sort tab's gate to Sessions (1) whenever Study Hub opens in column 2.
+            var selectedSortDomain by rememberSaveable { mutableIntStateOf(1) }
+            LaunchedEffect(sessionsVisible) {
+                if (sessionsVisible) selectedSortDomain = 1
+            }
+
+            val sortTab = if (hasDecksSort || hasSessionsSort) {
                 net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
-                    id = "pane",
+                    id = "sort",
                     icon = Icons.Default.Sort,
-                    label = activePaneChrome.sortTabLabel,
-                    content = paneSortContent
+                    label = getText(R.string.sort_shortcuts_sheet_tab_sort),
+                    content = {
+                        when {
+                            hasDecksSort && hasSessionsSort -> {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    ConnectedButtonGroup(
+                                        items = listOf(0, 1),
+                                        selected = selectedSortDomain,
+                                        onSelected = { selectedSortDomain = it },
+                                        labelFor = { domain ->
+                                            if (domain == 0) getText(R.string.decks)
+                                            else getText(R.string.sort_section_cards)
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(Modifier.height(dimensions.spacingMedium))
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                    Spacer(Modifier.height(dimensions.spacingMedium))
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        AnimatedContent(
+                                            targetState = selectedSortDomain,
+                                            transitionSpec = {
+                                                fadeIn(animationSpec = tween(200)) togetherWith fadeOut(animationSpec = tween(150))
+                                            },
+                                            label = "mergedSortDomainContent"
+                                        ) { domain ->
+                                            if (domain == 0) deckSortContent() else paneSortContent()
+                                        }
+                                    }
+                                }
+                            }
+                            hasSessionsSort -> paneSortContent()
+                            else -> deckSortContent()
+                        }
+                    }
                 )
             } else null
-            val layoutTab = net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
-                id = "layout",
-                icon = Icons.Default.ViewQuilt,
-                label = getText(R.string.layout_header),
-                content = {
+
+            val layoutTab = if (decksOrSetsVisible) {
+                net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
+                    id = "layout",
+                    icon = Icons.Default.ViewQuilt,
+                    label = getText(R.string.layout_header),
+                    content = {
                     val canUseHorizontalTree = windowWidthSizeClass >= WindowWidthSizeClass.Expanded
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
+                            .verticalScroll(rememberScrollState())
                     ) {
                         // Home View picker: Tiles vs Tree — gates the controls below.
-                        Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                            Text(
-                                text = getText(R.string.home_view),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = getText(R.string.home_view_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        net.ericclark.studiare.screens.UI_Components.SideSheetSection(
+                            title = getText(R.string.home_view),
+                            description = getText(R.string.home_view_desc),
+                            showDivider = true
+                        ) {
                             ConnectedButtonGroup(
                                 items = listOf(DeckViewMode.GRID, DeckViewMode.TREE),
                                 selected = currentViewMode,
@@ -1065,8 +1209,6 @@ fun DeckListScreen(
                             )
                         }
 
-                        HorizontalDivider()
-
                         AnimatedContent(
                             targetState = currentViewMode,
                             transitionSpec = {
@@ -1075,20 +1217,14 @@ fun DeckListScreen(
                             label = "homeSideSheetLayoutGatedControls"
                         ) { selectedViewMode ->
                             if (selectedViewMode == DeckViewMode.GRID) {
-                                Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)) {
+                                val showColumnLayout = canSplitColumns && savedStop != null
+                                Column(modifier = Modifier.fillMaxWidth()) {
                                     // Display Sets (Tiles-only)
-                                    Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                                        Text(
-                                            text = getText(R.string.display_sets),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = getText(R.string.display_sets_desc),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                    net.ericclark.studiare.screens.UI_Components.SideSheetSection(
+                                        title = getText(R.string.display_sets),
+                                        description = getText(R.string.display_sets_desc),
+                                        showDivider = showColumnLayout
+                                    ) {
                                         ConnectedButtonGroup(
                                             items = listOf(
                                                 DeckSetsDisplayMode.OFF,
@@ -1105,20 +1241,12 @@ fun DeckListScreen(
                                     }
 
                                     // Column Layout (Tiles-only, desktop widths where a split fits)
-                                    if (canSplitColumns && savedStop != null) {
-                                        HorizontalDivider()
-                                        Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                                            Text(
-                                                text = getText(R.string.decks_column_layout_title),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Text(
-                                                text = getText(R.string.decks_column_layout_desc),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                    if (showColumnLayout) {
+                                        net.ericclark.studiare.screens.UI_Components.SideSheetSection(
+                                            title = getText(R.string.decks_column_layout_title),
+                                            description = getText(R.string.decks_column_layout_desc),
+                                            showDivider = false
+                                        ) {
                                             net.ericclark.studiare.screens.UI_Components.ColumnLayoutSnapPicker(
                                                 snapStops = column1SnapWidths,
                                                 screenWidth = screenWidth,
@@ -1148,18 +1276,11 @@ fun DeckListScreen(
                                 } else {
                                     listOf(TreeLayoutMode.VERTICAL, TreeLayoutMode.PANES)
                                 }
-                                Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                                    Text(
-                                        text = getText(R.string.tree_layout),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = getText(R.string.tree_layout_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                net.ericclark.studiare.screens.UI_Components.SideSheetSection(
+                                    title = getText(R.string.tree_layout),
+                                    description = getText(R.string.tree_layout_desc),
+                                    showDivider = false
+                                ) {
                                     ConnectedButtonGroup(
                                         items = treeOptions,
                                         selected = resolvedTreeLayoutMode,
@@ -1200,16 +1321,23 @@ fun DeckListScreen(
                         }
                     }
                 }
-            )
+                )
+            } else null
             val shortcutsTab = net.ericclark.studiare.screens.UI_Components.SideSheetTabSpec(
                 id = "shortcuts",
                 icon = Icons.Default.Keyboard,
                 label = getText(R.string.session_sheet_tab_keyboard),
                 content = {
+                    val primaryScreen = if (decksVisible) ShortcutScreen.DECKS else activePaneChrome.screenId
+                    val extraScreens = if (decksVisible && paneOpen && activePaneChrome.screenId != ShortcutScreen.DECKS) {
+                        listOf(activePaneChrome.screenId)
+                    } else {
+                        emptyList()
+                    }
                     KeyboardShortcutsContent(
                         viewModel = viewModel,
-                        currentScreen = ShortcutScreen.DECKS,
-                        extraScreens = if (paneTab != null) listOf(activePaneChrome.screenId) else emptyList(),
+                        currentScreen = primaryScreen,
+                        extraScreens = extraScreens,
                         listMaxHeight = 2000.dp
                     )
                 }
@@ -1217,7 +1345,7 @@ fun DeckListScreen(
             net.ericclark.studiare.screens.UI_Components.ModalOptionsSheet(
                 isOpen = optionsSheetOpen,
                 onDismiss = { optionsSheetOpen = false },
-                tabs = listOfNotNull(layoutTab, homeTab, paneTab, shortcutsTab)
+                tabs = listOfNotNull(layoutTab, sortTab, shortcutsTab)
             )
         }
 
@@ -1274,41 +1402,8 @@ fun DeckListScreen(
             //   2. Empty state — fades independently of the other layers.
             //   3. Loading indicator — starts opaque, fades OUT with EnterTransition.None so it
             //                   can never accidentally flash back in on recomposition.
-
-            // Deck tiles decide which of two text styles their name renders at (see
-            // DeckListItem's own nameStyle logic) by measuring against their real, laid-out
-            // width — that measurement only lands a frame or two after a tile's very first
-            // composition, same as any BoxWithConstraints-driven decision. Every tile that was
-            // hidden behind the loading indicator already had that frame or two to settle while
-            // invisible (deckGroups being non-empty is exactly what first gives them real content
-            // to measure), but a *returning* visit to this screen skips the loading indicator
-            // entirely (stableScreenState seeds straight to 2 from already-cached data, see its
-            // own comment below) — so those tiles' settling was instead happening in full view,
-            // visibly resizing/reflowing a beat after the screen appeared. Holding Layer 1's
-            // reveal back by a couple of frames after it would otherwise show covers that
-            // settling window the same way the loading indicator already covers the cold-start
-            // case, regardless of which visit type this is.
-            val layer1WouldBeVisible = stableScreenState != 1 && layer1CompositionReady
-            var deckTilesSettled by remember { mutableStateOf(false) }
-            LaunchedEffect(layer1WouldBeVisible) {
-                if (layer1WouldBeVisible) {
-                    withFrameNanos { }
-                    withFrameNanos { }
-                    deckTilesSettled = true
-                    // Only meaningful the first time (a cold launch) — MainActivity's splash
-                    // screen has already dismissed on every later visit, so this is a no-op then.
-                    viewModel.decksScreenContentReady = true
-                } else {
-                    deckTilesSettled = false
-                    // stableScreenState == 1 means confirmed-empty (Layer 2, not Layer 1, is what
-                    // will show) — deckTilesSettled above never fires in that case since there are
-                    // no tiles, so this would otherwise hold the splash on screen forever for a
-                    // user with zero decks.
-                    if (stableScreenState == 1) {
-                        viewModel.decksScreenContentReady = true
-                    }
-                }
-            }
+            // (layer1WouldBeVisible / deckTilesSettled / decksScreenContentReady are hoisted above
+            // BoxWithConstraints & Scaffold so they aren't gated behind SubcomposeLayout.)
 
             Box(modifier = Modifier.fillMaxSize()) {
 
@@ -1455,20 +1550,33 @@ fun DeckListScreen(
                                                     coachTipController = homeCoachTipController
                                                 )
                                             } else {
+                                                // Map every parent deck/set id (at any nesting depth) to its sorted child set ids
+                                                // using the same comparator as root decks and Set Manager so depth >= 2 sub-sets
+                                                // also respect deckSortMode and showPinnedDecksFirst.
+                                                val allOrderedSetIds = remember(allDecksWithCards, deckSortMode, showPinnedDecksFirst) {
+                                                    val comparator = viewModel.getDeckComparator(deckSortMode, showPinnedDecksFirst)
+                                                    allDecksWithCards
+                                                        .filter { it.deck.parentDeckId != null }
+                                                        .map { DeckSummary(it.deck, it.cards.size) }
+                                                        .groupBy { it.deck.parentDeckId!! }
+                                                        .mapValues { (_, children) -> children.sortedWith(comparator).map { it.deck.id } }
+                                                }
                                                 DeckHierarchyTree(
                                                     decks = allDecksWithCards,
                                                     sessions = activeSessions,
-                                                    isLoading = viewModel.isLoading,
                                                     navController = navController,
                                                     viewModel = viewModel,
-                                                    onNavigateAction = { },
                                                     orderedRootIds = deckGroups.map { it.first.deck.id },
-                                                    orderedSetIds = deckGroups.associate { (main, sets) -> main.deck.id to sets.map { it.deck.id } },
+                                                    orderedSetIds = allOrderedSetIds,
                                                     layoutMode = resolvedTreeLayoutMode,
                                                     userInitiatedLayoutChange = userInitiatedTreeLayoutChange,
                                                     selection = selection,
                                                     snackbarHostState = snackbarHostState,
-                                                    onBackupData = { showExportDialog = true }
+                                                    snackbarScope = coroutineScope,
+                                                    blockBackNavigation = fabMenuExpanded,
+                                                    onBackupData = { showExportDialog = true },
+                                                    coachTipController = homeCoachTipController,
+                                                    sessionCoachTipController = treeSessionCoachTipController
                                                 )
                                             }
                                         }
@@ -1488,167 +1596,241 @@ fun DeckListScreen(
                                         }
 
                                         if (selection.inSelectionMode) {
-                                            // Grid only ever shows (and lets you select) a deck plus
-                                            // its own immediate sets, so deckGroups' flatten is the
-                                            // right "visible" scope there. Tree can select a set
-                                            // nested arbitrarily deep, which deckGroups doesn't cover
-                                            // at all — using the full collection here isn't just a
-                                            // nicer Select All scope, it's required so a selected
-                                            // deep-nested id actually resolves to a Deck for
-                                            // pin/delete instead of silently doing nothing.
-                                            val allVisibleDeckSummaries = remember(deckGroups, allDecksWithCards, currentViewMode) {
+                                            // Grid shows a deck plus its immediate sets, while Tree can
+                                            // show sets nested arbitrarily deep — either way, scope
+                                            // Select All, SelectionCountTile, and AdvancedSelectionDialog
+                                            // to the currently selected collection (root decks in
+                                            // deckGroups + all of their nested descendants).
+                                            val collectionScopedDecksWithCards = remember(deckGroups, allDecksWithCards) {
+                                                val rootIds = deckGroups.map { it.first.deck.id }.toSet()
+                                                filterDecksInRootCollection(allDecksWithCards, rootIds)
+                                            }
+                                            val allVisibleDeckSummaries = remember(deckGroups, collectionScopedDecksWithCards, currentViewMode) {
                                                 if (currentViewMode == DeckViewMode.TREE) {
-                                                    allDecksWithCards.map { DeckSummary(it.deck, it.cards.size) }
+                                                    collectionScopedDecksWithCards.map { DeckSummary(it.deck, it.cards.size) }
                                                 } else {
                                                     deckGroups.flatMap { (main, sets) -> listOf(main) + sets }
                                                 }
                                             }
                                             // Resolves the current selection against the *full* deck
-                                            // collection, not just allVisibleDeckSummaries (which is
-                                            // Grid-scoped) — needed so an item picked via the
-                                            // Advanced Selection dialog (which can reach arbitrarily
-                                            // deep-nested sets regardless of the current view) still
-                                            // resolves correctly for Pin/Unpin/Delete.
+                                            // collection so an item picked via Advanced Selection or a
+                                            // deep set always resolves cleanly for Pin/Unpin/Delete.
                                             val resolvedSelectedDecks = remember(selection.selected, allDecksWithCards) {
                                                 allDecksWithCards.filter { it.deck.id in selection.selected }
                                                     .map { DeckSummary(it.deck, it.cards.size) }
                                             }
-                                            // Tree-only: sessions use "session-<id>" selection keys (see
-                                            // DeckHierarchyTree's session cards). A selection made entirely of
-                                            // those keys gets Study Hub's own session action set
-                                            // (StudyScreens.kt:804-872) instead of the deck/set actions below —
-                                            // there's no single "all visible sessions" scope on this screen the
-                                            // way Study Hub has per-deck, so unlike deck/set selection this
-                                            // doesn't offer a Select All of its own.
+                                            // Tree-only: sessions use "session-<id>" selection keys.
                                             val selectedSessions = remember(selection.selected, activeSessions) {
                                                 activeSessions.filter { "session-${it.id}" in selection.selected }
                                             }
                                             val onlySessionsSelected = selection.selected.isNotEmpty() &&
                                                 selectedSessions.size == selection.selected.size
-                                            val cardActions = if (onlySessionsSelected) remember(selectedSessions) {
-                                                listOf(
-                                                    net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                                        id = "copy",
-                                                        icon = Icons.Default.ContentCopy,
-                                                        label = getText(context, R.string.copy),
-                                                        onClick = { selectedSessions.forEach { viewModel.copySession(it) }; selection.exit() }
-                                                    ),
-                                                    net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                                        id = "restart",
-                                                        icon = Icons.Default.RestartAlt,
-                                                        label = getText(context, R.string.restart),
-                                                        onClick = { showBulkRestartSessionsDialog = selectedSessions }
-                                                    ),
-                                                    if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedSessions) { it.isPinned }) {
+                                            val isMixedSelection = resolvedSelectedDecks.isNotEmpty() &&
+                                                selectedSessions.isNotEmpty()
+
+                                            fun pinSessionWithDefaultName(session: net.ericclark.studiare.data.ActiveSession) {
+                                                val deckName = allDecksWithCards.find { it.deck.id == session.deckId }?.deck?.name.orEmpty()
+                                                val pinName = session.name?.takeIf { it.isNotBlank() }
+                                                    ?: net.ericclark.studiare.screens.UI_Components.defaultSessionPinName(context, session.mode, deckName)
+                                                viewModel.pinSession(session, pinName)
+                                            }
+
+                                            val cardActions = when {
+                                                onlySessionsSelected -> remember(selectedSessions, allDecksWithCards) {
+                                                    listOf(
                                                         net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                                            id = "unpin",
-                                                            icon = Icons.Outlined.PushPin,
-                                                            label = getText(context, R.string.unpin),
-                                                            onClick = { selectedSessions.forEach { viewModel.unpinSession(it) }; selection.exit() }
-                                                        )
-                                                    } else {
-                                                        net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                                            id = "pin",
-                                                            icon = Icons.Default.PushPin,
-                                                            label = getText(context, R.string.pin),
-                                                            onClick = { selectedSessions.forEach { viewModel.pinSession(it, it.name ?: "") } }
-                                                        )
-                                                    },
-                                                    net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                                        id = "delete",
-                                                        icon = Icons.Default.Delete,
-                                                        label = getText(context, R.string.delete),
-                                                        isDestructive = true,
-                                                        onClick = { showBulkDeleteSessionsDialog = selectedSessions }
-                                                    )
-                                                )
-                                            } else remember(selection.selected, allVisibleDeckSummaries, resolvedSelectedDecks) {
-                                                val selectAll = net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                                    id = "selectAll",
-                                                    icon = Icons.Default.SelectAll,
-                                                    label = getText(context, R.string.select_all),
-                                                    onClick = { selection.toggleAllWithin(allVisibleDeckSummaries.map { it.deck.id }.toSet()) }
-                                                )
-                                                val advancedSelection = net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                                    id = "advancedSelection",
-                                                    icon = Icons.Default.AccountTree,
-                                                    label = getText(context, R.string.advanced_selection),
-                                                    onClick = { showAdvancedSelectionDialog = true }
-                                                )
-                                                val clone = net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                                    id = "clone",
-                                                    icon = Icons.Default.ContentCopy,
-                                                    label = getText(context, R.string.clone),
-                                                    onClick = {
-                                                        viewModel.cloneDecksForSelection(selection.selected.toList())
-                                                        selection.exit()
-                                                    }
-                                                )
-                                                val merge = net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                                    id = "merge",
-                                                    icon = Icons.Default.CallMerge,
-                                                    label = getText(context, R.string.merge),
-                                                    onClick = {
-                                                        val ids = selection.selected.toList()
-                                                        viewModel.mergeDecks(
-                                                            selectedIds = ids,
-                                                            onMerged = { survivorId ->
-                                                                selection.exit()
-                                                                navController.navigate("deckEditor?deckId=$survivorId&cameFromMerge=true")
-                                                            },
-                                                            onError = { message -> Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
-                                                        )
-                                                    }
-                                                )
-                                                if (selection.selected.isEmpty()) {
-                                                    listOf(advancedSelection, selectAll)
-                                                } else {
-                                                    val canMerge = selection.selected.size >= 2 &&
-                                                        resolvedSelectedDecks.map { it.deck.parentDeckId }.distinct().size == 1
-                                                    val cloneMerge = listOfNotNull(clone, merge.takeIf { canMerge })
-                                                    val pinAction = if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(resolvedSelectedDecks) { it.deck.isPinned }) {
-                                                        net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                                            id = "unpin",
-                                                            icon = Icons.Outlined.PushPin,
-                                                            label = getText(context, R.string.unpin),
-                                                            onClick = {
-                                                                resolvedSelectedDecks.forEach { viewModel.setDeckPinned(it.deck, false) }
-                                                            }
-                                                        )
-                                                    } else {
-                                                        net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                                            id = "pin",
-                                                            icon = Icons.Filled.PushPin,
-                                                            label = getText(context, R.string.pin),
-                                                            onClick = {
-                                                                resolvedSelectedDecks.forEach { viewModel.setDeckPinned(it.deck, true) }
-                                                            }
-                                                        )
-                                                    }
-                                                    val others = listOf(
-                                                        pinAction,
-                                                        net.ericclark.studiare.screens.UI_Components.SelectionAction(
-                                                            id = "edit",
-                                                            icon = Icons.Default.Edit,
-                                                            label = getText(context, R.string.edit),
-                                                            onClick = {
-                                                                val targetId = selection.selected.firstOrNull()
-                                                                selection.exit()
-                                                                if (targetId != null) navController.navigate(viewModel.deckEditRoute(targetId))
-                                                            }
+                                                            id = "copy",
+                                                            icon = Icons.Default.ContentCopy,
+                                                            label = getText(context, R.string.copy),
+                                                            onClick = { selectedSessions.forEach { viewModel.copySession(it) }; selection.exit() }
                                                         ),
+                                                        net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                            id = "restart",
+                                                            icon = Icons.Default.RestartAlt,
+                                                            label = getText(context, R.string.restart),
+                                                            onClick = { showBulkRestartSessionsDialog = selectedSessions }
+                                                        ),
+                                                        if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedSessions) { it.isPinned }) {
+                                                            net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                                id = "unpin",
+                                                                icon = Icons.Outlined.PushPin,
+                                                                label = getText(context, R.string.unpin),
+                                                                onClick = { selectedSessions.forEach { viewModel.unpinSession(it) } }
+                                                            )
+                                                        } else {
+                                                            net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                                id = "pin",
+                                                                icon = Icons.Default.PushPin,
+                                                                label = getText(context, R.string.pin),
+                                                                onClick = {
+                                                                    val single = selectedSessions.singleOrNull()
+                                                                    if (single != null && single.name.isNullOrBlank()) {
+                                                                        sessionToPinFromSelection = single
+                                                                    } else {
+                                                                        selectedSessions.forEach { pinSessionWithDefaultName(it) }
+                                                                    }
+                                                                }
+                                                            )
+                                                        },
                                                         net.ericclark.studiare.screens.UI_Components.SelectionAction(
                                                             id = "delete",
                                                             icon = Icons.Default.Delete,
                                                             label = getText(context, R.string.delete),
                                                             isDestructive = true,
-                                                            onClick = {
-                                                                showBulkDeleteDialog = resolvedSelectedDecks
-                                                            }
+                                                            onClick = { showBulkDeleteSessionsDialog = selectedSessions }
                                                         )
                                                     )
-                                                    listOf(advancedSelection) + cloneMerge + others.filter { it.id != "edit" || selection.selected.size == 1 } + selectAll
                                                 }
+                                                isMixedSelection -> remember(resolvedSelectedDecks, selectedSessions, allDecksWithCards) {
+                                                    val allPinned =
+                                                        net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(resolvedSelectedDecks) { it.deck.isPinned } &&
+                                                            net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(selectedSessions) { it.isPinned }
+                                                    listOf(
+                                                        if (allPinned) {
+                                                            net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                                id = "unpin",
+                                                                icon = Icons.Outlined.PushPin,
+                                                                label = getText(context, R.string.unpin),
+                                                                onClick = {
+                                                                    resolvedSelectedDecks.forEach { viewModel.setDeckPinned(it.deck, false) }
+                                                                    selectedSessions.forEach { viewModel.unpinSession(it) }
+                                                                }
+                                                            )
+                                                        } else {
+                                                            net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                                id = "pin",
+                                                                icon = Icons.Filled.PushPin,
+                                                                label = getText(context, R.string.pin),
+                                                                onClick = {
+                                                                    resolvedSelectedDecks.forEach { viewModel.setDeckPinned(it.deck, true) }
+                                                                    selectedSessions.forEach { pinSessionWithDefaultName(it) }
+                                                                }
+                                                            )
+                                                        },
+                                                        net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                            id = "delete",
+                                                            icon = Icons.Default.Delete,
+                                                            label = getText(context, R.string.delete),
+                                                            isDestructive = true,
+                                                            onClick = { showBulkDeleteMixedDialog = resolvedSelectedDecks to selectedSessions }
+                                                        )
+                                                    )
+                                                }
+                                                else -> remember(selection.selected, allVisibleDeckSummaries, resolvedSelectedDecks) {
+                                                    val selectedDeckIds = resolvedSelectedDecks.map { it.deck.id }
+                                                    val selectAll = net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                        id = "selectAll",
+                                                        icon = Icons.Default.SelectAll,
+                                                        label = getText(context, R.string.select_all),
+                                                        onClick = { selection.toggleAllWithin(allVisibleDeckSummaries.map { it.deck.id }.toSet()) }
+                                                    )
+                                                    val advancedSelection = net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                        id = "advancedSelection",
+                                                        icon = Icons.Default.AccountTree,
+                                                        label = getText(context, R.string.advanced_selection),
+                                                        onClick = { showAdvancedSelectionDialog = true }
+                                                    )
+                                                    val clone = net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                        id = "clone",
+                                                        icon = Icons.Default.ContentCopy,
+                                                        label = getText(context, R.string.clone),
+                                                        onClick = {
+                                                            viewModel.cloneDecksForSelection(selectedDeckIds)
+                                                            selection.exit()
+                                                        }
+                                                    )
+                                                    val merge = net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                        id = "merge",
+                                                        icon = Icons.Default.CallMerge,
+                                                        label = getText(context, R.string.merge),
+                                                        onClick = {
+                                                            viewModel.mergeDecks(
+                                                                selectedIds = selectedDeckIds,
+                                                                onMerged = { survivorId ->
+                                                                    selection.exit()
+                                                                    navController.navigate("deckEditor?deckId=$survivorId&cameFromMerge=true")
+                                                                },
+                                                                onError = { message -> Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
+                                                            )
+                                                        }
+                                                    )
+                                                    if (resolvedSelectedDecks.isEmpty()) {
+                                                        listOf(advancedSelection, selectAll)
+                                                    } else {
+                                                        val canMerge = resolvedSelectedDecks.size >= 2 &&
+                                                            resolvedSelectedDecks.map { it.deck.parentDeckId }.distinct().size == 1
+                                                        val cloneMerge = listOfNotNull(clone, merge.takeIf { canMerge })
+                                                        val pinAction = if (net.ericclark.studiare.screens.UI_Components.allSelectedHaveAttribute(resolvedSelectedDecks) { it.deck.isPinned }) {
+                                                            net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                                id = "unpin",
+                                                                icon = Icons.Outlined.PushPin,
+                                                                label = getText(context, R.string.unpin),
+                                                                onClick = {
+                                                                    resolvedSelectedDecks.forEach { viewModel.setDeckPinned(it.deck, false) }
+                                                                }
+                                                            )
+                                                        } else {
+                                                            net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                                id = "pin",
+                                                                icon = Icons.Filled.PushPin,
+                                                                label = getText(context, R.string.pin),
+                                                                onClick = {
+                                                                    resolvedSelectedDecks.forEach { viewModel.setDeckPinned(it.deck, true) }
+                                                                }
+                                                            )
+                                                        }
+                                                        val others = listOf(
+                                                            pinAction,
+                                                            net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                                id = "edit",
+                                                                icon = Icons.Default.Edit,
+                                                                label = getText(context, R.string.edit),
+                                                                onClick = {
+                                                                    val target = resolvedSelectedDecks.singleOrNull()
+                                                                    selection.exit()
+                                                                    if (target != null) {
+                                                                        if (target.deck.parentDeckId == null) {
+                                                                            navController.navigate(viewModel.deckEditRoute(target.deck.id))
+                                                                        } else {
+                                                                            setToEditFromSelection = target
+                                                                        }
+                                                                    }
+                                                                }
+                                                            ),
+                                                            net.ericclark.studiare.screens.UI_Components.SelectionAction(
+                                                                id = "delete",
+                                                                icon = Icons.Default.Delete,
+                                                                label = getText(context, R.string.delete),
+                                                                isDestructive = true,
+                                                                onClick = {
+                                                                    showBulkDeleteDialog = resolvedSelectedDecks
+                                                                }
+                                                            )
+                                                        )
+                                                        listOf(advancedSelection) + cloneMerge + others.filter { it.id != "edit" || resolvedSelectedDecks.size == 1 } + selectAll
+                                                    }
+                                                }
+                                            }
+                                            val selectionTotalCount: Int? = when {
+                                                isMixedSelection -> null
+                                                onlySessionsSelected -> {
+                                                    val maxVisiblePanes = net.ericclark.studiare.screens.UI_Components.computeMaxVisibleTreePanes(
+                                                        availableWidth = availableWidth,
+                                                        deckTileWidth = dimensions.deckTileWidth,
+                                                        isCompactWidth = windowWidthSizeClass == WindowWidthSizeClass.Compact
+                                                    )
+                                                    val visibleSessionDeckIds = net.ericclark.studiare.screens.UI_Components.computeVisibleTreeSessionDeckIds(
+                                                        layoutMode = resolvedTreeLayoutMode,
+                                                        collectionScopedDecks = collectionScopedDecksWithCards,
+                                                        expandedNodeIds = viewModel.treeExpandedNodeIds.toSet(),
+                                                        selectedPath = viewModel.treeSelectedPath.toList(),
+                                                        maxVisiblePanes = maxVisiblePanes
+                                                    )
+                                                    activeSessions
+                                                        .count { it.deckId in visibleSessionDeckIds }
+                                                        .coerceAtLeast(selectedSessions.size)
+                                                }
+                                                else -> allVisibleDeckSummaries.size
                                             }
                                             Row(
                                                 modifier = Modifier
@@ -1672,14 +1854,14 @@ fun DeckListScreen(
                                                     }
                                                     net.ericclark.studiare.screens.UI_Components.SelectionCountTile(
                                                         selectedCount = selection.selected.size,
-                                                        totalCount = allVisibleDeckSummaries.size,
+                                                        totalCount = selectionTotalCount,
                                                         modifier = Modifier.align(Alignment.TopCenter).offset(y = (-32).dp)
                                                     )
                                                 }
                                             }
                                             if (showAdvancedSelectionDialog) {
                                                 net.ericclark.studiare.screens.Dialogs.AdvancedSelectionDialog(
-                                                    decks = allDecksWithCards,
+                                                    decks = collectionScopedDecksWithCards,
                                                     selection = selection,
                                                     actions = cardActions,
                                                     onDismiss = { showAdvancedSelectionDialog = false }
@@ -1812,7 +1994,8 @@ fun DeckListScreen(
                                             onChromeChanged = { chrome ->
                                                 if (isActivePane) activePaneChrome =
                                                     chrome
-                                            }
+                                            },
+                                            availableWidth = availableWidth
                                         )
                                     }
                                 }
@@ -2176,8 +2359,7 @@ fun DeckListScreen(
                     ),
                     label = "loadingFade"
                 )
-                // Tree view draws its own loading indicator, so this one is grid-only.
-                if (loadingAlpha > 0f && currentViewMode == DeckViewMode.GRID) {
+                if (loadingAlpha > 0f) {
                     DelayedLoadingIndicator(isLoading = stableScreenState == 0, modifier = Modifier.graphicsLayer { alpha = loadingAlpha })
                 }
             }
@@ -2277,6 +2459,68 @@ fun DeckListScreen(
             },
             onDismiss = { showBulkDeleteSessionsDialog = null },
             onBackupData = { showExportDialog = true }
+        )
+    }
+
+    showBulkDeleteMixedDialog?.let { (decksToDelete, sessionsToDelete) ->
+        val totalToDelete = decksToDelete.size + sessionsToDelete.size
+        ConfirmationDialog(
+            title = getText(R.string.delete_items_question),
+            text = stringResource(R.string.delete_decks_confirm_format, totalToDelete),
+            icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+            confirmButtonText = getText(R.string.delete),
+            confirmButtonColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            onBackupData = { showExportDialog = true },
+            onConfirm = {
+                sessionsToDelete.forEach { viewModel.deleteSession(it) }
+                viewModel.deleteDecks(decksToDelete.map { it.deck.id }) { snapshotDecks, snapshotCards ->
+                    coroutineScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = context.getString(R.string.items_deleted_format, totalToDelete),
+                            actionLabel = getText(context, R.string.undo),
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.restoreDeletedDeck(snapshotDecks, snapshotCards)
+                            sessionsToDelete.forEach { viewModel.restoreDeletedSession(it) }
+                        }
+                    }
+                }
+                showBulkDeleteMixedDialog = null
+                selection.exit()
+            },
+            onDismiss = { showBulkDeleteMixedDialog = null }
+        )
+    }
+
+    setToEditFromSelection?.let { summary ->
+        val heavySet = allDecksWithCards.find { it.deck.id == summary.deck.id }
+        val heavyParent = heavySet?.deck?.parentDeckId?.let { parentId ->
+            allDecksWithCards.find { it.deck.id == parentId }
+        }
+        if (heavySet != null && heavyParent != null) {
+            net.ericclark.studiare.screens.Dialogs.ManualSetEditorDialog(
+                navController = navController,
+                parentDeck = heavyParent,
+                setForEditing = heavySet,
+                viewModel = viewModel,
+                onDismiss = { setToEditFromSelection = null }
+            )
+        } else {
+            setToEditFromSelection = null
+        }
+    }
+
+    sessionToPinFromSelection?.let { session ->
+        val deckName = allDecksWithCards.find { it.deck.id == session.deckId }?.deck?.name.orEmpty()
+        net.ericclark.studiare.screens.UI_Components.PinNamingDialog(
+            defaultName = net.ericclark.studiare.screens.UI_Components.defaultSessionPinName(context, session.mode, deckName),
+            onDismiss = { sessionToPinFromSelection = null },
+            onConfirm = { name ->
+                sessionToPinFromSelection = null
+                viewModel.pinSession(session, name)
+            }
         )
     }
 }

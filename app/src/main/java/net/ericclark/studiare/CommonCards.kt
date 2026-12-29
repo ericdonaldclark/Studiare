@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.res.stringResource
+import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import net.ericclark.studiare.data.*
 import androidx.navigation.NavController
@@ -622,19 +623,30 @@ fun BreadcrumbsBar(
     // hardware back button does.
     ancestorDecks: List<Deck>,
     onNavigateHome: () -> Unit,
-    onNavigateToDeck: (String) -> Unit
+    onNavigateToDeck: (String) -> Unit,
+    containerColor: Color = MaterialTheme.colorScheme.surface
 ) {
     val dimensions = LocalStudiareDimensions.current
+    val reducedMotion = LocalReducedMotion.current
     val path = remember(currentDeck, ancestorDecks) { ancestorDecks + currentDeck }
+    val scrollState = rememberScrollState()
+
+    // Keep the active rightmost crumb visible when drilling into deep paths.
+    LaunchedEffect(path.map { it.id }, scrollState.maxValue) {
+        if (scrollState.maxValue > 0 && scrollState.value != scrollState.maxValue) {
+            if (reducedMotion) scrollState.scrollTo(scrollState.maxValue)
+            else scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
 
     Surface(
-        color = MaterialTheme.colorScheme.surface,
+        color = containerColor,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .horizontalScroll(rememberScrollState())
+                .horizontalScroll(scrollState)
                 .padding(horizontal = dimensions.paddingMedium, vertical = 4.dp)
         ) {
             // Home Icon

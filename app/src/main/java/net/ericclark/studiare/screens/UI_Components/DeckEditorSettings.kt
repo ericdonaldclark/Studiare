@@ -308,11 +308,63 @@ fun DeckStats(deckWithCards: DeckWithCards, showTitle: Boolean = true) {
 }
 
 /**
- * The Simple Editor's Sort tab — the deck's own card-order settings (previously the "Card Order"
- * section inline in Deck Settings; see [DeckSettingsContent]'s `showCardOrderSection`), restyled
- * as a list of [SelectableDialogItem]s instead of a dropdown, matching the look of the Decks
- * screen's own Sort tab ([net.ericclark.studiare.screens.Dialogs.DeckSortContent]). Live-apply,
- * same as that one — no Save/Cancel, each tap takes effect immediately.
+ * Standard M3 Expressive sort picker for [DeckSortMode]: Filter Chips for the sort field
+ * (`Alphabetical`, `Date Added`, `Date Modified`, plus optional `Difficulty`) paired with an
+ * `Ascending | Descending` [ConnectedButtonGroup]. Maps 1-to-1 onto [DeckSortMode] with zero
+ * persistence changes, matching [TileSortRow] and [TreeSessionSortSection].
+ */
+@Composable
+fun DeckSortPicker(
+    sortMode: DeckSortMode,
+    onSortModeChange: (DeckSortMode) -> Unit,
+    includeDifficulty: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val dimensions = LocalStudiareDimensions.current
+    val fields = remember(includeDifficulty) {
+        if (includeDifficulty) {
+            listOf(
+                DeckSortField.ALPHABETICAL,
+                DeckSortField.DATE_ADDED,
+                DeckSortField.DATE_MODIFIED,
+                DeckSortField.DIFFICULTY
+            )
+        } else {
+            listOf(
+                DeckSortField.ALPHABETICAL,
+                DeckSortField.DATE_ADDED,
+                DeckSortField.DATE_MODIFIED
+            )
+        }
+    }
+    val (rawField, direction) = sortMode.toFieldAndDirection()
+    val selectedField = if (rawField in fields) rawField else DeckSortField.ALPHABETICAL
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+    ) {
+        TypedChipGrid(
+            items = fields,
+            selected = selectedField,
+            labelFor = { it.asString() },
+            onSelected = { newField -> onSortModeChange(deckSortModeOf(newField, direction)) },
+            showCheckmarkWhenSelected = true
+        )
+        ConnectedButtonGroup(
+            items = listOf(Direction.ASC, Direction.DESC),
+            selected = direction,
+            onSelected = { newDir -> onSortModeChange(deckSortModeOf(selectedField, newDir)) },
+            labelFor = { if (it == Direction.ASC) getText(R.string.ascending) else getText(R.string.descending) },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+/**
+ * The Simple & Bulk Editors' Sort tab — the deck's own card-order settings, rendered with the
+ * app-standard [DeckSortPicker] (Filter Chips + Ascending/Descending Connected Button Group).
+ * Live-apply: each tap takes effect immediately.
  */
 @Composable
 fun DeckCardOrderContent(
@@ -321,23 +373,28 @@ fun DeckCardOrderContent(
     onSortModeSelected: (DeckSortMode) -> Unit,
     onSortPinnedCardsFirstChange: (Boolean) -> Unit
 ) {
-    val dimensions = LocalStudiareDimensions.current
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(bottom = dimensions.spacingMedium)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+    ) {
+        SideSheetSection(
+            title = stringResource(R.string.sort_card_order),
+            description = getText(R.string.sort_card_order_explainer),
+            showDivider = false
         ) {
-            Text(getText(R.string.show_pinned_cards_first), modifier = Modifier.weight(1f))
-            StudiareSwitch(checked = sortPinnedCardsFirst, onCheckedChange = onSortPinnedCardsFirstChange)
-        }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-            items(DeckSortMode.entries) { mode ->
-                SelectableDialogItem(
-                    text = mode.asString(),
-                    isSelected = mode == currentSortMode,
-                    onClick = { onSortModeSelected(mode) }
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            ) {
+                Text(getText(R.string.show_pinned_cards_first), modifier = Modifier.weight(1f))
+                StudiareSwitch(checked = sortPinnedCardsFirst, onCheckedChange = onSortPinnedCardsFirstChange)
             }
+            DeckSortPicker(
+                sortMode = currentSortMode,
+                onSortModeChange = onSortModeSelected,
+                includeDifficulty = true
+            )
         }
     }
 }
@@ -534,13 +591,10 @@ fun DeckSettingsContent(
 
                 val sectionsContent: @Composable () -> Unit = {
                     if (onRevertMerge != null) {
-                        DialogSection(title = getText(R.string.revert_merge_section_title), contentTopSpacing = 0.dp, titleColor = MaterialTheme.colorScheme.primary) {
-                            Text(
-                                getText(R.string.revert_merge_message),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(dimensions.spacingSmall))
+                        SideSheetSection(
+                            title = getText(R.string.revert_merge_section_title),
+                            description = getText(R.string.revert_merge_message)
+                        ) {
                             FilledTonalButton(
                                 onClick = onRevertMerge,
                                 modifier = Modifier.fillMaxWidth(),
@@ -556,14 +610,11 @@ fun DeckSettingsContent(
                     }
 
                     // Deck Name Section
-                    Column(modifier = trackSection("deckName")) {
-                    DialogSection(title = getText(R.string.deck_name), contentTopSpacing = 0.dp, titleColor = MaterialTheme.colorScheme.primary) {
-                        Text(
-                            getText(R.string.deck_name_explainer),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(dimensions.spacingSmall))
+                    SideSheetSection(
+                        title = getText(R.string.deck_name),
+                        description = getText(R.string.deck_name_explainer),
+                        modifier = trackSection("deckName")
+                    ) {
                         OutlinedTextField(
                             value = deckName,
                             onValueChange = { deckName = it },
@@ -572,47 +623,38 @@ fun DeckSettingsContent(
                             shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                         )
                     }
-                    }
 
                     // Sorting Section (Card Order) - moved into its own Sort tab
                     // ([DeckCardOrderContent]) on the Simple Editor's side sheet, so this inline
                     // version only renders for the standalone dialog (Bulk Editor).
                     if (showCardOrderSection) {
-                    Column(modifier = trackSection("cardOrder")) {
-                    DialogSection(title = stringResource(R.string.sort_card_order), contentTopSpacing = 0.dp, titleColor = MaterialTheme.colorScheme.primary) {
-                        Text(
-                            getText(R.string.sort_card_order_explainer),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(dimensions.spacingSmall))
-                        ExpressiveDropdownMenuField(
-                            options = DeckSortMode.entries,
-                            selectedOption = sortType,
-                            optionLabel = { it.asString() },
-                            onSelect = { sortType = it }
-                        )
-                        Spacer(Modifier.height(dimensions.spacingSmall))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth()
+                        SideSheetSection(
+                            title = stringResource(R.string.sort_card_order),
+                            description = getText(R.string.sort_card_order_explainer),
+                            modifier = trackSection("cardOrder")
                         ) {
-                            Text(getText(R.string.show_pinned_cards_first), modifier = Modifier.weight(1f))
-                            StudiareSwitch(checked = sortPinnedCardsFirst, onCheckedChange = { sortPinnedCardsFirst = it })
+                            ExpressiveDropdownMenuField(
+                                options = DeckSortMode.entries,
+                                selectedOption = sortType,
+                                optionLabel = { it.asString() },
+                                onSelect = { sortType = it }
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(getText(R.string.show_pinned_cards_first), modifier = Modifier.weight(1f))
+                                StudiareSwitch(checked = sortPinnedCardsFirst, onCheckedChange = { sortPinnedCardsFirst = it })
+                            }
                         }
-                    }
-                    }
                     }
 
                     // Default Prompt Side Section
-                    Column(modifier = trackSection("promptSide")) {
-                    DialogSection(title = getText(R.string.default_prompt_side), contentTopSpacing = 0.dp, titleColor = MaterialTheme.colorScheme.primary) {
-                        Text(
-                            getText(R.string.default_prompt_side_explainer),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(dimensions.spacingSmall))
+                    SideSheetSection(
+                        title = getText(R.string.default_prompt_side),
+                        description = getText(R.string.default_prompt_side_explainer),
+                        modifier = trackSection("promptSide")
+                    ) {
                         ExpressiveDropdownMenuField(
                             options = listOf(CardSide.AUTO_BY_DECK, CardSide.AUTO_BY_CARD, CardSide.FRONT, CardSide.BACK),
                             selectedOption = defaultPromptSide,
@@ -620,17 +662,13 @@ fun DeckSettingsContent(
                             onSelect = { defaultPromptSide = it }
                         )
                     }
-                    }
 
                     // NEW: Language Section
-                    Column(modifier = trackSection("language")) {
-                    DialogSection(title = getText(R.string.language_set), contentTopSpacing = 0.dp, titleColor = MaterialTheme.colorScheme.primary) {
-                        Column(verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                        Text(
-                            getText(R.string.language_set_explainer),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    SideSheetSection(
+                        title = getText(R.string.language_set),
+                        description = getText(R.string.language_set_explainer),
+                        modifier = trackSection("language")
+                    ) {
                         LanguageDropdown(
                             languages = availableLanguages,
                             selectedCode = frontLanguage,
@@ -649,24 +687,18 @@ fun DeckSettingsContent(
                             LinkedFieldNotice(onOpenLinkageSettings)
                         }
                     }
-                }
-                }
 
                 // Normalization Section
-                Column(modifier = trackSection("normalization")) {
-                DialogSection(title = getText(R.string.case_normalization), contentTopSpacing = 0.dp, titleColor = MaterialTheme.colorScheme.primary) {
-                    Text(
-                        getText(R.string.case_normalization_explainer),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(dimensions.spacingSmall))
+                SideSheetSection(
+                    title = getText(R.string.case_normalization),
+                    description = getText(R.string.case_normalization_explainer),
+                    modifier = trackSection("normalization")
+                ) {
                     Text(
                         normalizationType.asString(),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
-                    Spacer(Modifier.height(dimensions.spacingSmall))
                     FilledTonalButton(
                         onClick = { showTextNormalizationDialog = true },
                         enabled = canEditNormalization,
@@ -689,7 +721,6 @@ fun DeckSettingsContent(
                         LinkedFieldNotice(onOpenLinkageSettings)
                     }
                 }
-                }
 
                 if (showTextNormalizationDialog) {
                     net.ericclark.studiare.screens.Dialogs.TextNormalizationDialog(
@@ -705,14 +736,11 @@ fun DeckSettingsContent(
                 }
 
                 // Template Editor Section
-                Column(modifier = trackSection("templateEditor")) {
-                DialogSection(title = getText(R.string.advanced_editor), contentTopSpacing = 0.dp, titleColor = MaterialTheme.colorScheme.primary) {
-                    Text(
-                        getText(R.string.define_default_note_fields_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(dimensions.spacingSmall))
+                SideSheetSection(
+                    title = getText(R.string.advanced_editor),
+                    description = getText(R.string.define_default_note_fields_desc),
+                    modifier = trackSection("templateEditor")
+                ) {
                     FilledTonalButton(
                         // Not `onDismiss()` — for a brand-new deck that dismiss also abandons
                         // deck creation (pops the whole screen), which closed both dialogs with
@@ -745,17 +773,13 @@ fun DeckSettingsContent(
                         LinkedFieldNotice(onOpenLinkageSettings)
                     }
                 }
-                }
 
                 // Default Deck Editor Section (global, not per-deck)
-                Column(modifier = trackSection("defaultEditor")) {
-                DialogSection(title = getText(R.string.default_deck_editor), contentTopSpacing = 0.dp, titleColor = MaterialTheme.colorScheme.primary) {
-                    Text(
-                        getText(R.string.select_global_default_deck_editor_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(dimensions.spacingSmall))
+                SideSheetSection(
+                    title = getText(R.string.default_deck_editor),
+                    description = getText(R.string.select_global_default_deck_editor_desc),
+                    modifier = trackSection("defaultEditor")
+                ) {
                     ConnectedButtonGroup(
                         items = listOf(false, true),
                         selected = alwaysOpenBulkEditor,
@@ -764,17 +788,14 @@ fun DeckSettingsContent(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                }
 
                 // Review Data Section
-                Column(modifier = trackSection("reviewData")) {
-                DialogSection(title = getText(R.string.review_data_section_title), showDivider = false, contentTopSpacing = 0.dp, titleColor = MaterialTheme.colorScheme.primary) {
-                    Text(
-                        getText(R.string.review_data_clear_message),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(dimensions.spacingSmall))
+                SideSheetSection(
+                    title = getText(R.string.review_data_section_title),
+                    description = getText(R.string.review_data_clear_message),
+                    modifier = trackSection("reviewData"),
+                    showDivider = false
+                ) {
                     OutlinedButton(
                         onClick = { showClearConfirm = true },
                         modifier = Modifier.fillMaxWidth(),
@@ -785,7 +806,6 @@ fun DeckSettingsContent(
                     ) {
                         Text(getText(R.string.review_data_clear))
                     }
-                }
                 }
                 }
 
@@ -957,17 +977,16 @@ fun SortCardsDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(dimensions.spacingSmall))
-                ExpressiveDropdownMenuField(
-                    options = DeckSortMode.entries,
-                    selectedOption = sortType,
-                    optionLabel = { it.asString() },
-                    onSelect = onSortTypeChange
-                )
-                Spacer(Modifier.height(dimensions.spacingSmall))
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(getText(R.string.show_pinned_cards_first), modifier = Modifier.weight(1f))
                     StudiareSwitch(checked = sortPinnedCardsFirst, onCheckedChange = onSortPinnedCardsFirstChange)
                 }
+                Spacer(Modifier.height(dimensions.spacingSmall))
+                DeckSortPicker(
+                    sortMode = sortType,
+                    onSortModeChange = onSortTypeChange,
+                    includeDifficulty = true
+                )
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {

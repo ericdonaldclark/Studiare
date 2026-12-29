@@ -3,12 +3,14 @@ package net.ericclark.studiare.screens.UI_Components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +21,8 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +39,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -67,6 +72,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,10 +106,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import net.ericclark.studiare.ConfirmationDialog
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.R
+import net.ericclark.studiare.TextWithOverflowTooltip
 import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.components.formatTimeAgo
 import net.ericclark.studiare.components.getText
@@ -119,6 +127,7 @@ import net.ericclark.studiare.screens.Dialogs.SetCreationDialogHost
 import net.ericclark.studiare.screens.Dialogs.studyRouteFor
 import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
+import net.ericclark.studiare.ui.theme.pressSquish
 import net.ericclark.studiare.withShortcut
 import kotlin.math.roundToInt
 
@@ -153,12 +162,16 @@ internal fun HorizontalDeckTree(
     selection: SelectionController,
     highlightedDeckId: String?,
     snackbarHostState: SnackbarHostState,
+    snackbarScope: CoroutineScope = rememberCoroutineScope(),
+    horizontalScrollState: ScrollState = rememberScrollState(),
+    verticalScrollState: ScrollState = rememberScrollState(),
     onBackupData: () -> Unit,
+    coachTipController: CoachTipController? = null,
+    sessionCoachTipController: CoachTipController? = null,
+    anchorSessionId: String? = null,
     modifier: Modifier = Modifier
 ) {
     val dimensions = LocalStudiareDimensions.current
-    val horizontalScrollState = rememberScrollState()
-    val verticalScrollState = rememberScrollState()
 
     Box(
         modifier = modifier
@@ -186,7 +199,11 @@ internal fun HorizontalDeckTree(
                     selection = selection,
                     highlightedDeckId = highlightedDeckId,
                     snackbarHostState = snackbarHostState,
-                    onBackupData = onBackupData
+                    snackbarScope = snackbarScope,
+                    onBackupData = onBackupData,
+                    coachTipController = if (index == 0) coachTipController else null,
+                    sessionCoachTipController = sessionCoachTipController,
+                    anchorSessionId = anchorSessionId
                 )
             }
         }
@@ -207,20 +224,24 @@ private fun HorizontalDeckTreeNode(
     selection: SelectionController,
     highlightedDeckId: String?,
     snackbarHostState: SnackbarHostState,
-    onBackupData: () -> Unit
+    snackbarScope: CoroutineScope,
+    onBackupData: () -> Unit,
+    coachTipController: CoachTipController? = null,
+    sessionCoachTipController: CoachTipController? = null,
+    anchorSessionId: String? = null
 ) {
     val motionScheme = MaterialTheme.motionScheme
     val reducedMotion = LocalReducedMotion.current
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
-    val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
+    val isDeck = deckWithCards.deck.parentDeckId == null
 
     // Shared with DrawerDeckHierarchyNode so switching between Vertical and Horizontal preserves
     // which branches the user had open.
     val expanded = viewModel.treeExpandedNodeIds.contains(deckWithCards.deck.id)
     fun setExpanded(value: Boolean) {
-        if (value) viewModel.treeExpandedNodeIds.add(deckWithCards.deck.id)
-        else viewModel.treeExpandedNodeIds.remove(deckWithCards.deck.id)
+        if (value) viewModel.expandTreeNode(deckWithCards.deck.id)
+        else viewModel.collapseTreeNode(deckWithCards.deck.id)
     }
 
     var showNewSessionDialog by remember { mutableStateOf(false) }
@@ -236,12 +257,14 @@ private fun HorizontalDeckTreeNode(
     var sessionToDelete by remember { mutableStateOf<ActiveSession?>(null) }
 
     fun deleteDeckWithUndo() {
+        val deletedMessage = getText(context, if (isDeck) R.string.deck_deleted else R.string.set_deleted)
+        val undoLabel = getText(context, R.string.undo)
         viewModel.deleteDeck(deckWithCards.deck.id) { snapshotDecks, snapshotCards ->
-            coroutineScope.launch {
+            snackbarScope.launch {
                 snackbarHostState.currentSnackbarData?.dismiss()
                 val result = snackbarHostState.showSnackbar(
-                    message = getText(context, R.string.deck_deleted),
-                    actionLabel = getText(context, R.string.undo),
+                    message = deletedMessage,
+                    actionLabel = undoLabel,
                     duration = SnackbarDuration.Short
                 )
                 if (result == SnackbarResult.ActionPerformed) {
@@ -273,18 +296,19 @@ private fun HorizontalDeckTreeNode(
             children.sortedBy { rank[it.deck.id] ?: Int.MAX_VALUE }
         }
     }
-    val deckSessions = allSessions
-        .filter { it.deckId == deckWithCards.deck.id }
-        .sortedByDescending { it.lastAccessed }
+    val deckSessions = rememberSortedTreeSessions(
+        sessions = remember(allSessions, deckWithCards.deck.id) { allSessions.filter { it.deckId == deckWithCards.deck.id } },
+        viewModel = viewModel
+    )
 
-    val isDeck = deckWithCards.deck.parentDeckId == null
-    val hasActions = deckWithCards.cards.isNotEmpty() || isDeck
-    val canExpand = childSets.isNotEmpty() || deckSessions.isNotEmpty() || hasActions
+    // Every deck and set always exposes its action row (Edit is available even when empty).
+    val canExpand = true
 
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
     val isHighlighted = highlightedDeckId == deckWithCards.deck.id
     LaunchedEffect(isHighlighted) {
         if (isHighlighted) {
+            kotlinx.coroutines.delay(150)
             bringIntoViewRequester.bringIntoView()
         }
     }
@@ -309,6 +333,9 @@ private fun HorizontalDeckTreeNode(
             ConfirmationDialog(
                 title = getText(R.string.delete_set_question),
                 text = stringResource(R.string.delete_set_confirm, deckWithCards.deck.name),
+                icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+                confirmButtonText = getText(R.string.delete),
+                confirmButtonColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 onConfirm = { deleteDeckWithUndo(); showDeleteConfirm = false },
                 onDismiss = { showDeleteConfirm = false },
                 onBackupData = onBackupData
@@ -339,12 +366,14 @@ private fun HorizontalDeckTreeNode(
             title = getText(R.string.delete_session_title),
             text = getText(R.string.delete_session_desc),
             onConfirm = {
+                val deletedMessage = getText(context, R.string.session_deleted)
+                val undoLabel = getText(context, R.string.undo)
                 viewModel.deleteSession(session)
-                coroutineScope.launch {
+                snackbarScope.launch {
                     snackbarHostState.currentSnackbarData?.dismiss()
                     val result = snackbarHostState.showSnackbar(
-                        message = getText(context, R.string.session_deleted),
-                        actionLabel = getText(context, R.string.undo),
+                        message = deletedMessage,
+                        actionLabel = undoLabel,
                         duration = SnackbarDuration.Short
                     )
                     if (result == SnackbarResult.ActionPerformed) {
@@ -389,21 +418,37 @@ private fun HorizontalDeckTreeNode(
 
     val parentAnchorHolder = remember { HorizontalAnchorYHolder() }
     var measuredCardHeightPx by remember { mutableIntStateOf(0) }
+    val dimensions = LocalStudiareDimensions.current
+    val cardShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+    val isSelected = selection.isSelected(deckWithCards.deck.id)
+    val pinTint by animateColorAsState(
+        targetValue = if (deckWithCards.deck.isPinned) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+        animationSpec = motionScheme.fastEffectsSpec(),
+        label = "horizontalPinTint"
+    )
 
     HorizontalTreeNodeRow(
         parentAnchorHolder = parentAnchorHolder,
         card = {
+            CoachTooltipAnchor(
+                stepId = "home_first_deck_multiselect",
+                controller = coachTipController,
+                positioning = TooltipAnchorPosition.Below,
+                highlightShape = cardShape
+            ) {
             SelectableTileOverlay(
-                selected = selection.isSelected(deckWithCards.deck.id),
-                shape = RoundedCornerShape(12.dp),
+                selected = isSelected,
+                shape = cardShape,
+                showBadge = false,
                 modifier = Modifier
                     .bringIntoViewRequester(bringIntoViewRequester)
-                    .highlightFlash(isHighlighted, 12.dp)
+                    .highlightFlash(isHighlighted, dimensions.cornerRadiusMedium)
                     .onSizeChanged { measuredCardHeightPx = it.height }
             ) {
                 ElevatedCard(
                     modifier = Modifier
                         .width(390.dp)
+                        .pressSquish(interactionSource, pressedScale = 0.98f)
                         .onPreviewKeyEvent { event ->
                             if (event.type == KeyEventType.KeyDown) {
                                 when (event.key) {
@@ -434,8 +479,8 @@ private fun HorizontalDeckTreeNode(
                                 }
                             } else it
                         }
-                        .border(if (isFocused) 6.dp else 0.dp, borderColor, RoundedCornerShape(12.dp))
-                        .clip(RoundedCornerShape(12.dp))
+                        .border(if (isFocused) 6.dp else 0.dp, borderColor, cardShape)
+                        .clip(cardShape)
                         .onRightClick { showOverflow = true }
                         .combinedClickable(
                             interactionSource = interactionSource,
@@ -445,7 +490,7 @@ private fun HorizontalDeckTreeNode(
                             if (selection.inSelectionMode) selection.toggle(deckWithCards.deck.id)
                             else if (canExpand) setExpanded(!expanded)
                         },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = cardShape,
                     colors = CardDefaults.elevatedCardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     )
@@ -453,16 +498,25 @@ private fun HorizontalDeckTreeNode(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        AnimatedVisibility(
+                            visible = isSelected,
+                            enter = expandHorizontally() + fadeIn(),
+                            exit = shrinkHorizontally() + fadeOut()
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                SelectionCheckBadge()
+                                Spacer(Modifier.width(12.dp))
+                            }
+                        }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
+                            TextWithOverflowTooltip(
                                 text = deckWithCards.deck.name,
                                 style = if (depth == 0) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
                                 fontWeight = if (depth == 0) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 2
                             )
                             TreeNodeMetaSubtitle(
                                 cardCount = deckWithCards.cards.size,
@@ -471,18 +525,25 @@ private fun HorizontalDeckTreeNode(
                             )
                         }
 
-                        // Overflow menu (same two-surface structure as DrawerDeckHierarchyNode)
+                        // Overflow menu (same two-surface structure as VerticalDeckTree)
                         Box {
-                            TooltipIconButton(
-                                description = getText(R.string.options_more),
-                                onClick = { showOverflow = true },
-                                modifier = Modifier.size(34.dp)
+                            CoachTooltipAnchor(
+                                stepId = "home_first_deck_sets",
+                                controller = coachTipController,
+                                positioning = TooltipAnchorPosition.Below,
+                                highlightShape = CircleShape,
+                                highlightContainerAlpha = 0.4f
                             ) {
-                                Icon(
-                                    Icons.Default.MoreVert,
-                                    contentDescription = getText(R.string.options_more),
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                TooltipIconButton(
+                                    description = getText(R.string.options_more),
+                                    onClick = { showOverflow = true },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.MoreVert,
+                                        contentDescription = getText(R.string.options_more)
+                                    )
+                                }
                             }
                             DropdownMenu(
                                 expanded = showOverflow,
@@ -501,7 +562,13 @@ private fun HorizontalDeckTreeNode(
                                     Column {
                                         DropdownMenuItem(
                                             text = { Text(getText(R.string.set_create)) },
-                                            leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                                            leadingIcon = {
+                                                net.ericclark.studiare.components.MaterialSymbol(
+                                                    codepoint = net.ericclark.studiare.components.MaterialSymbols.NOTE_STACK_ADD,
+                                                    contentDescription = null,
+                                                    size = 24.dp
+                                                )
+                                            },
                                             onClick = { showOverflow = false; showCreateSetOptions = true }
                                         )
                                         DropdownMenuItem(
@@ -515,7 +582,7 @@ private fun HorizontalDeckTreeNode(
                                                 Icon(
                                                     Icons.Rounded.PushPin,
                                                     contentDescription = null,
-                                                    tint = if (pinned) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                                                    tint = pinTint
                                                 )
                                             },
                                             onClick = { showOverflow = false; viewModel.toggleDeckPinned(deckWithCards.deck) }
@@ -546,44 +613,27 @@ private fun HorizontalDeckTreeNode(
                                             },
                                             onClick = { showOverflow = false; showDeleteConfirm = true }
                                         )
-                                        if (childSets.isNotEmpty()) {
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        getText(R.string.delete_all_sets),
-                                                        color = MaterialTheme.colorScheme.error
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        Icons.Default.Delete,
-                                                        contentDescription = null,
-                                                        tint = MaterialTheme.colorScheme.error
-                                                    )
-                                                },
-                                                onClick = { showOverflow = false; setCreationAction = SetCreationAction.DELETE_ALL }
-                                            )
-                                        }
                                     }
                                 }
                             }
                         }
 
                         if (canExpand) {
-                            val rotation by animateFloatAsState(
-                                targetValue = if (expanded) 180f else 0f,
+                            val targetRotation = if (expanded) 180f else 0f
+                            val animatedRotation by animateFloatAsState(
+                                targetValue = targetRotation,
                                 label = "horizontalTreeChevron"
                             )
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { setExpanded(!expanded) },
-                                contentAlignment = Alignment.Center
+                            val rotation = if (reducedMotion) targetRotation else animatedRotation
+                            val expandLabel = getText(if (expanded) R.string.collapse else R.string.expand)
+                            TooltipIconButton(
+                                description = expandLabel,
+                                onClick = { setExpanded(!expanded) },
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = getText(if (expanded) R.string.collapse else R.string.expand),
+                                    contentDescription = expandLabel,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.graphicsLayer { rotationZ = rotation }
                                 )
@@ -591,6 +641,7 @@ private fun HorizontalDeckTreeNode(
                         }
                     }
                 }
+            }
             }
         },
         branch = {
@@ -621,206 +672,69 @@ private fun HorizontalDeckTreeNode(
                     verticalSpacing = 8.dp,
                     lineColor = outlineColor
                 ) {
-                    // 1. Interactive Actions row
-                    if (hasActions) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    // 1. Interactive Actions row (always shown so empty sets can still be edited)
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        modifier = Modifier.widthIn(max = 520.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
+                            if (isDeck) navController.navigate(viewModel.deckEditRoute(deckWithCards.deck.id))
+                            else showSetEditor = true
+                        }
+                        val latestSession = deckSessions.maxByOrNull { it.lastAccessed }
+                        StudySplitButton(
+                            onStudyMain = {
+                                viewModel.pushPaneAfter(
+                                    "deckList",
+                                    net.ericclark.studiare.PaneDestination.StudyModeSelection(deckWithCards.deck.id, null)
+                                )
+                            },
+                            onResumeSession = latestSession?.let { session ->
+                                { pendingResume = session; viewModel.resumeStudySession(session) }
+                            },
+                            onRestartSession = latestSession?.let { session ->
+                                { sessionToRestart = session }
+                            },
+                            onCreateSession = null,
+                            enabled = deckWithCards.cards.isNotEmpty()
+                        )
+                        ReversedActionButton(
+                            icon = Icons.Default.Add,
+                            text = getText(R.string.new_study_session),
+                            enabled = deckWithCards.cards.isNotEmpty()
                         ) {
-                            ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
-                                if (isDeck) navController.navigate(viewModel.deckEditRoute(deckWithCards.deck.id))
-                                else showSetEditor = true
-                            }
-                            val latestSession = deckSessions.firstOrNull()
-                            StudySplitButton(
-                                onStudyMain = {
-                                    viewModel.pushPaneAfter(
-                                        "deckList",
-                                        net.ericclark.studiare.PaneDestination.StudyModeSelection(deckWithCards.deck.id, null)
-                                    )
-                                },
-                                onResumeSession = latestSession?.let { session ->
-                                    { pendingResume = session; viewModel.resumeStudySession(session) }
-                                },
-                                onRestartSession = latestSession?.let { session ->
-                                    { sessionToRestart = session }
-                                },
-                                onCreateSession = null,
-                                enabled = deckWithCards.cards.isNotEmpty()
-                            )
-                            ReversedActionButton(Icons.Default.Add, getText(R.string.new_study_session)) {
-                                showNewSessionDialog = true
-                            }
+                            showNewSessionDialog = true
                         }
                     }
 
-                    // 2. Saved Sessions row (bounded width so many sessions scroll inside the row
-                    //    instead of stretching the outer horizontal canvas indefinitely)
+                    // 2. Saved Sessions row — wrapped via FlowRow instead of a nested LazyRow so
+                    //    dragging horizontally over a session tile never fights the outer tree
+                    //    canvas's horizontalScroll or clips tiles mid-card.
                     if (deckSessions.isNotEmpty()) {
-                        LazyRow(
-                            modifier = Modifier.widthIn(max = 520.dp),
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
+                            modifier = Modifier.widthIn(max = 580.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically
                         ) {
-                            items(deckSessions, key = { it.id }) { session ->
-                                val sessionInteractionSource = remember { MutableInteractionSource() }
-                                val isSessionFocused by sessionInteractionSource.collectIsFocusedAsState()
-                                val sessionBorderColor = if (isSessionFocused) MaterialTheme.colorScheme.primary else Color.Transparent
-                                val sessionKey = "session-${session.id}"
-                                var showSessionRenameDialog by remember { mutableStateOf(false) }
-                                var showSessionPinDialog by remember { mutableStateOf(false) }
-
-                                if (showSessionRenameDialog) {
-                                    RenameDialog(
-                                        title = getText(R.string.rename_session_title),
-                                        currentName = session.name,
-                                        onDismiss = { showSessionRenameDialog = false },
-                                        onConfirm = { newName ->
-                                            showSessionRenameDialog = false
-                                            viewModel.renameSession(session, newName)
-                                        }
-                                    )
-                                }
-                                if (showSessionPinDialog) {
-                                    PinNamingDialog(
-                                        defaultName = defaultSessionPinName(context, session.mode, deckWithCards.deck.name),
-                                        onDismiss = { showSessionPinDialog = false },
-                                        onConfirm = { name ->
-                                            showSessionPinDialog = false
-                                            viewModel.pinSession(session, name)
-                                        }
-                                    )
-                                }
-
-                                Box {
-                                    SelectableTileOverlay(
-                                        selected = selection.isSelected(sessionKey),
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) {
-                                        ElevatedCard(
-                                            modifier = Modifier
-                                                .border(
-                                                    if (isSessionFocused) 2.dp else 0.dp,
-                                                    sessionBorderColor,
-                                                    RoundedCornerShape(12.dp)
-                                                )
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .onRightClick { sessionMenuId = session.id }
-                                                .combinedClickable(
-                                                    interactionSource = sessionInteractionSource,
-                                                    indication = LocalIndication.current,
-                                                    onClick = {
-                                                        if (selection.inSelectionMode) selection.toggle(sessionKey)
-                                                        else {
-                                                            pendingResume = session
-                                                            viewModel.resumeStudySession(session)
-                                                        }
-                                                    },
-                                                    onLongClick = { selection.enterWith(sessionKey) }
-                                                ),
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = CardDefaults.elevatedCardColors(
-                                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                                            )
-                                        ) {
-                                            Column(modifier = Modifier.width(IntrinsicSize.Min)) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Icon(
-                                                        sessionModeIcon(session),
-                                                        contentDescription = sessionModeDescription(session),
-                                                        modifier = Modifier.size(20.dp),
-                                                        tint = MaterialTheme.colorScheme.primary
-                                                    )
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Text(
-                                                        session.mode.asString(),
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        maxLines = 1,
-                                                        softWrap = false
-                                                    )
-                                                    Spacer(Modifier.width(8.dp))
-                                                    Text(
-                                                        formatTimeAgo(session.lastAccessed),
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                        softWrap = false
-                                                    )
-                                                }
-                                                val sessionProgress = if (session.totalCards > 0) {
-                                                    session.currentCardIndex.toFloat() / session.totalCards
-                                                } else 0f
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(3.dp)
-                                                        .clip(RoundedCornerShape(1.5.dp))
-                                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.25f))
-                                                ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth(sessionProgress.coerceIn(0f, 1f))
-                                                            .fillMaxHeight()
-                                                            .clip(RoundedCornerShape(1.5.dp))
-                                                            .background(MaterialTheme.colorScheme.primary)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = sessionMenuId == session.id,
-                                        onDismissRequest = { sessionMenuId = null }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text(getText(R.string.details)) },
-                                            leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
-                                            onClick = { sessionMenuId = null; sessionForDetails = session }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text(getText(R.string.copy)) },
-                                            leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                                            onClick = { sessionMenuId = null; viewModel.copySession(session) }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text(getText(R.string.restart)) },
-                                            leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
-                                            onClick = { sessionMenuId = null; sessionToRestart = session }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text(getText(R.string.rename)) },
-                                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                            onClick = { sessionMenuId = null; showSessionRenameDialog = true }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text(if (session.isPinned) getText(R.string.unpin) else getText(R.string.pin)) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    if (session.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin,
-                                                    contentDescription = null
-                                                )
-                                            },
-                                            onClick = {
-                                                sessionMenuId = null
-                                                if (session.isPinned) viewModel.unpinSession(session) else showSessionPinDialog = true
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    Icons.Default.Delete,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.error
-                                                )
-                                            },
-                                            onClick = { sessionMenuId = null; sessionToDelete = session }
-                                        )
-                                    }
-                                }
+                            deckSessions.forEach { session ->
+                                TreeSessionTile(
+                                    session = session,
+                                    deckName = deckWithCards.deck.name,
+                                    viewModel = viewModel,
+                                    selection = selection,
+                                    menuExpanded = sessionMenuId == session.id,
+                                    onMenuExpandedChange = { open -> sessionMenuId = if (open) session.id else null },
+                                    onResume = { pendingResume = session; viewModel.resumeStudySession(session) },
+                                    onShowDetails = { sessionForDetails = session },
+                                    onRestartRequest = { sessionToRestart = session },
+                                    onDeleteRequest = { sessionToDelete = session },
+                                    coachTipController = if (anchorSessionId != null && session.id == anchorSessionId) sessionCoachTipController else null
+                                )
                             }
                         }
                     }
@@ -838,7 +752,10 @@ private fun HorizontalDeckTreeNode(
                             selection = selection,
                             highlightedDeckId = highlightedDeckId,
                             snackbarHostState = snackbarHostState,
-                            onBackupData = onBackupData
+                            snackbarScope = snackbarScope,
+                            onBackupData = onBackupData,
+                            sessionCoachTipController = sessionCoachTipController,
+                            anchorSessionId = anchorSessionId
                         )
                     }
                 }

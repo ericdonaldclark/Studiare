@@ -149,6 +149,7 @@
     <string name="tip_home_alt_body">Hold Alt anywhere in the app to reveal live keyboard shortcut overlays. You can remap shortcuts anytime in Settings.</string>
     <string name="tip_home_sets_title">Organize with Sets</string>
     <string name="tip_home_sets_body">Split a deck into smaller, focused sets—hand-pick cards or auto-generate sets by tags, difficulty, or order.</string>
+    <string name="tip_home_sets_tree_body">Open a deck\'s menu to split it into smaller, focused sets—hand-pick cards or auto-generate sets by tags, difficulty, or order.</string>
     <string name="tip_home_options_title">Options Side Panel</string>
     <string name="tip_home_options_body">Open this panel to change layouts, sort, or filter your decks. Check the side panel on other screens too for filters and screen-specific options.</string>
     <string name="tip_home_options_body_keyboard">Open this panel to change layouts, sort, or filter your decks. Check the side panel on other screens too for screen-specific options and keyboard shortcuts.</string>
@@ -455,6 +456,8 @@
 
     <!-- Sort Mode -->
     <string name="sort_alphabetical">Alphabetical</string>
+    <string name="sort_date_added">Date Added</string>
+    <string name="sort_date_modified">Date Modified</string>
     <string name="sort_review_date">Review Date</string>
     <string name="sort_incorrect_date">Incorrect Date</string>
     <string name="sort_review_count">Review Count</string>
@@ -468,6 +471,26 @@
     <string name="tile_sort_last_accessed">Last Accessed</string>
     <string name="tile_sort_date_created">Date Created</string>
     <string name="tile_sort_progress">Progress</string>
+    <string name="tree_session_sort_name">Name</string>
+    <string name="tree_session_sort_mode">Mode</string>
+    <string name="sort_decks_sets_header">Decks &amp; Sets</string>
+    <string name="sort_decks_sets_desc">Choose how decks and sets are ordered.</string>
+    <string name="sort_tree_sessions_header">Saved Sessions</string>
+    <string name="sort_tree_sessions_desc">Choose how saved session tiles are ordered in Tree view.</string>
+    <string name="sort_section_preset_position_desc">Choose where saved presets appear on the Study Hub.</string>
+    <string name="sort_section_custom_category_order_desc">Drag study categories into your own fixed order.</string>
+    <string name="sort_section_custom_mode_order_desc">Drag study modes into your own fixed order within each category.</string>
+    <string name="sort_section_categories_desc">Group and sort study categories.</string>
+    <string name="sort_section_modes_desc">Group and sort study modes within each category.</string>
+    <string name="sort_section_cards_desc">Choose how saved session cards are ordered.</string>
+    <string name="pinned_section_order_desc">Choose the order sections appear on the Pinned screen.</string>
+    <string name="pinned_decks_and_sets_desc">Choose how pinned decks and sets are ordered.</string>
+    <string name="pinned_cards_desc">Choose how pinned cards are ordered.</string>
+    <string name="pinned_saved_sessions_desc">Choose how pinned saved sessions are ordered.</string>
+    <string name="session_options_section_title">Mode Options</string>
+    <string name="session_options_section_desc">Adjust how this active study session behaves.</string>
+    <string name="session_save_defaults_section_title">Save as Default</string>
+    <string name="session_save_defaults_section_desc">Save these option values for future sessions.</string>
     <string name="sort_section_categories">Categories</string>
     <string name="sort_section_modes">Modes</string>
     <string name="sort_section_cards">Sessions</string>
@@ -964,6 +987,7 @@
     <string name="sessions_sort_tab_label">Sessions Sort</string>
     <string name="create_or_import_to_start">Create one or import to start.</string>
     <string name="delete_deck_question">Delete Deck?</string>
+    <string name="delete_items_question">Delete Items?</string>
     <string name="delete_deck_confirm">Are you sure you want to delete \"%1$s\"? This cannot be undone.</string>
     <string name="delete_decks_confirm_format">Are you sure you want to delete these %1$d items? This cannot be undone.</string>
     <string name="delete_template_question">Delete Template?</string>
@@ -1643,7 +1667,9 @@
     <string name="template_removed">Template removed</string>
     <string name="card_changes_applied">Card changes applied</string>
     <string name="deck_deleted">Deck deleted</string>
+    <string name="set_deleted">Set deleted</string>
     <string name="decks_deleted_format">%1$d decks deleted</string>
+    <string name="items_deleted_format">%1$d items deleted</string>
     <string name="all_sets_deleted">All sets deleted</string>
     <string name="review_data_cleared">Review data cleared</string>
     <string name="session_deleted">Session deleted</string>

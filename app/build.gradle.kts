@@ -415,3 +415,16 @@ val generateModeOptionDefaults = tasks.register("generateModeOptionDefaults") {
 
 tasks.matching { it.name.startsWith("ksp") || (it.name.startsWith("compile") && it.name.endsWith("Kotlin")) }
     .configureEach { dependsOn(generateModeOptionDefaults) }
+
+// Re-subsets app/src/main/assets/fonts/material_symbols_outlined.ttf from
+// tools/fonts/material_symbols_outlined_full.ttf to only the codepoints declared in
+// MaterialSymbols (MaterialSymbol.kt), preserving variable axes (FILL, wght, GRAD, opsz).
+tasks.register<Exec>("subsetMaterialSymbols") {
+    group = "build"
+    description = "Subsets material_symbols_outlined.ttf to the codepoints in MaterialSymbols."
+    inputs.file(rootProject.file("tools/subset_material_symbols.py"))
+    inputs.file(rootProject.file("tools/fonts/material_symbols_outlined_full.ttf"))
+    inputs.file(file("src/main/java/net/ericclark/studiare/components/MaterialSymbol.kt"))
+    outputs.file(file("src/main/assets/fonts/material_symbols_outlined.ttf"))
+    commandLine("python3", rootProject.file("tools/subset_material_symbols.py").absolutePath)
+}

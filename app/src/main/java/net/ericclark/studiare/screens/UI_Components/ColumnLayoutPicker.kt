@@ -76,8 +76,12 @@ import net.ericclark.studiare.ui.theme.StudiareDimensions
 import net.ericclark.studiare.ui.theme.pressSquish
 
 /**
- * Computes the column-1 snap widths for the desktop Tiles split view: stop `k` (0-indexed `k - 1`)
- * shows exactly `k` full deck-tile columns while leaving at least [minPaneWidth] for column 2.
+ * Computes the column-1 snap widths for the desktop Tiles split view: determines how many total
+ * full-action columns `N` fit across Column 1 + Column 2 (accounting for the divider, outer
+ * horizontal padding on both panes, and internal gaps), computes one shared tile width across all
+ * `N` columns, and returns stop `k` (0-indexed `k - 1`, `1 <= k < N`) sized to `k` columns at that
+ * shared width. That way Column 1 (`k` Deck columns) and Column 2 (`N - k` Set columns) always
+ * resolve to the exact same tile width instead of dumping all extra horizontal slack into Column 2.
  * Shared between DecksScreen and Settings so both surfaces present identical column choices.
  */
 internal fun computeDecksColumnSnapWidths(
@@ -86,15 +90,24 @@ internal fun computeDecksColumnSnapWidths(
     minPaneWidth: Dp = 320.dp,
     dividerThickness: Dp = DividerDefaults.Thickness,
     columnTileWidth: Dp = dimensions.deckTileWidth
-): List<Dp> = buildList {
-    var k = 1
-    while (true) {
-        val width = columnTileWidth * k +
-            dimensions.spacingLarge * (k - 1) +
-            dimensions.paddingLarge * 2
-        if (screenWidth - dividerThickness - width < minPaneWidth) break
-        add(width)
-        k++
+): List<Dp> {
+    val outerPaddingTotal = dimensions.paddingLarge * 4
+    val availableForTilesAndGaps = screenWidth - dividerThickness - outerPaddingTotal
+    val totalColumns = ((availableForTilesAndGaps + dimensions.spacingLarge * 2 + 0.5.dp) /
+        (columnTileWidth + dimensions.spacingLarge)).toInt()
+    if (totalColumns < 2) return emptyList()
+
+    val sharedTileWidth =
+        (availableForTilesAndGaps - dimensions.spacingLarge * (totalColumns - 2)) / totalColumns
+    return buildList {
+        for (k in 1 until totalColumns) {
+            val width = sharedTileWidth * k +
+                dimensions.spacingLarge * (k - 1) +
+                dimensions.paddingLarge * 2
+            val rightWidth = screenWidth - dividerThickness - width
+            if (rightWidth < minPaneWidth) break
+            add(width)
+        }
     }
 }
 
