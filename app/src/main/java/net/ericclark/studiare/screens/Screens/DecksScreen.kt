@@ -48,11 +48,13 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import java.util.*
 import net.ericclark.studiare.*
 import net.ericclark.studiare.R
@@ -947,15 +949,21 @@ fun DeckListScreen(
                     },
                     enableOptionsShortcut = false,
                     modifier = Modifier
-                        .withShortcut(Key.O, "O", id = "decks.sort") {
+                        .withCtrlShortcut(
+                            Key.O,
+                            "Ctrl+O",
+                            aliasKeys = listOf(Key.Backslash),
+                            id = "decks.sort"
+                        ) {
                             optionsSheetInitialTabId = null
                             optionsSheetOpen = !optionsSheetOpen
                         }
-                        .withShortcut(Key.A, "A", showBadge = false) {
-                            optionsSheetInitialTabId = null
-                            optionsSheetOpen = !optionsSheetOpen
-                        }
-                        .withShortcut(Key.K, "K", id = "global.show_dialog", showBadge = false) {
+                        .withCtrlShortcut(
+                            Key.Slash,
+                            "Ctrl+/",
+                            id = "global.show_dialog",
+                            showBadge = false
+                        ) {
                             if (optionsSheetOpen && optionsSheetInitialTabId == "shortcuts") {
                                 optionsSheetOpen = false
                             } else {
@@ -1369,13 +1377,23 @@ fun DeckListScreen(
             )
         }
 
-        val createDeckKey = resolveShortcutKey(LocalShortcutRemaps.current, "decks.create_new", Key.N)
+        val shortcutRegistry = LocalShortcutRegistry.current
+        DisposableEffect(shortcutRegistry, currentViewModeInt) {
+            val toggleView: () -> Unit = {
+                viewModel.setDeckViewMode(if (currentViewModeInt == 0) 1 else 0)
+            }
+            shortcutRegistry?.register(Key.V, toggleView)
+            onDispose { shortcutRegistry?.unregister(Key.V, toggleView) }
+        }
         val column1KeyDispatcher = remember { net.ericclark.studiare.screens.UI_Components.TileGridKeyDispatcher() }
         val column2KeyDispatcher = remember { net.ericclark.studiare.screens.UI_Components.TileGridKeyDispatcher() }
         val treeKeyDispatcher = remember { net.ericclark.studiare.screens.UI_Components.TileGridKeyDispatcher() }
         var activeKeyboardPaneIndex by remember { mutableIntStateOf(0) }
         var autoFocusColumn2OnPush by remember { mutableStateOf(false) }
         val currentPaneStack by viewModel.paneStack.collectAsState()
+        val currentNavBackStackEntry by navController.currentBackStackEntryAsState()
+        val isAtDeckListRoute = currentNavBackStackEntry?.destination?.route == "deckList" ||
+            currentNavBackStackEntry == null
         LaunchedEffect(currentPaneStack.size, currentPaneStack.lastOrNull()?.paneKey) {
             if (currentPaneStack.size > 1) {
                 activeKeyboardPaneIndex = 1
@@ -1389,8 +1407,8 @@ fun DeckListScreen(
                 .padding(padding)
                 .autoFocusable(
                     focusRequester = focusRequester,
-                    enabled = !showUniversalSearch && !optionsSheetOpen && !fabMenuExpanded,
-                    reclaimKey = listOf(currentViewMode, resolvedTreeLayoutMode, currentPaneStack.size)
+                    enabled = !showUniversalSearch && !optionsSheetOpen && !fabMenuExpanded && isAtDeckListRoute,
+                    reclaimKey = listOf(currentViewMode, resolvedTreeLayoutMode, currentPaneStack.size, currentNavBackStackEntry?.id)
                 )
                 .onPreviewKeyEvent { event ->
                     val canDispatchGridKeys = !showUniversalSearch &&
@@ -1414,19 +1432,9 @@ fun DeckListScreen(
                             return@onPreviewKeyEvent true
                         }
                     }
-                    if (event.type == KeyEventType.KeyUp) {
-                        val isDecksPaneActive = currentPaneStack.size <= 1 || (showSplitColumns && activeKeyboardPaneIndex == 0)
-                        when {
-                            event.key == createDeckKey && isDecksPaneActive -> {
-                                navController.navigate("deckEditor")
-                                return@onPreviewKeyEvent true
-                            }
-
-                            (event.isCtrlPressed && event.key == Key.F) || event.key == Key.Slash -> {
-                                showUniversalSearch = true
-                                return@onPreviewKeyEvent true
-                            }
-                        }
+                    if (event.type == KeyEventType.KeyUp && event.key == Key.Slash && !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed) {
+                        showUniversalSearch = true
+                        return@onPreviewKeyEvent true
                     }
                     false
                 }
@@ -1973,6 +1981,7 @@ fun DeckListScreen(
                                                     )
                                                 }
 
+                                                val isDecksPaneActiveForFab = currentPaneStack.size <= 1 || (showSplitColumns && activeKeyboardPaneIndex == 0)
                                                 TooltipBox(
                                                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                                                         if (fabMenuExpanded) TooltipAnchorPosition.Start else TooltipAnchorPosition.Above
@@ -1989,10 +1998,13 @@ fun DeckListScreen(
                                                         // corner of the (larger) unchecked bounding box; BottomEnd keeps it
                                                         // anchored where the FAB visually sits, at the bottom-right.
                                                         contentAlignment = Alignment.BottomEnd,
-                                                        modifier = Modifier.withShortcut(
-                                                            Key.N,
-                                                            "N"
-                                                        ) { navController.navigate("deckEditor") }
+                                                        modifier = if (isDecksPaneActiveForFab) {
+                                                            Modifier.withShortcut(
+                                                                Key.N,
+                                                                "N",
+                                                                id = "decks.create_new"
+                                                            ) { navController.navigate("deckEditor") }
+                                                        } else Modifier
                                                     ) {
                                                         val imageVector by remember {
                                                             derivedStateOf {

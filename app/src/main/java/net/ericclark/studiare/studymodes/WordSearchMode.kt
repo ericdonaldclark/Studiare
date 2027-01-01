@@ -64,6 +64,8 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -153,8 +155,8 @@ fun WordSearchMode(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .autoFocusable(focusRequester)
                 .onPreviewKeyEvent { event ->
+                    if (event.isCtrlPressed || event.isMetaPressed) return@onPreviewKeyEvent false
                     if (event.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
                         // Toggle Clue List Focus (Alt + C)
                         if (event.isAltPressed && (event.key == androidx.compose.ui.input.key.Key.C || event.key == androidx.compose.ui.input.key.Key.Slash)) {
@@ -164,6 +166,7 @@ fun WordSearchMode(
                             }
                             return@onPreviewKeyEvent true
                         }
+                        if (event.isAltPressed) return@onPreviewKeyEvent false
 
                         if (isListFocused) {
                             // --- LIST NAVIGATION ---
@@ -192,13 +195,15 @@ fun WordSearchMode(
                             }
                         } else {
                             // --- GRID NAVIGATION ---
+                            val maxGridX = (state.wordSearchGridWidth.coerceAtMost(32) - 1).coerceAtLeast(0)
+                            val maxGridY = (state.wordSearchGridHeight.coerceAtMost(32) - 1).coerceAtLeast(0)
                             val currentCursor = keyboardCursor ?: (0 to 0)
                             val (x, y) = currentCursor
                             when (event.key) {
                                 androidx.compose.ui.input.key.Key.DirectionUp -> { keyboardCursor = x to maxOf(0, y - 1); return@onPreviewKeyEvent true }
-                                androidx.compose.ui.input.key.Key.DirectionDown -> { keyboardCursor = x to minOf(state.wordSearchGridHeight - 1, y + 1); return@onPreviewKeyEvent true }
+                                androidx.compose.ui.input.key.Key.DirectionDown -> { keyboardCursor = x to minOf(maxGridY, y + 1); return@onPreviewKeyEvent true }
                                 androidx.compose.ui.input.key.Key.DirectionLeft -> { keyboardCursor = maxOf(0, x - 1) to y; return@onPreviewKeyEvent true }
-                                androidx.compose.ui.input.key.Key.DirectionRight -> { keyboardCursor = minOf(state.wordSearchGridWidth - 1, x + 1) to y; return@onPreviewKeyEvent true }
+                                androidx.compose.ui.input.key.Key.DirectionRight -> { keyboardCursor = minOf(maxGridX, x + 1) to y; return@onPreviewKeyEvent true }
                                 androidx.compose.ui.input.key.Key.Escape -> {
                                     if (keyboardSelectionStart != null) {
                                         net.ericclark.studiare.EscapeKeyGuard.suppressNextKeyUp = true
@@ -226,6 +231,7 @@ fun WordSearchMode(
                     }
                     false
                 }
+                .autoFocusable(focusRequester)
         ) {
             val totalWidthPx = constraints.maxWidth.toFloat()
             val totalHeightPx = constraints.maxHeight.toFloat()
@@ -418,8 +424,8 @@ fun WordSearchGridArea(
     }
 
     val cellSize = 40.dp
-    val gridW = state.wordSearchGridWidth
-    val gridH = state.wordSearchGridHeight
+    val gridW = state.wordSearchGridWidth.coerceIn(0, 32)
+    val gridH = state.wordSearchGridHeight.coerceIn(0, 32)
 
     var dragStartCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var dragCurrentCell by remember { mutableStateOf<Pair<Int, Int>?>(null) }

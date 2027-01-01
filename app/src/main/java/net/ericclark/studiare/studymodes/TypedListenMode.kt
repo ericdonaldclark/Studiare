@@ -293,7 +293,7 @@ fun TypedListenScreen(navController: NavController, viewModel: FlashcardViewMode
                     onClick = { submit() },
                     modifier = Modifier
                         .fillMaxWidth(0.8f)
-                        .withShortcut(Key.Enter, "↵") { submit() }
+                        .withShortcut(Key.Enter, "↵", centerOnTarget = true) { submit() }
                 ) { Text(getText(R.string.submit)) }
             } else if (state.lastIncorrectAnswer == null) {
                 Text(getText(R.string.correct_exclamation), color = Color(0xFF22C55E), style = MaterialTheme.typography.titleLarge)

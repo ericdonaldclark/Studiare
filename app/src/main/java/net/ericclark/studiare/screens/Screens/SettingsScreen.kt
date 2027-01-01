@@ -1266,7 +1266,7 @@ fun SettingsScreen(
                                     .clip(itemShape)
                                     .clickable { selectCategory() }
                                     .let {
-                                        if (index in 0..8) it.withShortcut(categoryKeyMap[index], "${index + 1}") { selectCategory() } else it
+                                        if (index in 0..8) it.withShortcut(categoryKeyMap[index], "${index + 1}", centerOnTarget = true) { selectCategory() } else it
                                     }
                             ) {
                                 Text(

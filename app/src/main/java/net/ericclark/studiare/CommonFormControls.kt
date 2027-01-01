@@ -2,7 +2,9 @@ package net.ericclark.studiare
 
 import net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup
 import net.ericclark.studiare.screens.UI_Components.ExpressiveDropdownMenuField
+import net.ericclark.studiare.screens.UI_Components.LocalKeyboardFocusVisible
 import net.ericclark.studiare.screens.UI_Components.SessionOptionsAction
+import net.ericclark.studiare.screens.UI_Components.keyboardFocusRing
 import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -28,6 +30,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
@@ -63,10 +70,48 @@ fun StudiareSwitch(
     enabled: Boolean = true,
     colors: SwitchColors = SwitchDefaults.colors()
 ) {
+    var isFocused by remember { mutableStateOf(false) }
+    val keyboardFocusVisible = LocalKeyboardFocusVisible.current
+    val ringColor = MaterialTheme.colorScheme.primary
+    val insetColor = MaterialTheme.colorScheme.surfaceContainerLowest
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
-        modifier = modifier,
+        modifier = modifier
+            .onFocusChanged { isFocused = it.isFocused }
+            .drawWithContent {
+                drawContent()
+                if (isFocused && keyboardFocusVisible) {
+                    val outerW = minOf(size.width, 56.dp.toPx())
+                    val outerH = minOf(size.height, 36.dp.toPx())
+                    val left = (size.width - outerW) / 2f
+                    val top = (size.height - outerH) / 2f
+                    val strokePx = 3.dp.toPx()
+                    val insetStrokePx = 2.dp.toPx()
+                    val innerInset = strokePx + insetStrokePx / 2f
+                    if (outerW > innerInset * 2f && outerH > innerInset * 2f) {
+                        val innerH = outerH - innerInset * 2f
+                        drawRoundRect(
+                            color = insetColor,
+                            topLeft = Offset(left + innerInset, top + innerInset),
+                            size = Size(outerW - innerInset * 2f, innerH),
+                            cornerRadius = CornerRadius(innerH / 2f, innerH / 2f),
+                            style = Stroke(width = insetStrokePx)
+                        )
+                    }
+                    val halfStroke = strokePx / 2f
+                    if (outerW > strokePx && outerH > strokePx) {
+                        val rH = outerH - strokePx
+                        drawRoundRect(
+                            color = ringColor,
+                            topLeft = Offset(left + halfStroke, top + halfStroke),
+                            size = Size(outerW - strokePx, rH),
+                            cornerRadius = CornerRadius(rH / 2f, rH / 2f),
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+                }
+            },
         enabled = enabled,
         colors = colors,
         thumbContent = if (checked) {
@@ -140,7 +185,7 @@ fun CustomTopAppBar(
                 TooltipIconButton(
                     description = getText(R.string.keyboard_shortcuts),
                     onClick = { showShortcutsDialog = true },
-                    modifier = Modifier.withShortcut(Key.K, "K", id = "global.show_dialog") { showShortcutsDialog = true }
+                    modifier = Modifier.withCtrlShortcut(Key.Slash, "Ctrl+/", id = "global.show_dialog") { showShortcutsDialog = true }
                 ) {
                     Icon(Icons.Default.Keyboard, contentDescription = getText(R.string.keyboard_shortcuts))
                 }
@@ -825,8 +870,9 @@ fun EditableStepperPill(
     // once focus has actually been gained at least once.
     var hasBeenFocused by remember { mutableStateOf(false) }
 
+    val pillShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
     Surface(
-        shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+        shape = pillShape,
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         modifier = modifier
@@ -834,7 +880,21 @@ fun EditableStepperPill(
         // Centers the value when this pill is stretched wider than its content (e.g. given
         // Modifier.weight(1f) standalone, as Timed Session's duration field does) - a no-op for
         // every other caller, which sizes this to wrap its content tightly via defaultMinSize.
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(pillShape)
+                .then(
+                    if (!isEditing) {
+                        Modifier.clickable {
+                            editValue = androidx.compose.ui.text.input.TextFieldValue(valueText, androidx.compose.ui.text.TextRange(0, valueText.length))
+                            hasBeenFocused = false
+                            isEditing = true
+                        }
+                    } else Modifier
+                ),
+            contentAlignment = Alignment.Center
+        ) {
         if (isEditing) {
             androidx.compose.foundation.text.BasicTextField(
                 value = editValue,
@@ -858,7 +918,9 @@ fun EditableStepperPill(
                 ),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onSecondaryContainer),
                 modifier = Modifier
+                    .fillMaxWidth()
                     .focusRequester(focusRequester)
+                    .singleLineKeyboardField(pillShape)
                     .onFocusChanged { state ->
                         if (state.isFocused) {
                             hasBeenFocused = true
@@ -880,13 +942,7 @@ fun EditableStepperPill(
                 fontSize = fontSize,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .clickable {
-                        editValue = androidx.compose.ui.text.input.TextFieldValue(valueText, androidx.compose.ui.text.TextRange(0, valueText.length))
-                        hasBeenFocused = false
-                        isEditing = true
-                    }
-                    .padding(horizontal = dimensions.paddingLarge, vertical = dimensions.paddingSmall)
+                modifier = Modifier.padding(horizontal = dimensions.paddingLarge, vertical = dimensions.paddingSmall)
             )
         }
         }
@@ -936,7 +992,8 @@ fun CountPicker(
             value = value.toFloat().coerceIn(1f, max.toFloat().coerceAtLeast(1f)),
             onValueChange = { onValueChange(it.roundToInt()) },
             valueRange = 1f..max.toFloat().coerceAtLeast(1f),
-            steps = 0
+            steps = 0,
+            modifier = Modifier.keyboardFocusRing(RoundedCornerShape(dimensions.cornerRadiusMedium))
         )
     }
     if (showPresets) PresetChips(current = value, max = max, onSelect = onValueChange, min = min)

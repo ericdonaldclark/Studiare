@@ -42,6 +42,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.R
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import net.ericclark.studiare.components.getText
@@ -217,7 +218,7 @@ fun ChangePresetDeckDialog(
                     if (isDirty) {
                         IconButton(
                             onClick = { onSave(selectedDeckId) },
-                            modifier = Modifier.withShortcut(Key.S, "S") { onSave(selectedDeckId) }
+                            modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S") { onSave(selectedDeckId) }
                         ) {
                             Icon(Icons.Default.Save, contentDescription = getText(R.string.save_preset))
                         }
@@ -246,7 +247,7 @@ fun ChangePresetDeckDialog(
                         interactionSource = startInteractionSource,
                         modifier = Modifier
                             .pressSquish(startInteractionSource, 0.95f)
-                            .withShortcut(Key.Enter, "↵") { onStartSession(selectedDeckId) },
+                            .withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { onStartSession(selectedDeckId) },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) {
                         Text(getText(R.string.session_start))

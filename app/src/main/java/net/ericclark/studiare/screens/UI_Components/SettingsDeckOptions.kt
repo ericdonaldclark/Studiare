@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.R
@@ -345,7 +346,7 @@ private fun DeckOptionsConfirmDialog(
                         onClick = { onConfirm(if (isSelecting) targets.map { it.deck.id }.toSet() else null) },
                         enabled = applyEnabled,
                         modifier = if (applyEnabled) {
-                            Modifier.withShortcut(Key.S, "S") { onConfirm(if (isSelecting) targets.map { it.deck.id }.toSet() else null) }
+                            Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onConfirm(if (isSelecting) targets.map { it.deck.id }.toSet() else null) }
                         } else Modifier
                     ) { Text(getText(R.string.deck_options_apply_button)) }
                 }

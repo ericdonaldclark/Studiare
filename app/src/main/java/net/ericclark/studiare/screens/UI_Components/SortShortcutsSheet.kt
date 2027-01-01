@@ -34,6 +34,7 @@ import net.ericclark.studiare.R
 import net.ericclark.studiare.ShortcutScreen
 import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.hintBadge
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.components.MaterialSymbol
 import net.ericclark.studiare.components.MaterialSymbols
@@ -65,7 +66,9 @@ fun SortShortcutsSheetButton(
         description = getText(R.string.sort_shortcuts_sheet_title),
         onClick = onClick,
         modifier = modifier.let { m ->
-            if (enableOptionsShortcut) m.withShortcut(Key.O, "O") { onClick() } else m
+            if (enableOptionsShortcut) {
+                m.withCtrlShortcut(Key.O, "Ctrl+O", aliasKeys = listOf(Key.Backslash)) { onClick() }
+            } else m
         }
     ) {
         MaterialSymbol(codepoint = MaterialSymbols.SIDE_NAVIGATION, contentDescription = getText(R.string.sort_shortcuts_sheet_title))

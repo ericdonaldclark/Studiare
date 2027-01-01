@@ -373,7 +373,7 @@ fun PortraitFlashcardLayout(state: StudyState, viewModel: FlashcardViewModel) {
                 Box(
                     modifier = Modifier
                         .padding(bottom = dimensions.paddingSmall)
-                        .withShortcut(Key.K, "K") { viewModel.toggleCardKnownStatus(card) }
+                        .hintBadge("K")
                 ) {
                     MarkKnownButton(
                         isKnown = card.isKnown,
@@ -477,7 +477,7 @@ fun LandscapeFlashcardLayout(state: StudyState, viewModel: FlashcardViewModel) {
                 Box(
                     modifier = Modifier
                         .padding(bottom = dimensions.paddingSmall)
-                        .withShortcut(Key.K, "K") { viewModel.toggleCardKnownStatus(card) }
+                        .hintBadge("K")
                 ) {
                     MarkKnownButton(
                         isKnown = card.isKnown,

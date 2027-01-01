@@ -135,7 +135,7 @@ fun ManualSetCreatorDialog(
                 onClick = onSave,
                 enabled = canSave,
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                modifier = Modifier.withShortcut(Key.S, "S") { onSave() }
+                modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSave() }
             ) {
                 Text(getText(R.string.save_set))
             }
@@ -208,7 +208,7 @@ fun ManualSetEditorDialog(
                     Button(
                         onClick = onSave,
                         enabled = canSave,
-                        modifier = Modifier.withShortcut(Key.S, "S") { onSave() },
+                        modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSave() },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) {
                         Text(getText(R.string.save_changes))
@@ -244,7 +244,7 @@ fun ManualSetEditorDialog(
                     Button(
                         onClick = onSave,
                         enabled = canSave,
-                        modifier = Modifier.withShortcut(Key.S, "S") { onSave() },
+                        modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSave() },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) {
                         Text(getText(R.string.save_changes))

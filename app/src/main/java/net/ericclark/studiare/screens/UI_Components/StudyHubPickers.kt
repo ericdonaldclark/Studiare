@@ -38,6 +38,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.screens.Screens.StudyModeSelectionScreen
 
 /**
@@ -52,9 +53,26 @@ fun CategoryPickerContent(
     subtitle: String?,
     onCategorySelected: (StudyCategory) -> Unit,
     onGuidedSelected: () -> Unit,
+    enableNumberShortcuts: Boolean = true,
+    focusedCategoryIndex: Int? = null,
     modifier: Modifier = Modifier
 ) {
     val dimensions = LocalStudiareDimensions.current
+    val effectiveFocusedIndex = if (LocalDockedSheetHasFocus.current) null else focusedCategoryIndex
+    val buttonShape = RoundedCornerShape(dimensions.cornerRadiusButton)
+    val primaryFocusBorderColor = MaterialTheme.colorScheme.primary
+    val filledFocusBorderColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    fun categoryFocusModifier(index: Int, isFilledPrimary: Boolean = false): Modifier =
+        if (effectiveFocusedIndex == index) {
+            if (isFilledPrimary) {
+                Modifier
+                    .border(3.dp, primaryFocusBorderColor, buttonShape)
+                    .padding(3.dp)
+                    .border(2.dp, filledFocusBorderColor, buttonShape)
+            } else {
+                Modifier.border(3.dp, primaryFocusBorderColor, buttonShape)
+            }
+        } else Modifier
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -97,8 +115,10 @@ fun CategoryPickerContent(
                 onClick = { onCategorySelected(StudyCategory.LEARN) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                    .height(56.dp)
+                    .then(categoryFocusModifier(0))
+                    .let { m -> if (enableNumberShortcuts) m.withShortcut(Key.One, "1") { onCategorySelected(StudyCategory.LEARN) } else m },
+                shape = buttonShape,
                 contentPadding = PaddingValues(horizontal = 24.dp)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -128,8 +148,10 @@ fun CategoryPickerContent(
                 onClick = { onCategorySelected(StudyCategory.PRACTICE) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                    .height(56.dp)
+                    .then(categoryFocusModifier(1))
+                    .let { m -> if (enableNumberShortcuts) m.withShortcut(Key.Two, "2") { onCategorySelected(StudyCategory.PRACTICE) } else m },
+                shape = buttonShape,
                 contentPadding = PaddingValues(horizontal = 24.dp)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -159,8 +181,10 @@ fun CategoryPickerContent(
                 onClick = { onCategorySelected(StudyCategory.QUIZ) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                    .height(56.dp)
+                    .then(categoryFocusModifier(2))
+                    .let { m -> if (enableNumberShortcuts) m.withShortcut(Key.Three, "3") { onCategorySelected(StudyCategory.QUIZ) } else m },
+                shape = buttonShape,
                 contentPadding = PaddingValues(horizontal = 24.dp)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -190,8 +214,10 @@ fun CategoryPickerContent(
                 onClick = { onCategorySelected(StudyCategory.GAMES) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                    .height(56.dp)
+                    .then(categoryFocusModifier(3))
+                    .let { m -> if (enableNumberShortcuts) m.withShortcut(Key.Four, "4") { onCategorySelected(StudyCategory.GAMES) } else m },
+                shape = buttonShape,
                 contentPadding = PaddingValues(horizontal = 24.dp)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -221,8 +247,10 @@ fun CategoryPickerContent(
                 onClick = onGuidedSelected,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                    .height(56.dp)
+                    .then(categoryFocusModifier(4, isFilledPrimary = true))
+                    .let { m -> if (enableNumberShortcuts) m.withShortcut(Key.Five, "5") { onGuidedSelected() } else m },
+                shape = buttonShape,
                 contentPadding = PaddingValues(horizontal = 24.dp)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -355,16 +383,22 @@ fun HdLanguageSelectionDialogContent(
                 onClick = onCancelDownload,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 56.dp),
+                    .defaultMinSize(minHeight = 56.dp)
+                    .withShortcut(Key.C, "C", centerOnTarget = true) { onCancelDownload() },
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
             ) { Text(getText(R.string.cancel_downloads)) }
         } else {
+            val canDownload = selectedLanguages.isNotEmpty()
             Button(
                 onClick = { onDownload(selectedLanguages.toList()) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 56.dp),
-                enabled = selectedLanguages.isNotEmpty(),
+                    .defaultMinSize(minHeight = 56.dp)
+                    .let {
+                        if (canDownload) it.withShortcut(Key.W, "W", centerOnTarget = true) { onDownload(selectedLanguages.toList()) }
+                        else it
+                    },
+                enabled = canDownload,
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
             ) { Text(getText(R.string.download_selected)) }
         }
@@ -373,7 +407,8 @@ fun HdLanguageSelectionDialogContent(
             onClick = onDismissForThese,
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 56.dp),
+                .defaultMinSize(minHeight = 56.dp)
+                .withShortcut(Key.D, "D", centerOnTarget = true) { onDismissForThese() },
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) { Text(getText(R.string.dismiss_these_languages)) }
         Spacer(Modifier.height(dimensions.spacingSmall))
@@ -381,7 +416,8 @@ fun HdLanguageSelectionDialogContent(
             onClick = onDismissForAll,
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 56.dp),
+                .defaultMinSize(minHeight = 56.dp)
+                .withShortcut(Key.A, "A", centerOnTarget = true) { onDismissForAll() },
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) { Text(getText(R.string.dismiss_all_languages)) }
 
@@ -403,12 +439,20 @@ fun HdLanguageSelectionDialogContent(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             if (canGoBack) {
-                TextButton(onClick = onBack) { Text(getText(R.string.back)) }
+                TextButton(
+                    onClick = onBack,
+                    modifier = Modifier.withShortcut(Key.B, "B") { onBack() }
+                ) { Text(getText(R.string.back)) }
             } else {
                 Spacer(Modifier.width(1.dp))
             }
             Button(
                 onClick = onProceed,
+                modifier = Modifier.withCtrlShortcut(
+                    Key.Enter,
+                    "Ctrl+↵",
+                    aliasKeys = listOf(Key.NumPadEnter)
+                ) { onProceed() },
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
             ) {
                 // Clarifies that proceeding without downloading or dismissing isn't a permanent

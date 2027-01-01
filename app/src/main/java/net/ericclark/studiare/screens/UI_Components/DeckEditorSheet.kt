@@ -53,6 +53,7 @@ import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.DialogTracker
 import net.ericclark.studiare.EscapeKeyGuard
 import net.ericclark.studiare.hintBadge
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.KeyboardShortcutsContent
@@ -83,7 +84,7 @@ fun DeckEditorSheetButton(onClick: () -> Unit) {
     TooltipIconButton(
         description = getText(R.string.deck_settings),
         onClick = onClick,
-        modifier = Modifier.withShortcut(Key.O, "O") { onClick() }
+        modifier = Modifier.withCtrlShortcut(Key.O, "Ctrl+O", aliasKeys = listOf(Key.Backslash)) { onClick() }
     ) {
         MaterialSymbol(codepoint = MaterialSymbols.SIDE_NAVIGATION, contentDescription = getText(R.string.deck_settings))
     }
@@ -158,7 +159,7 @@ fun EditorModeTitleDropdown(
     }
 
     Box(
-        modifier = modifier.withShortcut(Key.B, "B") { expanded = !expanded },
+        modifier = modifier.withShortcut(Key.V, "V") { expanded = !expanded },
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -392,6 +393,7 @@ fun DeckEditorSheetHost(
     // The sheet's headline - "Simple Editor"/"Bulk Editor", each caller's own screen name,
     // rather than one generic title shared by both.
     title: String,
+    onSheetHasFocusChange: ((Boolean) -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
     val sheetOnLeft = net.ericclark.studiare.LocalSideSheetOnLeft.current
@@ -401,6 +403,9 @@ fun DeckEditorSheetHost(
         isOpen = sheetTab != null,
         sheetOnLeft = sheetOnLeft
     )
+    LaunchedEffect(focusState.panelHasFocus, isWideLayout, sheetTab) {
+        onSheetHasFocusChange?.invoke(if (isWideLayout) focusState.panelHasFocus else sheetTab != null)
+    }
 
     net.ericclark.studiare.RegisterGlobalShortcutsKey {
         if (sheetTab == DeckEditorSheetTab.SHORTCUTS) {

@@ -1,6 +1,7 @@
 package net.ericclark.studiare.screens.UI_Components
 
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.ConfirmationDialog
 import net.ericclark.studiare.SelectableDialogItem
@@ -1007,7 +1008,7 @@ fun LinkageSettingsDialog(
                     Button(
                         onClick = { onSave(settings) },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                        modifier = Modifier.withShortcut(Key.S, "S") { onSave(settings) }
+                        modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSave(settings) }
                     ) { Text(getText(R.string.apply)) }
                 }
             }

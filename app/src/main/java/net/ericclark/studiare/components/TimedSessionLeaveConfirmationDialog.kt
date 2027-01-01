@@ -83,7 +83,7 @@ fun TimedSessionLeaveConfirmationDialog(viewModel: FlashcardViewModel) {
                     onClick = { viewModel.dismissLeaveTimedSessionDialog() },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .withShortcut(Key.Escape, "Esc") { viewModel.dismissLeaveTimedSessionDialog() },
+                        .withShortcut(Key.Escape, "Esc", centerOnTarget = true) { viewModel.dismissLeaveTimedSessionDialog() },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) { Text(getText(R.string.timed_session_leave_remain)) }
                 Spacer(Modifier.height(dimensions.spacingSmall))
@@ -92,7 +92,7 @@ fun TimedSessionLeaveConfirmationDialog(viewModel: FlashcardViewModel) {
                     onClick = { viewModel.confirmLeaveTimedSessionRestartAndSave() },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .withShortcut(Key.R, "R") { viewModel.confirmLeaveTimedSessionRestartAndSave() },
+                        .withShortcut(Key.R, "R", centerOnTarget = true) { viewModel.confirmLeaveTimedSessionRestartAndSave() },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) { Text(getText(R.string.timed_session_leave_restart_and_save)) }
                 Spacer(Modifier.height(dimensions.spacingSmall))
@@ -102,7 +102,7 @@ fun TimedSessionLeaveConfirmationDialog(viewModel: FlashcardViewModel) {
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .withShortcut(Key.D, "D") { viewModel.confirmLeaveTimedSessionDelete() },
+                        .withShortcut(Key.D, "D", centerOnTarget = true) { viewModel.confirmLeaveTimedSessionDelete() },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) { Text(getText(R.string.timed_session_leave_delete)) }
             }

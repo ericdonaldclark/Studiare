@@ -52,6 +52,7 @@ import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.ActiveSession
 import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.screens.Dialogs.studyRouteFor
 import net.ericclark.studiare.screens.UI_Components.PinNamingDialog
@@ -213,7 +214,7 @@ fun RecentsScreen(
                         TooltipIconButton(
                             description = getText(R.string.keyboard_shortcuts),
                             onClick = { shortcutsSheetOpen = !shortcutsSheetOpen },
-                            modifier = Modifier.withShortcut(Key.K, "K", id = "global.show_dialog") {
+                            modifier = Modifier.withCtrlShortcut(Key.Slash, "Ctrl+/", id = "global.show_dialog") {
                                 shortcutsSheetOpen = !shortcutsSheetOpen
                             }
                         ) {

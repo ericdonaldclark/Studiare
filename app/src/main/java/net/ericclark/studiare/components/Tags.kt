@@ -1,6 +1,7 @@
 package net.ericclark.studiare.components
 
 import androidx.compose.ui.input.key.Key
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
@@ -297,7 +298,7 @@ fun TagEditorDialog(
                         interactionSource = saveInteractionSource,
                         modifier = Modifier
                             .pressSquish(saveInteractionSource, 0.95f)
-                            .withShortcut(Key.S, "S") { saveTagAction() },
+                            .withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { saveTagAction() },
                         onClick = saveTagAction,
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
                         Text(getText(R.string.save))
@@ -1178,7 +1179,7 @@ fun TagSelectionDialog(
                                     .pressSquish(saveSelInteractionSource, 0.95f)
                                     .let { m ->
                                         if (isSaveEnabled || selectedTags.isNotEmpty()) {
-                                            m.withShortcut(Key.S, "S") { onSave(selectedTags.toSet()) }
+                                            m.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSave(selectedTags.toSet()) }
                                         } else m
                                     },
                                 enabled = isSaveEnabled || selectedTags.isNotEmpty(),
@@ -1510,7 +1511,7 @@ fun MultiCardTagSelectionDialog(
                                 .pressSquish(saveSelInteractionSource, 0.95f)
                                 .let { m ->
                                     if (isSaveEnabled) {
-                                        m.withShortcut(Key.S, "S") {
+                                        m.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) {
                                             onSave(
                                                 overrides.filterValues { it }.keys.toSet(),
                                                 overrides.filterValues { !it }.keys.toSet()

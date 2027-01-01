@@ -331,7 +331,6 @@ fun SetManagerScreen(
             val effectiveKeyDispatcher = externalKeyDispatcher ?: localKeyDispatcher
             var fabMenuExpanded by remember { mutableStateOf(false) }
             DisposableEffect(Unit) { onDispose { fabMenuExpanded = false } }
-            val openCreateMenuKey = resolveShortcutKey(LocalShortcutRemaps.current, "sets.open_create_menu", Key.N)
             val dockedSheetHasFocus = net.ericclark.studiare.LocalDockedSheetHasFocus.current
 
             Box(
@@ -352,16 +351,6 @@ fun SetManagerScreen(
                             when {
                                 event.key == Key.Backspace -> {
                                     navigateUp()
-                                    return@onPreviewKeyEvent true
-                                }
-
-                                event.key == openCreateMenuKey -> {
-                                    fabMenuExpanded = !fabMenuExpanded
-                                    return@onPreviewKeyEvent true
-                                }
-
-                                (event.isCtrlPressed && event.key == Key.F) || event.key == Key.Slash -> {
-                                    // Focus search bar when implemented in the future
                                     return@onPreviewKeyEvent true
                                 }
                             }
@@ -736,7 +725,7 @@ fun SetManagerScreen(
                                     fabMenuExpanded = false
                                     creationAction = SetCreationAction.CLONE
                                 },
-                                modifier = Modifier.withShortcut(Key.C, "C", id = "sets.clone") {
+                                modifier = Modifier.withShortcut(Key.C, "C", id = "sets.clone", centerOnTarget = true) {
                                     fabMenuExpanded = false
                                     creationAction = SetCreationAction.CLONE
                                 },
@@ -752,7 +741,7 @@ fun SetManagerScreen(
                                     fabMenuExpanded = false
                                     creationAction = SetCreationAction.PICK_AND_CHOOSE
                                 },
-                                modifier = Modifier.withShortcut(Key.M, "M", id = "sets.manual") {
+                                modifier = Modifier.withShortcut(Key.M, "M", id = "sets.manual", centerOnTarget = true) {
                                     fabMenuExpanded = false
                                     creationAction = SetCreationAction.PICK_AND_CHOOSE
                                 },
@@ -768,7 +757,7 @@ fun SetManagerScreen(
                                     fabMenuExpanded = false
                                     creationAction = SetCreationAction.FILTER_AND_SORT
                                 },
-                                modifier = Modifier.withShortcut(Key.A, "A", id = "sets.automatic") {
+                                modifier = Modifier.withShortcut(Key.A, "A", id = "sets.automatic", centerOnTarget = true) {
                                     fabMenuExpanded = false
                                     creationAction = SetCreationAction.FILTER_AND_SORT
                                 },
@@ -790,7 +779,10 @@ fun SetManagerScreen(
                                 onCheckedChange = { fabMenuExpanded = it },
                                 containerSize = ToggleFloatingActionButtonDefaults.containerSizeMedium(),
                                 containerCornerRadius = ToggleFloatingActionButtonDefaults.containerCornerRadiusMedium(),
-                                contentAlignment = Alignment.BottomEnd
+                                contentAlignment = Alignment.BottomEnd,
+                                modifier = Modifier.withShortcut(Key.N, "N", id = "sets.open_create_menu") {
+                                    fabMenuExpanded = !fabMenuExpanded
+                                }
                             ) {
                                 val isExpandedIcon by remember { derivedStateOf { checkedProgress > 0.5f } }
                                 if (isExpandedIcon) {
@@ -917,7 +909,7 @@ fun CreateSetDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .pressSquish(autoInteractionSource)
-                        .withShortcut(Key.A, "A") { onAutomatic() },
+                        .withShortcut(Key.A, "A", centerOnTarget = true) { onAutomatic() },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) {
                     Text(getText(R.string.automatic))
@@ -932,7 +924,7 @@ fun CreateSetDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .pressSquish(manualInteractionSource)
-                        .withShortcut(Key.M, "M") { onManual() },
+                        .withShortcut(Key.M, "M", centerOnTarget = true) { onManual() },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) {
                     Text(getText(R.string.manual))

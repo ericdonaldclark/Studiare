@@ -1757,6 +1757,13 @@ class StudySessionManager(
         }
     }
 
+    fun clearMatchingSelection() {
+        val state = getStudyState() ?: return
+        if (state.selectedMatchingItem != null || state.incorrectlyMatchedPair != null) {
+            updateAndSaveStudyState(state.copy(selectedMatchingItem = null, incorrectlyMatchedPair = null))
+        }
+    }
+
     /**
      * Practice's "Give Me the Answer" button — reuses the same [matchingRevealPair] mechanism
      * [selectMatchingItem] triggers automatically after a wrong guess when `!allowMultipleGuesses`
@@ -2161,8 +2168,10 @@ class StudySessionManager(
     }
 
     private fun generateWordSearch(cards: List<Card>, promptSide: CardSide, density: Int, resolvedAutoByDeckSide: CardSide): Tuple4<List<net.ericclark.studiare.data.WordSearchWord>, List<String>, Int, Int> {
+        val maxWordLength = 24
+        val maxGridSize = 28
         // Prepare words: use the shorter side as the word to find, and the longer side as the clue
-        val candidateWords = cards.map { card ->
+        val rawCandidates = cards.map { card ->
             val front = card.front.trim()
             val back = card.back.trim()
 
@@ -2174,7 +2183,15 @@ class StudySessionManager(
 
             val answer = answerRaw.uppercase().filter { it.isLetter() }
             Triple(card.id, answer, clueRaw)
-        }.filter { it.second.length >= 3 }.sortedByDescending { it.second.length }
+        }.filter { it.second.length >= 3 }
+
+        // Prefer words that fit within a reasonable grid; only truncate long paragraph answers
+        // if the entire deck consists of long entries, preventing huge grids / Compose OOMs.
+        val fittingCandidates = rawCandidates.filter { it.second.length <= maxWordLength }
+        val candidateWords = (
+            if (fittingCandidates.isNotEmpty()) fittingCandidates
+            else rawCandidates.map { (id, answer, clue) -> Triple(id, answer.take(maxWordLength), clue) }
+        ).sortedByDescending { it.second.length }
 
         if (candidateWords.isEmpty()) return Tuple4(emptyList(), emptyList(), 0, 0)
 
@@ -2189,8 +2206,8 @@ class StudySessionManager(
         }
 
         val estimatedArea = totalChars * sizeMultiplier
-        var gridSize = maxOf(longestWordLength, kotlin.math.sqrt(estimatedArea).toInt())
-        gridSize = max(gridSize, 8) // Minimum size
+        val gridSize = maxOf(longestWordLength, kotlin.math.sqrt(estimatedArea).toInt())
+            .coerceIn(8, maxGridSize)
 
         val grid = Array(gridSize) { CharArray(gridSize) { ' ' } }
         val placedWords = mutableListOf<net.ericclark.studiare.data.WordSearchWord>()

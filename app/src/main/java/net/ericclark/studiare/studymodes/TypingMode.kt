@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,7 @@ fun TypingScoredBottomButton(state: StudyState, viewModel: FlashcardViewModel, o
             modifier = Modifier
                 .fillMaxWidth(0.8f)
                 .defaultMinSize(minHeight = 56.dp)
+                .hintBadge("↵")
                 .pressSquish(nextInteractionSource, 0.95f),
             shape = RoundedCornerShape(dimensions.cornerRadiusButton),
             interactionSource = nextInteractionSource
@@ -71,12 +73,18 @@ fun TypingScoredBottomButton(state: StudyState, viewModel: FlashcardViewModel, o
         ) {
             OutlinedButton(
                 onClick = { viewModel.revealAnswer() },
-                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 56.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 56.dp)
+                    .withShortcut(Key.G, "G") { viewModel.revealAnswer() },
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
             ) { Text(getText(R.string.get_answer)) }
             Button(
                 onClick = onSubmit,
-                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 56.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 56.dp)
+                    .hintBadge("↵"),
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
             ) { Text(getText(R.string.submit)) }
         }

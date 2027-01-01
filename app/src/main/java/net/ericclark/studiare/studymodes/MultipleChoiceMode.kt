@@ -87,6 +87,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import net.ericclark.studiare.EscapeKeyGuard
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.autoFocusable
+import net.ericclark.studiare.hintBadge
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.ShortcutScreen
 import net.ericclark.studiare.LocalWindowHeightSizeClass
@@ -400,7 +401,7 @@ fun PortraitMCLayout(
                     Box(
                         modifier = Modifier
                             .padding(bottom = dimensions.paddingSmall)
-                            .withShortcut(Key.K, "K") { viewModel.toggleCardKnownStatus(currentCard) }
+                            .hintBadge("K")
                     ) {
                         MarkKnownButton(
                             isKnown = currentCard.isKnown,
@@ -523,7 +524,7 @@ fun LandscapeMCLayout(
                     Box(
                         modifier = Modifier
                             .padding(bottom = dimensions.paddingSmall)
-                            .withShortcut(Key.K, "K") { viewModel.toggleCardKnownStatus(currentCard) }
+                            .hintBadge("K")
                     ) {
                         MarkKnownButton(
                             isKnown = currentCard.isKnown,
@@ -610,7 +611,7 @@ fun MCChoiceButton(
                 } else Modifier
             )
             .let { m ->
-                if (shortcutKey != null) m.withShortcut(shortcutKey, "${index + 1}") { onClick() } else m
+                if (shortcutKey != null) m.withShortcut(shortcutKey, "${index + 1}", centerOnTarget = true) { onClick() } else m
             },
         enabled = !state.correctAnswerFound,
         shape = buttonShape,

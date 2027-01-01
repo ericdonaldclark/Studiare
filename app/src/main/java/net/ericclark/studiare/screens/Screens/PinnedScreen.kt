@@ -528,8 +528,8 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                                     if (selection.inSelectionMode) selection.toggle(key) else activatePinnedTarget(active)
                                     true
                                 }
-                                Key.E -> { if (deck != null) viewModel.requestCreateSession(deck, preset.displayCategory(), preset.id); true }
-                                Key.R -> { presetToRename = preset; true }
+                                Key.E -> { presetToRename = preset; true }
+                                Key.R -> { if (deck != null) viewModel.requestCreateSession(deck, preset.displayCategory(), preset.id); true }
                                 Key.C -> { presetForChangeDeck = preset; true }
                                 Key.P, Key.D, Key.Delete -> { unpinPresetWithUndo(preset); true }
                                 Key.M -> { openMenuPresetId = preset.id; true }

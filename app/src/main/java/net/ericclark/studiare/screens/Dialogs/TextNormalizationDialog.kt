@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import net.ericclark.studiare.DialogSection
@@ -175,7 +176,7 @@ fun TextNormalizationDialog(
                     Spacer(Modifier.width(dimensions.spacingSmall))
                     Button(
                         onClick = { onConfirm(selectedType, corrections) },
-                        modifier = Modifier.withShortcut(Key.S, "S") { onConfirm(selectedType, corrections) }
+                        modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onConfirm(selectedType, corrections) }
                     ) { Text(getText(R.string.save)) }
                 }
             }

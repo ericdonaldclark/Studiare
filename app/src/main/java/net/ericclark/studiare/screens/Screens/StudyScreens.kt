@@ -470,6 +470,7 @@ fun StudyModeSelectionScreen(
         val reducedMotion = LocalReducedMotion.current
         val lazyListState = rememberLazyListState()
         var focusTarget by remember { mutableStateOf<StudyHubFocusTarget?>(null) }
+        var focusedCategoryIndex by remember { mutableStateOf<Int?>(null) }
         var openMenuSessionId by remember { mutableStateOf<String?>(null) }
         var openMenuPresetId by remember { mutableStateOf<String?>(null) }
         var flatGridColumns by remember { mutableIntStateOf(1) }
@@ -625,6 +626,7 @@ fun StudyModeSelectionScreen(
         LaunchedEffect(isKeyboardPaneActive) {
             if (!isKeyboardPaneActive) {
                 focusTarget = null
+                focusedCategoryIndex = null
                 openMenuSessionId = null
                 openMenuPresetId = null
             }
@@ -641,6 +643,9 @@ fun StudyModeSelectionScreen(
 
         // Keep focus valid when sessions/presets change or sections collapse.
         LaunchedEffect(flatVisibleTargets) {
+            if (flatVisibleTargets.isNotEmpty()) {
+                focusedCategoryIndex = null
+            }
             val cur = focusTarget ?: return@LaunchedEffect
             if (cur !in flatVisibleTargets) {
                 focusTarget = null
@@ -679,11 +684,18 @@ fun StudyModeSelectionScreen(
                     if (first != null) {
                         openMenuSessionId = null
                         openMenuPresetId = null
+                        focusedCategoryIndex = null
                         focusTarget = first
+                    } else {
+                        openMenuSessionId = null
+                        openMenuPresetId = null
+                        focusTarget = null
+                        focusedCategoryIndex = 0
                     }
                 },
                 onClearFocus = {
                     focusTarget = null
+                    focusedCategoryIndex = null
                     openMenuSessionId = null
                     openMenuPresetId = null
                 },
@@ -692,46 +704,31 @@ fun StudyModeSelectionScreen(
                     if (DialogTracker.openCount.intValue > 0 || studyHubSheetTab != null) return@handler false
                     if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@handler false
 
-                    val keys = latestStartKeys.value
-                    val learnK = keys[0]
-                    val practiceK = keys[1]
-                    val quizK = keys[2]
-                    val gameK = keys[3]
-                    val guidedK = keys[4]
-
                     if (event.type == KeyEventType.KeyUp) {
                         if (suppressQuickStartKeyUp == event.key) {
                             suppressQuickStartKeyUp = null
                             return@handler true
                         }
-                        if (event.key == Key.N) return@handler true
                         return@handler when (event.key) {
                             Key.Backspace -> { navigateUp(); true }
-                            learnK -> { navigateToCreateSession(StudyCategory.LEARN); true }
-                            practiceK -> { navigateToCreateSession(StudyCategory.PRACTICE); true }
-                            quizK -> { navigateToCreateSession(StudyCategory.QUIZ); true }
-                            gameK -> { navigateToCreateSession(StudyCategory.GAMES); true }
-                            guidedK -> { navigateToCreateSession(StudyCategory.GUIDED); true }
                             else -> false
                         }
                     }
 
                     if (event.type != KeyEventType.KeyDown) return@handler false
 
+                    if (event.key == Key.Tab) return@handler true
+
                     if (event.key == Key.Escape) {
                         return@handler when {
                             openMenuSessionId != null -> { openMenuSessionId = null; true }
                             openMenuPresetId != null -> { openMenuPresetId = null; true }
                             focusTarget != null -> { focusTarget = null; true }
+                            focusedCategoryIndex != null -> { focusedCategoryIndex = null; true }
                             else -> false
                         }
                     }
                     if (openMenuSessionId != null || openMenuPresetId != null) return@handler false
-
-                    if (event.key == Key.N) {
-                        navigateToCreateSession(viewModel.lastStudyCategory.value)
-                        return@handler true
-                    }
 
                     val navDir = when (event.key) {
                         Key.DirectionLeft -> TileNavDirection.LEFT
@@ -741,6 +738,25 @@ fun StudyModeSelectionScreen(
                         else -> null
                     }
                     if (navDir != null) {
+                        if (latestFlatTargets.value.isEmpty()) {
+                            when (navDir) {
+                                TileNavDirection.DOWN -> {
+                                    focusedCategoryIndex = ((focusedCategoryIndex ?: -1) + 1).coerceAtMost(4)
+                                }
+                                TileNavDirection.UP -> {
+                                    focusedCategoryIndex = if (focusedCategoryIndex == null) 4 else (focusedCategoryIndex!! - 1).coerceAtLeast(0)
+                                }
+                                TileNavDirection.LEFT -> {
+                                    val moveOut = latestMoveLeftOut.value
+                                    if (moveOut != null) {
+                                        focusedCategoryIndex = null
+                                        moveOut()
+                                    }
+                                }
+                                TileNavDirection.RIGHT -> Unit
+                            }
+                            return@handler true
+                        }
                         when (val step = stepStudyHubFocus(focusTarget, navDir, latestRows.value)) {
                             is StudyHubNavResult.MoveTo -> focusTarget = step.target
                             StudyHubNavResult.BoundaryLeft -> {
@@ -752,6 +768,20 @@ fun StudyModeSelectionScreen(
                             }
                             StudyHubNavResult.Stay -> Unit
                         }
+                        return@handler true
+                    }
+
+                    if (latestFlatTargets.value.isEmpty() && focusedCategoryIndex != null &&
+                        (event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.Spacebar)
+                    ) {
+                        val cat = when (focusedCategoryIndex) {
+                            0 -> StudyCategory.LEARN
+                            1 -> StudyCategory.PRACTICE
+                            2 -> StudyCategory.QUIZ
+                            3 -> StudyCategory.GAMES
+                            else -> StudyCategory.GUIDED
+                        }
+                        navigateToCreateSession(cat)
                         return@handler true
                     }
 
@@ -779,6 +809,16 @@ fun StudyModeSelectionScreen(
                         } else {
                             focusTarget = picked
                         }
+                        return@handler true
+                    } else if (latestFlatTargets.value.isEmpty() && digitIndex in 0..4) {
+                        val cat = when (digitIndex) {
+                            0 -> StudyCategory.LEARN
+                            1 -> StudyCategory.PRACTICE
+                            2 -> StudyCategory.QUIZ
+                            3 -> StudyCategory.GAMES
+                            else -> StudyCategory.GUIDED
+                        }
+                        navigateToCreateSession(cat)
                         return@handler true
                     }
 
@@ -823,8 +863,8 @@ fun StudyModeSelectionScreen(
                                     }
                                     true
                                 }
-                                Key.E -> { viewModel.requestCreateSession(deck, preset.displayCategory(), preset.id); true }
-                                Key.R -> { presetToRename = preset; true }
+                                Key.E -> { presetToRename = preset; true }
+                                Key.R -> { viewModel.requestCreateSession(deck, preset.displayCategory(), preset.id); true }
                                 Key.C -> { presetForChangeDeck = preset; true }
                                 Key.P -> {
                                     suppressQuickStartKeyUp = Key.P
@@ -987,6 +1027,8 @@ fun StudyModeSelectionScreen(
                                 subtitle = getText(R.string.no_active_sessions_description),
                                 onCategorySelected = { category -> navigateToCreateSession(category) },
                                 onGuidedSelected = { navigateToCreateSession(StudyCategory.GUIDED) },
+                                enableNumberShortcuts = isKeyboardPaneActive && !hasVisiblePresets,
+                                focusedCategoryIndex = if (isKeyboardPaneActive && !dockedSheetHasFocus) focusedCategoryIndex else null,
                                 modifier = Modifier.weight(1f)
                             )
                             if (presetPosition == PresetPosition.LAST) EmptyStatePresets()

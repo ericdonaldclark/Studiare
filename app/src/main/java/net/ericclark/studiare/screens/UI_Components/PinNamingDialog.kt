@@ -103,13 +103,20 @@ fun PinNamingDialog(
                 )
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) {
                         Text(getText(R.string.cancel))
                     }
                     Spacer(Modifier.width(dimensions.spacingSmall))
                     Button(
                         onClick = { onConfirm(typed.trim()) },
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) {
+                            onConfirm(typed.trim())
+                        }
                     ) {
                         Text(getText(R.string.pin))
                     }

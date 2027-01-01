@@ -392,7 +392,7 @@ fun AutomaticSetCreatorDialog(
                     interactionSource = createInteractionSource,
                     modifier = Modifier
                         .pressSquish(createInteractionSource, 0.95f)
-                        .let { m -> if (availableCardsCount > 0) m.withShortcut(Key.Enter, "↵") { onCreate(currentConfig) } else m },
+                        .let { m -> if (availableCardsCount > 0) m.withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { onCreate(currentConfig) } else m },
                     enabled = availableCardsCount > 0,
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) {
@@ -508,7 +508,7 @@ fun CardRangeSelectionDialog(
                             .fillMaxWidth()
                             .padding(dimensions.paddingMedium)
                             .let { m ->
-                                if (selectedStartCardId != null) m.withShortcut(Key.Enter, "↵") { selectedStartCardId?.let(onConfirm) } else m
+                                if (selectedStartCardId != null) m.withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { selectedStartCardId?.let(onConfirm) } else m
                             },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) {

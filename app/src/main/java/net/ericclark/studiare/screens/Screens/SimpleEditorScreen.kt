@@ -644,10 +644,6 @@ fun SimpleEditorScreen(
             .onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 val isMod = event.isCtrlPressed || event.isMetaPressed
-                if (isMod && event.key == Key.F) {
-                    showFilterOverlay = !showFilterOverlay
-                    return@onPreviewKeyEvent true
-                }
                 if (anyOverlayOpen) {
                     if (event.key == Key.Escape && showFilterOverlay) {
                         EscapeKeyGuard.suppressNextKeyUp = true
@@ -709,22 +705,6 @@ fun SimpleEditorScreen(
                         if (focusedCard != null) {
                             if (selection.inSelectionMode) selection.toggle(focusedCard.id)
                             else selection.enterWith(focusedCard.id)
-                            true
-                        } else false
-                    }
-                    Key.N -> {
-                        if (!selection.inSelectionMode) {
-                            createCardState = blankEditorState()
-                            true
-                        } else false
-                    }
-                    Key.F -> {
-                        showFilterOverlay = !showFilterOverlay
-                        true
-                    }
-                    Key.B -> {
-                        if (!selection.inSelectionMode && deckWithCards != null) {
-                            editorSwitcherOpenCount++
                             true
                         } else false
                     }

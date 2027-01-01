@@ -1,6 +1,7 @@
 package net.ericclark.studiare.screens.Dialogs
 
 import androidx.compose.ui.input.key.Key
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 
@@ -728,7 +729,7 @@ fun FirstTimeSetupDialog(
                         Button(
                             onClick = onDismiss,
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                            modifier = Modifier.withShortcut(Key.Enter, "↵") { onDismiss() }
+                            modifier = Modifier.withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { onDismiss() }
                         ) {
                             Text(getText(R.string.setup_done))
                         }

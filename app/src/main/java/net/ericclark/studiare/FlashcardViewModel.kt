@@ -2264,6 +2264,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         studySessionManager.selectMatchingItem(cardId, side)
     }
 
+    fun clearMatchingSelection() {
+        studySessionManager.clearMatchingSelection()
+    }
+
     fun revealMatchingAnswer() {
         studySessionManager.revealMatchingAnswer()
     }

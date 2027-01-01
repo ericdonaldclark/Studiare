@@ -370,6 +370,7 @@ fun AnimatedDialog(
         val altHintKeyConfig = LocalAltHintKeyConfig.current
         var isDialogHintMode by remember { mutableStateOf(false) }
         val dialogShortcutRegistry = remember { ShortcutRegistry() }
+        val dialogCtrlShortcutRegistry = remember { ShortcutRegistry() }
         val dialogHintOverlay = remember { HintOverlayState() }
 
         LaunchedEffect(altHintKeyConfig) {
@@ -378,13 +379,18 @@ fun AnimatedDialog(
             }
         }
 
-        val handleDialogAltKeyEvent: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->
+        val handleDialogKeyEvent: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->
+            val isRepeat = (event.nativeKeyEvent as android.view.KeyEvent).repeatCount > 0
             if (altHintKeyConfig.matches(event.key)) {
                 if (event.type == KeyEventType.KeyDown) isDialogHintMode = true
                 if (event.type == KeyEventType.KeyUp) isDialogHintMode = false
                 true
-            } else if (event.type == KeyEventType.KeyDown && isDialogHintMode) {
+            } else if (event.type == KeyEventType.KeyDown && !isRepeat && isDialogHintMode) {
                 dialogShortcutRegistry.trigger(event.key)
+            } else if (event.type == KeyEventType.KeyDown && !isRepeat &&
+                (event.isCtrlPressed || event.isMetaPressed) && !event.isAltPressed
+            ) {
+                dialogCtrlShortcutRegistry.trigger(event.key)
             } else {
                 false
             }
@@ -393,14 +399,15 @@ fun AnimatedDialog(
         CompositionLocalProvider(
             LocalHintMode provides isDialogHintMode,
             LocalShortcutRegistry provides dialogShortcutRegistry,
+            LocalCtrlShortcutRegistry provides dialogCtrlShortcutRegistry,
             LocalHintOverlay provides dialogHintOverlay
         ) {
         KeyboardFocusRingScope(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = (if (scrimColor != null) Modifier.fillMaxSize().background(scrimColor) else Modifier.fillMaxSize())
                 .onFocusChanged { if (!it.hasFocus) isDialogHintMode = false }
-                .onPreInterceptKeyBeforeSoftKeyboard(handleDialogAltKeyEvent)
-                .onPreviewKeyEvent(handleDialogAltKeyEvent)
+                .onPreInterceptKeyBeforeSoftKeyboard(handleDialogKeyEvent)
+                .onPreviewKeyEvent(handleDialogKeyEvent)
                 .then(
                     if (dismissOnScrimClick) {
                         Modifier.clickable(
@@ -637,7 +644,7 @@ fun ConfirmationDialog(
                                     Modifier.border(3.dp, MaterialTheme.colorScheme.primary, buttonShape)
                                 } else Modifier
                             )
-                            .withShortcut(Key.Enter, "↵") { onConfirm() }
+                            .withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { onConfirm() }
                     ) {
                         Text(confirmButtonText ?: getText(R.string.confirm))
                     }

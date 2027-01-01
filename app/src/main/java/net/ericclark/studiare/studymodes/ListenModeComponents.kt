@@ -79,6 +79,8 @@ import net.ericclark.studiare.R
 import net.ericclark.studiare.ShortcutScreen
 import net.ericclark.studiare.TooltipFilledTonalIconButton
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.hintBadge
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.components.speech.AnswerMatcher
@@ -374,7 +376,7 @@ fun ListenModeFooter(
             Box(
                 modifier = Modifier
                     .padding(bottom = dimensions.paddingSmall)
-                    .withShortcut(Key.K, "K") { viewModel.toggleCardKnownStatus(card) }
+                    .hintBadge("K")
             ) {
                 MarkKnownButton(isKnown = card.isKnown, onClick = { viewModel.toggleCardKnownStatus(card) })
             }
@@ -611,7 +613,11 @@ fun WhisperFirstUsePromptContent(
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     if (canGoBack) {
-                        TextButton(onClick = onBack, enabled = !isDownloading) { Text(getText(R.string.back)) }
+                        TextButton(
+                            onClick = onBack,
+                            enabled = !isDownloading,
+                            modifier = if (!isDownloading) Modifier.withShortcut(Key.B, "B") { onBack() } else Modifier
+                        ) { Text(getText(R.string.back)) }
                     }
                     Spacer(Modifier.weight(1f))
                     if (hasChosenModel) {
@@ -620,6 +626,11 @@ fun WhisperFirstUsePromptContent(
                         Button(
                             onClick = onDismissPermanently,
                             enabled = !isDownloading,
+                            modifier = if (!isDownloading) Modifier.withCtrlShortcut(
+                                Key.Enter,
+                                "Ctrl+↵",
+                                aliasKeys = listOf(Key.NumPadEnter)
+                            ) { onDismissPermanently() } else Modifier,
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                         ) { Text(getText(R.string.next)) }
                     } else {
@@ -630,14 +641,28 @@ fun WhisperFirstUsePromptContent(
                             OutlinedButton(
                                 onClick = onDismissPermanently,
                                 enabled = !isDownloading,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .let {
+                                        if (!isDownloading) it.withShortcut(Key.D, "D", centerOnTarget = true) { onDismissPermanently() }
+                                        else it
+                                    },
                                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                             ) { Text(getText(R.string.dismiss)) }
                             Spacer(Modifier.height(dimensions.spacingSmall))
                             FilledTonalButton(
                                 onClick = onSkip,
                                 enabled = !isDownloading,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .let {
+                                        if (!isDownloading) it.withCtrlShortcut(
+                                            Key.Enter,
+                                            "Ctrl+↵",
+                                            aliasKeys = listOf(Key.NumPadEnter),
+                                            centerOnTarget = true
+                                        ) { onSkip() } else it
+                                    },
                                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                             ) {
                                 Text(if (isLastStep) getText(R.string.skip_for_now) else "${getText(R.string.next)} (${getText(R.string.skip_for_now)})")

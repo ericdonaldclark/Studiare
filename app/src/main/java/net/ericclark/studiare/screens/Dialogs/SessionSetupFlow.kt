@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -43,10 +44,13 @@ import androidx.core.content.ContextCompat
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.R
+import net.ericclark.studiare.withCtrlShortcut
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.SessionMode
 import net.ericclark.studiare.studymodes.WhisperFirstUsePromptContent
 import net.ericclark.studiare.screens.UI_Components.HdLanguageSelectionDialogContent
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import net.ericclark.studiare.screens.UI_Components.findActivity
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 
@@ -196,7 +200,10 @@ private fun SessionNotificationExplainerContent(
         // so both sit at the same bottom corner-anchored baseline.
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             if (canGoBack) {
-                TextButton(onClick = onBack) { Text(getText(R.string.back)) }
+                TextButton(
+                    onClick = onBack,
+                    modifier = Modifier.withShortcut(Key.B, "B") { onBack() }
+                ) { Text(getText(R.string.back)) }
             }
             Spacer(Modifier.weight(1f))
             Column(
@@ -205,19 +212,33 @@ private fun SessionNotificationExplainerContent(
             ) {
                 OutlinedButton(
                     onClick = onDecline,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 40.dp)
+                        .withShortcut(Key.D, "D", centerOnTarget = true) { onDecline() },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) { Text(getText(R.string.notification_explainer_decline)) }
                 Spacer(Modifier.height(dimensions.spacingSmall))
                 OutlinedButton(
                     onClick = onSkip,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 40.dp)
+                        .withShortcut(Key.S, "S", centerOnTarget = true) { onSkip() },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) { Text(getText(R.string.skip_for_now)) }
                 Spacer(Modifier.height(dimensions.spacingSmall))
                 Button(
                     onClick = { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 40.dp)
+                        .withCtrlShortcut(
+                            Key.Enter,
+                            "Ctrl+↵",
+                            aliasKeys = listOf(Key.NumPadEnter),
+                            centerOnTarget = true
+                        ) { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) { Text(getText(R.string.notification_explainer_allow)) }
             }
@@ -260,19 +281,28 @@ private fun MicrophonePermissionContent(onCancel: () -> Unit, onGranted: () -> U
         )
         Spacer(Modifier.height(dimensions.spacingLarge))
 
+        val triggerGrantAction = {
+            if (deniedForGood) {
+                context.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        .setData(android.net.Uri.fromParts("package", context.packageName, null))
+                )
+            } else {
+                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton(onClick = onCancel) { Text(getText(R.string.cancel)) }
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.withShortcut(Key.Escape, "Esc") { onCancel() }
+            ) { Text(getText(R.string.cancel)) }
             Button(
-                onClick = {
-                    if (deniedForGood) {
-                        context.startActivity(
-                            android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                                .setData(android.net.Uri.fromParts("package", context.packageName, null))
-                        )
-                    } else {
-                        permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                    }
-                },
+                onClick = triggerGrantAction,
+                modifier = Modifier.withCtrlShortcut(
+                    Key.Enter,
+                    "Ctrl+↵",
+                    aliasKeys = listOf(Key.NumPadEnter)
+                ) { triggerGrantAction() },
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
             ) { Text(getText(if (deniedForGood) R.string.open_microphone_settings else R.string.grant_permission)) }
         }
@@ -314,7 +344,10 @@ fun SessionSetupHost(state: SessionSetupState, viewModel: FlashcardViewModel) {
     ) {
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(min = 280.dp, max = maxDialogHeight),
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .heightIn(min = 280.dp, max = maxDialogHeight)
+                .dialogKeyboardNav(onDismiss = { state.abort() }),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge)) {

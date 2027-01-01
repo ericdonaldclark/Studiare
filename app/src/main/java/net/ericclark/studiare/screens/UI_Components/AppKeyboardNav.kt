@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -37,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
@@ -162,7 +164,7 @@ private class KeyboardFocusRingNode(
         }
         if (isFocused && isKeyboardVisible()) {
             val strokePx = 3.dp.toPx()
-            val insetStrokePx = 1.5.dp.toPx()
+            val insetStrokePx = 2.5.dp.toPx()
             val maxR = minOf(size.width, size.height) / 2f
             val r = minOf(cornerRadius.toPx(), maxR)
             val innerInset = strokePx + insetStrokePx / 2f
@@ -212,7 +214,7 @@ internal fun KeyboardFocusRingScope(
 
     val dimensions = LocalStudiareDimensions.current
     val ringColor = MaterialTheme.colorScheme.primary
-    val insetColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val insetColor = MaterialTheme.colorScheme.surfaceContainerLowest
     val baseIndication = LocalIndication.current as? IndicationNodeFactory
     var keyboardVisible by remember { mutableStateOf(false) }
     val isKeyboardVisibleLambda = remember { { keyboardVisible } }
@@ -232,7 +234,7 @@ internal fun KeyboardFocusRingScope(
                     outerStrokeInset = 0.dp,
                     outerStrokeWidth = 3.dp,
                     innerStrokeInset = 3.dp,
-                    innerStrokeWidth = 1.5.dp
+                    innerStrokeWidth = 2.5.dp
                 )
             )
         } else {
@@ -988,6 +990,25 @@ internal fun Modifier.singleLineKeyboardField(shape: Shape): Modifier = composed
 }
 
 /**
+ * Draws the standard `3.dp` primary keyboard focus ring around controls (such as M3 [Slider])
+ * that manage their own `.focusable()` without consuming [LocalIndication].
+ */
+internal fun Modifier.keyboardFocusRing(shape: Shape): Modifier = composed {
+    var isFocused by remember { mutableStateOf(false) }
+    val keyboardFocusVisible = LocalKeyboardFocusVisible.current
+    val ringColor = MaterialTheme.colorScheme.primary
+    this
+        .onFocusChanged { isFocused = it.isFocused }
+        .drawWithContent {
+            drawContent()
+            if (isFocused && keyboardFocusVisible) {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                drawOutline(outline = outline, color = ringColor, style = Stroke(width = 3.dp.toPx()))
+            }
+        }
+}
+
+/**
  * Shared focus & shortcut controller for all dockable (standard) side-sheet hosts
  * ([SessionSheetHost], [DeckEditorSheetHost], [SortShortcutsSheetHost], [ShortcutsSheetHost]):
  * - Stays unfocused on initial mount if already open from persisted state, and auto-focuses
@@ -1018,7 +1039,7 @@ internal fun rememberDockedSideSheetFocusState(
     isOpen: Boolean,
     sheetOnLeft: Boolean
 ): DockedSideSheetFocusState {
-    val shortcutRegistry = net.ericclark.studiare.LocalShortcutRegistry.current
+    val ctrlShortcutRegistry = net.ericclark.studiare.LocalCtrlShortcutRegistry.current
     val focusManager = LocalFocusManager.current
     val startedOpen = remember { isOpen }
     var everClosed by remember { mutableStateOf(!startedOpen) }
@@ -1037,28 +1058,48 @@ internal fun rememberDockedSideSheetFocusState(
 
     val focusSheetKey = if (sheetOnLeft) Key.DirectionLeft else Key.DirectionRight
     val focusMainKey = if (sheetOnLeft) Key.DirectionRight else Key.DirectionLeft
+    val bridgeOwner = remember { Any() }
 
-    DisposableEffect(isWideLayout, isOpen, panelHasFocus, sheetOnLeft, shortcutRegistry) {
-        if (isWideLayout && isOpen && shortcutRegistry != null) {
-            if (!panelHasFocus) {
-                val action: () -> Unit = { focusRequestTrigger++ }
-                shortcutRegistry.register(focusSheetKey, action)
-                onDispose { shortcutRegistry.unregister(focusSheetKey, action) }
-            } else {
-                val action: () -> Unit = {
+    DisposableEffect(isWideLayout, isOpen, panelHasFocus, sheetOnLeft, ctrlShortcutRegistry) {
+        if (isWideLayout && isOpen) {
+            net.ericclark.studiare.ActivePaneFocusBridge.register(bridgeOwner) {
+                if (panelHasFocus) {
                     focusManager.clearFocus(force = true)
                     panelHasFocus = false
+                } else {
+                    focusRequestTrigger++
                 }
-                shortcutRegistry.register(focusMainKey, action)
-                onDispose { shortcutRegistry.unregister(focusMainKey, action) }
+            }
+            if (ctrlShortcutRegistry != null) {
+                if (!panelHasFocus) {
+                    val action: () -> Unit = { focusRequestTrigger++ }
+                    ctrlShortcutRegistry.register(focusSheetKey, action)
+                    onDispose {
+                        ctrlShortcutRegistry.unregister(focusSheetKey, action)
+                        net.ericclark.studiare.ActivePaneFocusBridge.unregister(bridgeOwner)
+                    }
+                } else {
+                    val action: () -> Unit = {
+                        focusManager.clearFocus(force = true)
+                        panelHasFocus = false
+                    }
+                    ctrlShortcutRegistry.register(focusMainKey, action)
+                    onDispose {
+                        ctrlShortcutRegistry.unregister(focusMainKey, action)
+                        net.ericclark.studiare.ActivePaneFocusBridge.unregister(bridgeOwner)
+                    }
+                }
+            } else {
+                onDispose { net.ericclark.studiare.ActivePaneFocusBridge.unregister(bridgeOwner) }
             }
         } else {
+            net.ericclark.studiare.ActivePaneFocusBridge.unregister(bridgeOwner)
             onDispose {}
         }
     }
 
-    val altLeftHint = net.ericclark.studiare.components.getText(net.ericclark.studiare.R.string.hint_alt_left_to_focus)
-    val altRightHint = net.ericclark.studiare.components.getText(net.ericclark.studiare.R.string.hint_alt_right_to_focus)
+    val ctrlLeftHint = net.ericclark.studiare.components.getText(net.ericclark.studiare.R.string.hint_ctrl_left_to_focus)
+    val ctrlRightHint = net.ericclark.studiare.components.getText(net.ericclark.studiare.R.string.hint_ctrl_right_to_focus)
 
     return DockedSideSheetFocusState(
         autoFocusOnMount = everClosed || focusRequestTrigger > 0,
@@ -1068,8 +1109,8 @@ internal fun rememberDockedSideSheetFocusState(
         requestFocus = { focusRequestTrigger++ },
         showFocusSheetHint = isWideLayout && isOpen && !panelHasFocus,
         showFocusMainHint = isWideLayout && isOpen && panelHasFocus,
-        focusSheetHintLabel = if (sheetOnLeft) altLeftHint else altRightHint,
-        focusMainHintLabel = if (sheetOnLeft) altRightHint else altLeftHint
+        focusSheetHintLabel = if (sheetOnLeft) ctrlLeftHint else ctrlRightHint,
+        focusMainHintLabel = if (sheetOnLeft) ctrlRightHint else ctrlLeftHint
     )
 }
 
@@ -1115,7 +1156,26 @@ internal fun Modifier.sideSheetKeyboardNav(
     autoFocusOnMount: Boolean = true,
     focusRequestTrigger: Int = 0,
     onHasFocusChange: ((Boolean) -> Unit)? = null
-): Modifier = directionalFormKeyboardNav(
+): Modifier = this
+    .onKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown || tabCount <= 1) return@onKeyEvent false
+        if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onKeyEvent false
+        val tabIdx = when (event.key) {
+            Key.One, Key.NumPad1 -> 0
+            Key.Two, Key.NumPad2 -> 1
+            Key.Three, Key.NumPad3 -> 2
+            Key.Four, Key.NumPad4 -> 3
+            Key.Five, Key.NumPad5 -> 4
+            else -> -1
+        }
+        if (tabIdx in 0 until tabCount) {
+            onSelectTabIndex(tabIdx)
+            true
+        } else {
+            false
+        }
+    }
+    .directionalFormKeyboardNav(
     autoFocusOnMount = autoFocusOnMount,
     focusRequestTrigger = focusRequestTrigger,
     trapFocus = true,

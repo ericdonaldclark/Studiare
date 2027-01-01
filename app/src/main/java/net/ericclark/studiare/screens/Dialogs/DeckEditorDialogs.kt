@@ -76,6 +76,7 @@ import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import androidx.compose.runtime.LaunchedEffect
 import net.ericclark.studiare.EscapeKeyGuard
 import net.ericclark.studiare.R
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import androidx.compose.ui.window.DialogProperties
 import net.ericclark.studiare.screens.Screens.DeckEditorScreen
@@ -290,7 +291,7 @@ fun CardEditDialog(
                                         onClick = mode.onSave,
                                         enabled = hasContent,
                                         shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                                        modifier = Modifier.let { m -> if (hasContent) m.withShortcut(Key.S, "S") { mode.onSave() } else m }
+                                        modifier = Modifier.let { m -> if (hasContent) m.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { mode.onSave() } else m }
                                     ) {
                                         Text(getText(R.string.save))
                                     }
@@ -309,7 +310,7 @@ fun CardEditDialog(
                                         onClick = mode.onAdd,
                                         enabled = hasContent,
                                         shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                                        modifier = Modifier.let { m -> if (hasContent) m.withShortcut(Key.Enter, "↵") { mode.onAdd() } else m }
+                                        modifier = Modifier.let { m -> if (hasContent) m.withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { mode.onAdd() } else m }
                                     ) {
                                         Text(getText(R.string.add))
                                     }
@@ -390,7 +391,7 @@ fun UnsavedChangesDialog(onDismiss: () -> Unit, onDiscard: () -> Unit, onSave: (
                         shape = buttonShape,
                         modifier = Modifier
                             .then(if (focusedTarget == UnsavedChangesFocus.SAVE) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, buttonShape) else Modifier)
-                            .withShortcut(Key.S, "S") { onSave() }
+                            .withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSave() }
                     ) { Text(getText(R.string.save)) }
                 }
             }
@@ -469,7 +470,7 @@ fun ClearCardDataConfirmDialog(cardCount: Int, onDismiss: () -> Unit, onConfirm:
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier
                             .then(if (focusedTarget == ConfirmationFocusTarget.CONFIRM) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, buttonShape) else Modifier)
-                            .withShortcut(Key.Enter, "↵") { onConfirm() }
+                            .withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { onConfirm() }
                     ) { Text(getText(R.string.clear_data)) }
                 }
             }
@@ -556,7 +557,7 @@ fun SetDifficultyDialog(
                         Button(
                             onClick = { onConfirm(difficulty) },
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                            modifier = Modifier.withShortcut(Key.S, "S") { onConfirm(difficulty) }
+                            modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onConfirm(difficulty) }
                         ) { Text(getText(R.string.save)) }
                     }
                 }
@@ -1242,7 +1243,7 @@ fun ApplyTemplateToDecksDialog(
                         enabled = selected.value.isNotEmpty(),
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                         modifier = Modifier.let { m ->
-                            if (selected.value.isNotEmpty()) m.withShortcut(Key.Enter, "↵") { onConfirm(selected.value) } else m
+                            if (selected.value.isNotEmpty()) m.withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { onConfirm(selected.value) } else m
                         }
                     ) { Text(getText(R.string.apply)) }
                 }

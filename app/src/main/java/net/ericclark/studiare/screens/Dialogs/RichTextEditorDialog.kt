@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import net.ericclark.studiare.TooltipFilledTonalIconButton
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.EscapeKeyGuard
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -387,7 +388,7 @@ fun RichTextEditorDialog(
                                 onClick = { onSave(state.toHtml()) },
                                 modifier = Modifier
                                     .padding(end = dimensions.paddingSmall)
-                                    .withShortcut(Key.S, "S") { onSave(state.toHtml()) },
+                                    .withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSave(state.toHtml()) },
                                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                             ) {
                                 Text(getText(R.string.save))

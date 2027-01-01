@@ -51,6 +51,7 @@ import net.ericclark.studiare.screens.UI_Components.stepCollectionFocus
 import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import kotlinx.coroutines.launch
 
@@ -206,7 +207,7 @@ fun CollectionManagerScreen(
                         Button(
                             onClick = onSaveCollection,
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                            modifier = Modifier.withShortcut(Key.S, "S") { onSaveCollection() }
+                            modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSaveCollection() }
                         ) { Text(getText(R.string.save)) }
                     }
                 }
@@ -226,7 +227,10 @@ fun CollectionManagerScreen(
             .fillMaxSize()
             .autoFocusable(
                 focusRequester = screenFocusRequester,
-                enabled = !showCreateDialog && collectionToRename == null
+                initialDelayMs = 40,
+                reclaimDelayMs = 60,
+                enabled = !showCreateDialog && collectionToRename == null,
+                reclaimKey = allCollections.size
             )
             .clearKeyboardFocusOnPointerDown { focusTarget = null }
             .onPreviewKeyEvent { event ->
@@ -311,10 +315,6 @@ fun CollectionManagerScreen(
                             deleteCollectionWithUndo(col)
                             true
                         } else false
-                    }
-                    Key.N -> {
-                        showCreateDialog = true
-                        true
                     }
                     Key.Escape -> {
                         if (focusTarget != null) {

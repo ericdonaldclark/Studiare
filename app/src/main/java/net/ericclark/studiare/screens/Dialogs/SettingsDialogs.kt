@@ -225,7 +225,7 @@ fun CustomThemeDialog(
                         interactionSource = applyInteractionSource,
                         modifier = Modifier
                             .pressSquish(applyInteractionSource, 0.95f)
-                            .withShortcut(Key.S, "S") { onSave(primary, secondary, tertiary, background) },
+                            .withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSave(primary, secondary, tertiary, background) },
                         shape = RoundedCornerShape(net.ericclark.studiare.ui.theme.LocalStudiareDimensions.current.cornerRadiusButton)
                     ) {
                         Text(getText(R.string.apply))
@@ -298,7 +298,7 @@ private fun HexColorEntryDialog(
                         interactionSource = confirmInteractionSource,
                         modifier = Modifier
                             .pressSquish(confirmInteractionSource, 0.95f)
-                            .let { m -> if (isValid) m.withShortcut(Key.S, "S") { onConfirm(hex) } else m },
+                            .let { m -> if (isValid) m.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onConfirm(hex) } else m },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) {
                         Text(getText(R.string.apply))

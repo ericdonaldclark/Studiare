@@ -118,18 +118,18 @@ private val cardFlipScreens = setOf(
 val allShortcuts: List<ShortcutEntry> = listOf(
     // ── Global (every screen) ──────────────────────────────────────────────
     ShortcutEntry("global.hint_overlay", "Show Hint Overlay", "Alt (Hold)", "Global"),
-    ShortcutEntry("global.show_dialog", "Show Keyboard Shortcuts", "Alt + K", "Global", remappable = RemapSpec(Key.K, "Alt")),
+    ShortcutEntry("global.show_dialog", "Show Keyboard Shortcuts", "Ctrl + /", "Global", remappable = RemapSpec(Key.Slash, "Ctrl")),
     ShortcutEntry("global.go_back", "Go Back / Up", "Esc / Backspace", "Global", fixedKeys = listOf(RemapSpec(Key.Escape), RemapSpec(Key.Backspace))),
-    ShortcutEntry("global.go_home", "Go Home", "Ctrl + H / Ctrl + 1", "Global", remappable = RemapSpec(Key.H, "Ctrl")),
+    ShortcutEntry("global.go_home", "Go Home", "Ctrl + 1 / Ctrl + H", "Global", remappable = RemapSpec(Key.H, "Ctrl")),
     ShortcutEntry("global.open_pinned", "Open Pinned", "Ctrl + 2", "Global", fixedKeys = listOf(RemapSpec(Key.Two, "Ctrl"))),
     ShortcutEntry("global.open_recents", "Open Recents", "Ctrl + 3", "Global", fixedKeys = listOf(RemapSpec(Key.Three, "Ctrl"))),
-    ShortcutEntry("global.open_settings", "Open Settings", "Ctrl + S / Ctrl + , / Ctrl + 4", "Global", fixedKeys = listOf(RemapSpec(Key.S, "Ctrl"), RemapSpec(Key.Comma, "Ctrl"), RemapSpec(Key.Four, "Ctrl"))),
-    ShortcutEntry("global.universal_search", "Universal Search", "Ctrl + K", "Global", fixedKeys = listOf(RemapSpec(Key.K, "Ctrl"))),
+    ShortcutEntry("global.open_settings", "Open Settings", "Ctrl + , / Ctrl + 4", "Global", fixedKeys = listOf(RemapSpec(Key.Comma, "Ctrl"), RemapSpec(Key.Four, "Ctrl"))),
+    ShortcutEntry("global.universal_search", "Universal Search", "Ctrl + F", "Global", fixedKeys = listOf(RemapSpec(Key.F, "Ctrl"))),
     ShortcutEntry("global.focus_dock", "Focus Global Dock", "Ctrl + D", "Global", fixedKeys = listOf(RemapSpec(Key.D, "Ctrl"))),
-    ShortcutEntry("global.open_options_sheet", "Open / Close Options Side Sheet", "Alt + O", "Global"),
-    ShortcutEntry("global.focus_docked_sheet", "Focus / Leave Docked Side Sheet", "Alt + ← / →", "Global"),
-    ShortcutEntry("global.sheet_switch_tabs", "Switch Side Sheet Tabs", "[ / ] / Ctrl + Tab", "Global"),
-    ShortcutEntry("global.dialogs_nav", "Navigate & Close Dialogs", "Arrow Keys / Enter / Esc", "Global"),
+    ShortcutEntry("global.open_options_sheet", "Open / Close Side Sheet", "Ctrl + O / Ctrl + \\", "Global"),
+    ShortcutEntry("global.focus_docked_sheet", "Focus / Leave Docked Side Sheet", "Ctrl + ← / → / F6", "Global"),
+    ShortcutEntry("global.sheet_switch_tabs", "Switch Side Sheet Tabs", "Ctrl + Tab / 1-3", "Global"),
+    ShortcutEntry("global.dialogs_nav", "Navigate, Save & Close Dialogs", "Arrows / Ctrl + S / Ctrl + Enter / Esc", "Global"),
     ShortcutEntry("global.select_all", "Select All (Multi-Select Mode)", "Ctrl + A", "Global", fixedKeys = listOf(RemapSpec(Key.A, "Ctrl"))),
 
     // ── Decks ───────────────────────────────────────────────────────────────
@@ -147,11 +147,11 @@ val allShortcuts: List<ShortcutEntry> = listOf(
     ShortcutEntry("decks.focused_delete", "Delete (Focused)", "D / Delete", "Decks", setOf(ShortcutScreen.DECKS)),
     ShortcutEntry("decks.focused_menu", "Open Menu (Focused)", "M", "Decks", setOf(ShortcutScreen.DECKS)),
     ShortcutEntry("decks.focused_select", "Toggle Select (Focused)", "X", "Decks", setOf(ShortcutScreen.DECKS)),
-    ShortcutEntry("decks.create_new", "Create New Deck", "N", "Decks", setOf(ShortcutScreen.DECKS), RemapSpec(Key.N)),
-    ShortcutEntry("decks.sort", "Open Options", "Alt + O", "Decks", setOf(ShortcutScreen.DECKS), RemapSpec(Key.O, "Alt")),
+    ShortcutEntry("decks.create_new", "Create New Deck", "Alt + N", "Decks", setOf(ShortcutScreen.DECKS), RemapSpec(Key.N, "Alt")),
+    ShortcutEntry("decks.switch_view", "Switch View (Tiles / Tree)", "Alt + V", "Decks", setOf(ShortcutScreen.DECKS)),
+    ShortcutEntry("decks.sort", "Open Options", "Ctrl + O", "Decks", setOf(ShortcutScreen.DECKS), RemapSpec(Key.O, "Ctrl")),
     ShortcutEntry("decks.import", "Import Decks", "Alt + I", "Decks", setOf(ShortcutScreen.DECKS), RemapSpec(Key.I, "Alt")),
     ShortcutEntry("decks.export", "Export Decks", "Alt + E", "Decks", setOf(ShortcutScreen.DECKS), RemapSpec(Key.E, "Alt")),
-    ShortcutEntry("decks.settings", "Open Settings", "Alt + S", "Decks", setOf(ShortcutScreen.DECKS), RemapSpec(Key.S, "Alt")),
 
     // ── Sets ────────────────────────────────────────────────────────────────
     ShortcutEntry("sets.navigate_tiles", "Navigate Sets & Sub-Sets", "Arrow Keys", "Sets", setOf(ShortcutScreen.SETS)),
@@ -163,7 +163,7 @@ val allShortcuts: List<ShortcutEntry> = listOf(
     ShortcutEntry("sets.focused_delete", "Delete Set (Focused)", "D / Delete", "Sets", setOf(ShortcutScreen.SETS)),
     ShortcutEntry("sets.focused_menu", "Open Menu (Focused)", "M", "Sets", setOf(ShortcutScreen.SETS)),
     ShortcutEntry("sets.focused_select", "Toggle Select (Focused)", "X", "Sets", setOf(ShortcutScreen.SETS)),
-    ShortcutEntry("sets.open_create_menu", "Open Create-Set Menu", "N", "Sets", setOf(ShortcutScreen.SETS), RemapSpec(Key.N)),
+    ShortcutEntry("sets.open_create_menu", "Open Create-Set Menu", "Alt + N", "Sets", setOf(ShortcutScreen.SETS), RemapSpec(Key.N, "Alt")),
     ShortcutEntry("sets.automatic", "Automatic (Filter & Sort)", "Alt + A", "Sets", setOf(ShortcutScreen.SETS), RemapSpec(Key.A, "Alt")),
     ShortcutEntry("sets.manual", "Manual (Pick & Choose)", "Alt + M", "Sets", setOf(ShortcutScreen.SETS), RemapSpec(Key.M, "Alt")),
     ShortcutEntry("sets.clone", "Clone Entire Deck", "Alt + C", "Sets", setOf(ShortcutScreen.SETS), RemapSpec(Key.C, "Alt")),
@@ -178,17 +178,15 @@ val allShortcuts: List<ShortcutEntry> = listOf(
     ShortcutEntry("deck_editor.focused_known", "Toggle Known (Focused Card)", "K", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
     ShortcutEntry("deck_editor.focused_delete", "Delete Focused Card", "D / Delete", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
     ShortcutEntry("deck_editor.focused_select", "Toggle Select / Multi-Select", "X / Alt + X", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
-    ShortcutEntry("deck_editor.new_card", "Add New Card (Simple Editor)", "N", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
-    ShortcutEntry("deck_editor.filter", "Filter Cards", "F / Ctrl + F", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
-    ShortcutEntry("deck_editor.bulk_switch", "Switch Editor Mode (Simple / Bulk)", "B / Alt + B", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
+    ShortcutEntry("deck_editor.new_card", "Add New Card (Simple Editor)", "Alt + N", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
+    ShortcutEntry("deck_editor.filter", "Filter Cards", "Alt + F", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
+    ShortcutEntry("deck_editor.bulk_switch", "Switch Editor Mode (Simple / Bulk)", "Alt + V", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
     ShortcutEntry("deck_editor.save_ctrl", "Save Deck / Card / Rich Text", "Ctrl + S / Ctrl + Enter", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
     ShortcutEntry("deck_editor.add_more", "Add More (Create Card Dialog)", "Ctrl + Shift + Enter", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
     ShortcutEntry("deck_editor.bulk_jump_cards", "Jump Previous / Next Card (Bulk Editor)", "Ctrl + Up / Down", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
     ShortcutEntry("deck_editor.card_dialog_actions", "Pin / Known / Tags / Delete / Menu (Card Edit)", "Alt + P / K / T / D / M", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
     ShortcutEntry("deck_editor.card_viewer_flip", "Flip / Expand / Close Card Viewer", "Space / F / Esc", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
     ShortcutEntry("deck_editor.rich_text", "Bold / Italic / Underline (Rich Text)", "Ctrl + B / I / U", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR)),
-    // id/key kept as-is (cards are added automatically now) so any existing user remap still applies to Save.
-    ShortcutEntry("deck_editor.add_card", "Save", "Alt + N", "Deck Editor", setOf(ShortcutScreen.DECK_EDITOR), RemapSpec(Key.N, "Alt")),
 
     // ── Settings ────────────────────────────────────────────────────────────
     ShortcutEntry("settings.navigate_categories", "Navigate Categories", "Up / Down Arrows", "Settings", setOf(ShortcutScreen.SETTINGS)),
@@ -203,7 +201,7 @@ val allShortcuts: List<ShortcutEntry> = listOf(
     ShortcutEntry("pinned.focused_sets", "Manage Sets (Focused Deck/Set)", "S", "Pinned", setOf(ShortcutScreen.PINNED)),
     ShortcutEntry("pinned.focused_info", "Session Details (Focused)", "I", "Pinned", setOf(ShortcutScreen.PINNED)),
     ShortcutEntry("pinned.focused_copy", "Copy Session / Change Preset Deck", "C", "Pinned", setOf(ShortcutScreen.PINNED)),
-    ShortcutEntry("pinned.focused_restart", "Restart Session / Rename Preset", "R", "Pinned", setOf(ShortcutScreen.PINNED)),
+    ShortcutEntry("pinned.focused_restart", "Restart Session / Edit Preset", "R", "Pinned", setOf(ShortcutScreen.PINNED)),
     ShortcutEntry("pinned.focused_unpin", "Unpin (Focused)", "P", "Pinned", setOf(ShortcutScreen.PINNED)),
     ShortcutEntry("pinned.focused_delete", "Delete / Unpin (Focused)", "D / Delete", "Pinned", setOf(ShortcutScreen.PINNED)),
     ShortcutEntry("pinned.focused_menu", "Open Menu (Focused)", "M", "Pinned", setOf(ShortcutScreen.PINNED)),
@@ -227,7 +225,7 @@ val allShortcuts: List<ShortcutEntry> = listOf(
     ShortcutEntry("collections.navigate", "Navigate Collections & Decks", "Arrow Keys", "Collections", setOf(ShortcutScreen.COLLECTIONS)),
     ShortcutEntry("collections.toggle", "Focus / Expand Collection", "1-9 / Alt + 1-9", "Collections", setOf(ShortcutScreen.COLLECTIONS)),
     ShortcutEntry("collections.activate", "Expand / Toggle Deck Assignment", "Enter / Space", "Collections", setOf(ShortcutScreen.COLLECTIONS)),
-    ShortcutEntry("collections.new", "Create New Collection", "N", "Collections", setOf(ShortcutScreen.COLLECTIONS)),
+    ShortcutEntry("collections.new", "Create New Collection", "Alt + N", "Collections", setOf(ShortcutScreen.COLLECTIONS)),
     ShortcutEntry("collections.rename", "Rename Collection (Focused)", "E", "Collections", setOf(ShortcutScreen.COLLECTIONS)),
     ShortcutEntry("collections.delete", "Delete Collection (Focused)", "D / Delete", "Collections", setOf(ShortcutScreen.COLLECTIONS)),
 
@@ -247,19 +245,15 @@ val allShortcuts: List<ShortcutEntry> = listOf(
     ShortcutEntry("study_hub.quick_focus", "Focus / Resume Session or Preset", "1-9", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
     ShortcutEntry("study_hub.focused_resume", "Resume / Start Focused Tile", "Enter / Space", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
     ShortcutEntry("study_hub.focused_info", "Session Details (Focused)", "I", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
-    ShortcutEntry("study_hub.focused_edit", "Rename Session / Edit Preset", "E", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
+    ShortcutEntry("study_hub.focused_edit", "Rename Session / Preset (Focused)", "E", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
     ShortcutEntry("study_hub.focused_copy", "Copy Session / Change Preset Deck", "C", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
-    ShortcutEntry("study_hub.focused_restart", "Restart Session / Rename Preset", "R", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
+    ShortcutEntry("study_hub.focused_restart", "Restart Session / Edit Preset", "R", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
     ShortcutEntry("study_hub.focused_pin", "Pin / Unpin (Focused)", "P", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
     ShortcutEntry("study_hub.focused_delete", "Delete Session / Unpin Preset", "D / Delete", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
     ShortcutEntry("study_hub.focused_menu", "Open Menu (Focused)", "M", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
     ShortcutEntry("study_hub.focused_select", "Toggle Select (Focused)", "X", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
-    ShortcutEntry("study_hub.new_session", "Create New Session", "N", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
-    ShortcutEntry("study_hub.start_learn", "Start Learn", "L", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB), RemapSpec(Key.L)),
-    ShortcutEntry("study_hub.start_study", "Start Study (Practice)", "P", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB), RemapSpec(Key.P)),
-    ShortcutEntry("study_hub.start_quiz", "Start Quiz", "Q", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB), RemapSpec(Key.Q)),
-    ShortcutEntry("study_hub.start_game", "Start Game", "G", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB), RemapSpec(Key.G)),
-    ShortcutEntry("study_hub.start_spaced_repetition", "Start Guided", "S", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB), RemapSpec(Key.S)),
+    ShortcutEntry("study_hub.new_session", "Create New Session", "Alt + N", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
+    ShortcutEntry("study_hub.empty_categories", "Pick Study Category (Empty Hub)", "1-5 / Alt + 1-5", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB)),
     ShortcutEntry("study_hub.delete_all_sessions", "Delete All Sessions", "Alt + Del", "Study Sessions", setOf(ShortcutScreen.STUDY_HUB), RemapSpec(Key.Delete, "Alt")),
 
     // ── Study Sessions (General) — shared across the card-flip modes ───────
@@ -269,7 +263,7 @@ val allShortcuts: List<ShortcutEntry> = listOf(
     ShortcutEntry("study_general.mark_known", "Mark Known / Unknown", "K / U", "Study Sessions (General)", cardFlipScreens),
     ShortcutEntry("study_general.rate_difficulty", "Rate Difficulty", "1 - 5 / Alt + 1 - 5", "Study Sessions (General)", cardFlipScreens),
     ShortcutEntry("study_general.edit_card", "Edit Current Card", "Alt + E", "Study Sessions (General)", sessionOptionScreens),
-    ShortcutEntry("session.options", "Session Options", "Alt + O", "Study Sessions (General)", sessionOptionScreens, RemapSpec(Key.O, "Alt")),
+    ShortcutEntry("session.options", "Session Side Sheet", "Ctrl + O / Ctrl + \\", "Study Sessions (General)", sessionOptionScreens, RemapSpec(Key.O, "Ctrl")),
 
     // ── Multiple Choice ─────────────────────────────────────────────────────
     ShortcutEntry("mc.select_option", "Select Option", "1-9 / Arrow Keys + Enter", "Multiple Choice", setOf(ShortcutScreen.MULTIPLE_CHOICE)),
@@ -302,9 +296,10 @@ val allShortcuts: List<ShortcutEntry> = listOf(
     ShortcutEntry("list_quiz.reveal", "Reveal Answer", "Space", "List-Picker Quiz", setOf(ShortcutScreen.LIST_QUIZ)),
 
     // ── Typing / Anagram / Hangman — reveal/submit on top of the general set ─
-    ShortcutEntry("typing.submit", "Submit Answer", "Enter", "Typing", setOf(ShortcutScreen.TYPING, ShortcutScreen.TYPING_SCORED)),
+    ShortcutEntry("typing.submit", "Submit / Next Card", "Enter", "Typing", setOf(ShortcutScreen.TYPING, ShortcutScreen.TYPING_SCORED)),
+    ShortcutEntry("typing.reveal", "Get Answer", "Alt + G", "Typing", setOf(ShortcutScreen.TYPING, ShortcutScreen.TYPING_SCORED)),
     ShortcutEntry("anagram.reveal", "Reveal Answer", "Enter", "Anagram", setOf(ShortcutScreen.ANAGRAM)),
-    ShortcutEntry("hangman.reveal", "Reveal Answer", "Enter", "Hangman", setOf(ShortcutScreen.HANGMAN)),
+    ShortcutEntry("hangman.reveal", "Get Answer / Next Card", "Alt + G / Enter", "Hangman", setOf(ShortcutScreen.HANGMAN)),
 
     // ── Matching ────────────────────────────────────────────────────────────
     ShortcutEntry("matching.navigate", "Navigate Item", "Up / Down Arrows", "Matching", setOf(ShortcutScreen.MATCHING)),

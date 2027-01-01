@@ -1019,7 +1019,7 @@ private fun PresetPinSaveButtons(hasLoadedPreset: Boolean, isDirty: Boolean, onP
     if (hasLoadedPreset && isDirty) {
         IconButton(
             onClick = onSave,
-            modifier = Modifier.withShortcut(Key.S, "S") { onSave() }
+            modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSave() }
         ) {
             Icon(Icons.Default.Save, contentDescription = getText(R.string.save_preset))
         }
@@ -1044,7 +1044,7 @@ private fun StartSessionButton(onStart: () -> Unit, enabled: Boolean, dimensions
         modifier = Modifier
             .defaultMinSize(minHeight = 56.dp)
             .pressSquish(startInteractionSource, 0.95f)
-            .let { m -> if (enabled) m.withShortcut(Key.Enter, "↵") { onStart() } else m },
+            .let { m -> if (enabled) m.withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { onStart() } else m },
         shape = RoundedCornerShape(dimensions.cornerRadiusButton),
         enabled = enabled,
         interactionSource = startInteractionSource

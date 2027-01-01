@@ -1849,4 +1849,6 @@
     <string name="change_preset_deck_subtitle">Change what this preset is applied to for this or future sessions</string>
     <string name="hint_alt_left_to_focus">Alt + ← to focus</string>
     <string name="hint_alt_right_to_focus">Alt + → to focus</string>
+    <string name="hint_ctrl_left_to_focus">Ctrl + ← to focus</string>
+    <string name="hint_ctrl_right_to_focus">Ctrl + → to focus</string>
 </resources>

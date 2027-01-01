@@ -71,6 +71,7 @@ import net.ericclark.studiare.QuizCardContent
 import net.ericclark.studiare.R
 import net.ericclark.studiare.ShortcutScreen
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.hintBadge
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.CardSide
@@ -361,7 +362,7 @@ fun HearMatchScreen(navController: NavController, viewModel: FlashcardViewModel)
                             Box(
                                 modifier = Modifier
                                     .padding(bottom = dimensions.paddingSmall)
-                                    .withShortcut(Key.K, "K") { viewModel.toggleCardKnownStatus(card) }
+                                    .hintBadge("K")
                             ) {
                                 MarkKnownButton(isKnown = card.isKnown, onClick = { viewModel.toggleCardKnownStatus(card) })
                             }
@@ -399,7 +400,7 @@ fun HearMatchScreen(navController: NavController, viewModel: FlashcardViewModel)
                             Box(
                                 modifier = Modifier
                                     .padding(bottom = dimensions.paddingSmall)
-                                    .withShortcut(Key.K, "K") { viewModel.toggleCardKnownStatus(card) }
+                                    .hintBadge("K")
                             ) {
                                 MarkKnownButton(isKnown = card.isKnown, onClick = { viewModel.toggleCardKnownStatus(card) })
                             }
@@ -461,7 +462,7 @@ private fun HearMatchSubmitButton(state: StudyState, armedIndex: Int?, onSubmit:
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 56.dp)
-                .withShortcut(Key.Enter, "↵") { onSubmit() },
+                .withShortcut(Key.Enter, "↵", centerOnTarget = true) { onSubmit() },
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) { Text(getText(R.string.submit)) }
     }
@@ -508,7 +509,7 @@ fun HearMatchOptionButton(
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
             )
             .let { m ->
-                if (shortcutKey != null) m.withShortcut(shortcutKey, "${index + 1}") { onTap() } else m
+                if (shortcutKey != null) m.withShortcut(shortcutKey, "${index + 1}", centerOnTarget = true) { onTap() } else m
             },
         shape = RoundedCornerShape(dimensions.cornerRadiusButton),
         colors = ButtonDefaults.buttonColors(

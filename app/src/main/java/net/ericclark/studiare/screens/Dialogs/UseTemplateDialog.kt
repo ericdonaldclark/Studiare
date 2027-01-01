@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
@@ -129,7 +130,8 @@ fun UseTemplateDialog(
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                     AssistChip(
                                         onClick = {},
-                                        label = { Text(matchStatus.asString()) }
+                                        label = { Text(matchStatus.asString()) },
+                                        modifier = Modifier.focusProperties { canFocus = false }
                                     )
                                     Spacer(Modifier.weight(1f))
                                     Button(

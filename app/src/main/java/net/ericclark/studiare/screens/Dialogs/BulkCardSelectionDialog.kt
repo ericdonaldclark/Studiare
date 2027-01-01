@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.R
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import net.ericclark.studiare.components.getText
@@ -259,7 +260,7 @@ fun BulkCardSelectionDialog(
                         enabled = checkedCardIds != initiallyMatchingIds,
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                         modifier = if (checkedCardIds != initiallyMatchingIds) {
-                            Modifier.withShortcut(Key.S, "S") { applyBulk() }
+                            Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { applyBulk() }
                         } else Modifier
                     ) { Text(getText(R.string.apply)) }
                 }

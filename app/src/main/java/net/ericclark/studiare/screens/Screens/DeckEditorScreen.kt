@@ -6,6 +6,7 @@ import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.highlightFlash
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.autoFocusable
 import net.ericclark.studiare.EscapeKeyGuard
@@ -1340,6 +1341,7 @@ fun DeckEditorScreen(
     var overflowMenuCardId by remember { mutableStateOf<String?>(null) }
     var infoToggleTarget by remember { mutableStateOf<Pair<String, Int>?>(null) }
     var containerDirectlyFocused by remember { mutableStateOf(false) }
+    var sheetHasFocus by remember { mutableStateOf(false) }
 
     val bulkNavEnabled = !selection.inSelectionMode &&
         !showFilterOverlay &&
@@ -1401,11 +1403,6 @@ fun DeckEditorScreen(
                         if (canSave) saveAction()
                         true
                     }
-                    isMod && event.key == Key.F -> {
-                        if (selection.inSelectionMode) showSelectionFilterOverlay = !showSelectionFilterOverlay
-                        else showFilterOverlay = !showFilterOverlay
-                        true
-                    }
                     isMod && !selection.inSelectionMode && (event.key == Key.DirectionDown || event.key == Key.DirectionUp) -> {
                         if (filteredCards.isNotEmpty()) {
                             val delta = if (event.key == Key.DirectionDown) 1 else -1
@@ -1439,7 +1436,16 @@ fun DeckEditorScreen(
                                 selection.exit()
                                 true
                             }
-                            !containerDirectlyFocused -> false
+                            sheetHasFocus -> false
+                            !containerDirectlyFocused -> {
+                                // Focus is inside a card TextField or child control (not the docked
+                                // side sheet). Intercept Esc in preview phase before BasicTextField
+                                // clears focus to null and immediately return focus to the screen
+                                // container so a second Esc can dismiss the editor cleanly.
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                runCatching { bulkScreenFocusRequester.requestFocus() }
+                                true
+                            }
                             focusedCardIndex != null -> {
                                 EscapeKeyGuard.suppressNextKeyUp = true
                                 focusedCardIndex = null
@@ -1527,12 +1533,6 @@ fun DeckEditorScreen(
                                     true
                                 } else false
                             }
-                            Key.B -> {
-                                if (deckWithCards != null) {
-                                    editorSwitcherOpenCount++
-                                    true
-                                } else false
-                            }
                             Key.One, Key.NumPad1 -> if (focusedCard != null) { focusedCard.difficulty.value = DifficultySetting.ONE; true } else false
                             Key.Two, Key.NumPad2 -> if (focusedCard != null) { focusedCard.difficulty.value = DifficultySetting.TWO; true } else false
                             Key.Three, Key.NumPad3 -> if (focusedCard != null) { focusedCard.difficulty.value = DifficultySetting.THREE; true } else false
@@ -1558,7 +1558,7 @@ fun DeckEditorScreen(
                 } else false
             }
             .onFocusChanged { containerDirectlyFocused = it.isFocused }
-            .autoFocusable(focusRequester = bulkScreenFocusRequester, enabled = bulkNavEnabled)
+            .autoFocusable(focusRequester = bulkScreenFocusRequester, enabled = bulkNavEnabled && !sheetHasFocus)
     ) {
     Scaffold(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
@@ -1880,7 +1880,8 @@ fun DeckEditorScreen(
             // at, so Deck Statistics stays visible under the same circumstances as before.
             isWideLayout = windowWidthSizeClass != WindowWidthSizeClass.Compact,
             persistOpenState = !isInitialNewDeckDialog,
-            title = getText(R.string.bulk_editor)
+            title = getText(R.string.bulk_editor),
+            onSheetHasFocusChange = { sheetHasFocus = it }
         ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize()) {
             // Gated on mainContentReady (see its declaration above) so the card list's genuinely
@@ -2207,7 +2208,7 @@ fun DeckEditorScreen(
                     floatingActionButton = {
                         FloatingActionButton(
                             onClick = { if (canSave) saveAction() },
-                            modifier = Modifier.withShortcut(Key.N, "N", id = "deck_editor.add_card") { if (canSave) saveAction() },
+                            modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S") { if (canSave) saveAction() },
                             containerColor = fabContainerColor,
                             contentColor = fabContentColor
                         ) {

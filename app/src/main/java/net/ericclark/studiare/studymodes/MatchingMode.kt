@@ -1,5 +1,6 @@
 package net.ericclark.studiare.studymodes
 
+import net.ericclark.studiare.hintBadge
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 
@@ -61,6 +62,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -73,6 +77,7 @@ import net.ericclark.studiare.data.asString
 import net.ericclark.studiare.R
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.Card
+import net.ericclark.studiare.data.CardSide
 import net.ericclark.studiare.data.SessionMode
 import net.ericclark.studiare.data.StudyState
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
@@ -225,14 +230,30 @@ fun MatchingScreen(
             exit = ExitTransition.None,
             modifier = Modifier.fillMaxSize()
         ) {
+        val dockedSheetHasFocus = net.ericclark.studiare.LocalDockedSheetHasFocus.current
         Column(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .autoFocusable(focusRequester)
                 .onPreviewKeyEvent { event ->
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
                     if (event.type == KeyEventType.KeyDown) {
                         when (event.key) {
+                            Key.Escape -> {
+                                when {
+                                    pendingSecond != null -> {
+                                        EscapeKeyGuard.suppressNextKeyUp = true
+                                        pendingSecond = null
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    state.selectedMatchingItem != null -> {
+                                        EscapeKeyGuard.suppressNextKeyUp = true
+                                        viewModel.clearMatchingSelection()
+                                        return@onPreviewKeyEvent true
+                                    }
+                                    else -> return@onPreviewKeyEvent false
+                                }
+                            }
                             Key.DirectionUp -> {
                                 focusedIndex = maxOf(0, focusedIndex - 1)
                                 return@onPreviewKeyEvent true
@@ -251,10 +272,16 @@ fun MatchingScreen(
                                 return@onPreviewKeyEvent true
                             }
                             Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
-                                val targetList = if (focusedSide == "front") state.matchingCardsOnScreen else shuffledBacks
-                                val card = targetList.getOrNull(focusedIndex)
-                                if (card != null && card.id !in state.successfullyMatchedPairs) {
-                                    viewModel.selectMatchingItem(card.id, focusedSide)
+                                val pending = pendingSecond
+                                if (pending != null && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
+                                    viewModel.selectMatchingItem(pending.first, pending.second)
+                                    pendingSecond = null
+                                } else {
+                                    val targetList = if (focusedSide == "front") state.matchingCardsOnScreen else shuffledBacks
+                                    val card = targetList.getOrNull(focusedIndex)
+                                    if (card != null && card.id !in state.successfullyMatchedPairs) {
+                                        tapTile(card.id, focusedSide)
+                                    }
                                 }
                                 return@onPreviewKeyEvent true
                             }
@@ -262,6 +289,7 @@ fun MatchingScreen(
                     }
                     false
                 }
+                .autoFocusable(focusRequester)
         ) {
             Row(
                 modifier = Modifier
@@ -286,7 +314,7 @@ fun MatchingScreen(
                                 side = "front",
                                 state = state,
                                 incorrectMatchTrigger = incorrectMatchTrigger,
-                                isFocusedItem = focusedSide == "front" && focusedIndex == index,
+                                isFocusedItem = !dockedSheetHasFocus && focusedSide == "front" && focusedIndex == index,
                                 highlightBorder = state.matchingHighlightStyle == "BORDER",
                                 isPending = pendingSecond == (card.id to "front"),
                                 isFaded = card.id in fadedMatches,
@@ -304,7 +332,7 @@ fun MatchingScreen(
                                 side = "back",
                                 state = state,
                                 incorrectMatchTrigger = incorrectMatchTrigger,
-                                isFocusedItem = focusedSide == "back" && focusedIndex == index,
+                                isFocusedItem = !dockedSheetHasFocus && focusedSide == "back" && focusedIndex == index,
                                 highlightBorder = state.matchingHighlightStyle == "BORDER",
                                 isPending = pendingSecond == (card.id to "back"),
                                 isFaded = card.id in fadedMatches,
@@ -319,7 +347,11 @@ fun MatchingScreen(
             pendingSecond?.let { (id, side) ->
                 Button(
                     onClick = { viewModel.selectMatchingItem(id, side); pendingSecond = null },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = dimensions.paddingMedium).defaultMinSize(minHeight = 56.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = dimensions.paddingMedium)
+                        .defaultMinSize(minHeight = 56.dp)
+                        .hintBadge("↵"),
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) { Text(getText(R.string.check_answer)) }
             }
@@ -374,12 +406,17 @@ fun MatchingScreen(
             // Practice only — Quiz already auto-reveals a pair after the first wrong guess, so a
             // manual reveal button there would be contradictory (see revealMatchingAnswer()).
             if (state.allowMultipleGuesses) {
+                val canReveal = state.selectedMatchingItem != null
                 Button(
                     onClick = { viewModel.revealMatchingAnswer() },
-                    enabled = state.selectedMatchingItem != null,
+                    enabled = canReveal,
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
-                        .padding(bottom = dimensions.paddingMedium),
+                        .padding(bottom = dimensions.paddingMedium)
+                        .let {
+                            if (canReveal) it.withShortcut(Key.G, "G") { viewModel.revealMatchingAnswer() }
+                            else it
+                        },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) { Text(getText(R.string.get_answer)) }
             }
@@ -403,7 +440,9 @@ fun MatchingButton(
 ) {
     val dimensions = LocalStudiareDimensions.current
     val text = if (side == "front") card.front else card.back
-    val notes = if (side == "front") card.frontNotes else card.backNotes
+    val notesText = remember(card, side) {
+        card.notesForSide(if (side == "front") CardSide.FRONT else CardSide.BACK)
+    }
     val isSelected = state.selectedMatchingItem?.first == card.id && state.selectedMatchingItem?.second == side
     val isMatched = card.id in state.successfullyMatchedPairs
 
@@ -456,7 +495,11 @@ fun MatchingButton(
         shape = RoundedCornerShape(dimensions.cornerRadiusButton),
         colors = ButtonDefaults.buttonColors(containerColor = color),
         border = when {
-            isFocusedItem -> androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface)
+            isFocusedItem -> androidx.compose.foundation.BorderStroke(
+                3.dp,
+                if (isSelected && !highlightBorder) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.primary
+            )
             isSelected && highlightBorder -> androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.primary)
             isPending -> androidx.compose.foundation.BorderStroke(3.dp, MaterialTheme.colorScheme.primary)
             else -> null
@@ -467,9 +510,9 @@ fun MatchingButton(
         Text(
             text = buildAnnotatedString {
                 append(text)
-                if (notes.isNotEmpty()) {
+                if (notesText.isNotBlank()) {
                     withStyle(style = SpanStyle(fontStyle = FontStyle.Italic, fontSize = 12.sp)) {
-                        append("\n($notes)")
+                        append("\n($notesText)")
                     }
                 }
             },

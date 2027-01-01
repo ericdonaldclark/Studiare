@@ -41,8 +41,8 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import net.ericclark.studiare.AnimatedDialog
-import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.CountPicker
@@ -337,7 +337,8 @@ object GridDensity : ModeOption(R.string.grid_density, sessionEdit = SessionEdit
                 value = density.toFloat(),
                 onValueChange = { onChange(values.copy(gridDensity = it.roundToInt())) },
                 valueRange = 1f..3f,
-                steps = 1
+                steps = 1,
+                modifier = Modifier.keyboardFocusRing(RoundedCornerShape(LocalStudiareDimensions.current.cornerRadiusMedium))
             )
         }
     }
@@ -746,7 +747,8 @@ private fun <T : SteppedTimeUnit> UnitValueEditor(
                 onValueChange(selectedUnit.toSeconds(snapped))
             },
             valueRange = selectedUnit.minValue.toFloat()..selectedUnit.maxValue.toFloat(),
-            steps = 0
+            steps = 0,
+            modifier = Modifier.keyboardFocusRing(RoundedCornerShape(dimensions.cornerRadiusMedium))
         )
     }
 }
@@ -851,7 +853,7 @@ private fun TimedSessionDisplayFrequencyDialog(
                         modifier = Modifier
                             .defaultMinSize(minHeight = 56.dp)
                             .pressSquish(saveInteractionSource, 0.95f)
-                            .withShortcut(Key.S, "S") { saveDisplayFreq() },
+                            .withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { saveDisplayFreq() },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) { Text(getText(R.string.save)) }
                 }
@@ -945,7 +947,7 @@ fun StopwatchDisplayFrequencyDialog(
                         modifier = Modifier
                             .defaultMinSize(minHeight = 56.dp)
                             .pressSquish(saveInteractionSource, 0.95f)
-                            .withShortcut(Key.S, "S") { onConfirm(localSeconds.coerceIn(1, 900)) },
+                            .withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onConfirm(localSeconds.coerceIn(1, 900)) },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) { Text(getText(R.string.save)) }
                 }
@@ -1991,7 +1993,12 @@ fun SessionOptionsAction(
         TooltipIconButton(
             description = getText(R.string.session_options),
             onClick = onClick,
-            modifier = Modifier.withShortcut(Key.O, "O", id = "session.options") { onClick() }
+            modifier = Modifier.withCtrlShortcut(
+                Key.O,
+                "Ctrl+O",
+                aliasKeys = listOf(Key.Backslash),
+                id = "session.options"
+            ) { onClick() }
         ) {
             net.ericclark.studiare.components.MaterialSymbol(
                 codepoint = net.ericclark.studiare.components.MaterialSymbols.SIDE_NAVIGATION,

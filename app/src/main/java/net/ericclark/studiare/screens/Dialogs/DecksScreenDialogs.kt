@@ -409,7 +409,7 @@ fun DuplicateWarningDialog(
                     TextButton(
                         onClick = onConfirmSaveAnyway,
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                        modifier = Modifier.withShortcut(Key.S, "S") { onConfirmSaveAnyway() }
+                        modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onConfirmSaveAnyway() }
                     ) { Text(getText(R.string.save_anyway)) }
                     TextButton(
                         onClick = onDismiss,

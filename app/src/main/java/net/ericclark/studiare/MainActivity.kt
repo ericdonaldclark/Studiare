@@ -85,6 +85,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.type
@@ -335,6 +336,7 @@ class MainActivity : ComponentActivity() {
                 // Initialize our Shortcut Engine States
                 var isHintMode by remember { mutableStateOf(false) }
                 val shortcutRegistry = remember { ShortcutRegistry() }
+                val ctrlShortcutRegistry = remember { ShortcutRegistry() }
                 val hintOverlay = remember { HintOverlayState() }
                 val focusRequester = remember { FocusRequester() }
                 val shortcutRemaps by viewModel.shortcutRemaps.collectAsState()
@@ -431,6 +433,7 @@ class MainActivity : ComponentActivity() {
                     LocalHintMode provides isHintMode,
                     LocalAltHintKeyConfig provides altHintKeyConfig,
                     LocalShortcutRegistry provides shortcutRegistry,
+                    LocalCtrlShortcutRegistry provides ctrlShortcutRegistry,
                     LocalHintOverlay provides hintOverlay,
                     LocalShortcutRemaps provides shortcutRemaps,
                     LocalShowSizeOverlay provides showSizeOverlay,
@@ -442,6 +445,8 @@ class MainActivity : ComponentActivity() {
                             if (event.type == KeyEventType.KeyDown) isHintMode = true
                             if (event.type == KeyEventType.KeyUp) isHintMode = false
                             consumeAltKey
+                        } else if (ActiveCoachTipKeyBridge.dispatch(event, isHintMode)) {
+                            true
                         } else if (event.type == KeyEventType.KeyDown && isHintMode) {
                             shortcutRegistry.trigger(event.key)
                         } else {
@@ -452,7 +457,7 @@ class MainActivity : ComponentActivity() {
                     Surface(
                         modifier = Modifier
                             .fillMaxSize()
-                            .autoFocusable(focusRequester, initialDelayMs = 200, reclaimDelayMs = 200) // fallback only if no screen took focus
+                            .autoFocusable(focusRequester, initialDelayMs = 400, reclaimDelayMs = 400) // last-resort fallback below AppNavigation
                             .onFocusChanged { if (!it.hasFocus) isHintMode = false }
                             .onPreInterceptKeyBeforeSoftKeyboard { event -> handleAltKeyEvent(event, true) }
                             .onPreviewKeyEvent { event -> handleAltKeyEvent(event, true) },
@@ -765,22 +770,41 @@ fun AppNavigation(
         TutorialDialog(onDismiss = { tutorialTopicToShow = null }, startTopicId = topicId)
     }
 
+    val ctrlShortcutRegistry = LocalCtrlShortcutRegistry.current
+    val appNavFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(focusedDockDestination) {
+        if (focusedDockDestination != null) {
+            runCatching { appNavFocusRequester.requestFocus() }
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .autoFocusable(
+                focusRequester = appNavFocusRequester,
+                initialDelayMs = 180,
+                reclaimDelayMs = 120,
+                enabled = true,
+                reclaimKey = listOf(currentRoute, focusedDockDestination)
+            )
             .clearKeyboardFocusOnPointerDown { focusedDockDestination = null }
             .onPreviewKeyEvent { event ->
                 val isModifierPressed = event.isCtrlPressed || event.isMetaPressed
                 val isRepeat = (event.nativeKeyEvent as android.view.KeyEvent).repeatCount > 0
 
                 if (event.type == KeyEventType.KeyDown && !isRepeat) {
+                    if (!isModifierPressed && !event.isAltPressed && event.key == Key.F6) {
+                        if (DialogTracker.openCount.intValue == 0 && ActivePaneFocusBridge.toggleFocus()) {
+                            return@onPreviewKeyEvent true
+                        }
+                    }
                     if (isModifierPressed && !event.isAltPressed) {
                         when (event.key) {
                             goHomeKey, Key.One, Key.NumPad1 -> { activateDockDestination(DockDestination.HOME); return@onPreviewKeyEvent true }
                             Key.Two, Key.NumPad2 -> { activateDockDestination(DockDestination.PINNED); return@onPreviewKeyEvent true }
                             Key.Three, Key.NumPad3 -> { activateDockDestination(DockDestination.RECENTS); return@onPreviewKeyEvent true }
-                            Key.Four, Key.NumPad4, Key.Comma, Key.S -> { activateDockDestination(DockDestination.SETTINGS); return@onPreviewKeyEvent true }
-                            Key.K -> {
+                            Key.Four, Key.NumPad4, Key.Comma -> { activateDockDestination(DockDestination.SETTINGS); return@onPreviewKeyEvent true }
+                            Key.F -> {
                                 if (DialogTracker.openCount.intValue == 0) {
                                     focusedDockDestination = null
                                     showUniversalSearch = true
@@ -792,14 +816,24 @@ fun AppNavigation(
                                     if (focusedDockDestination != null) {
                                         focusedDockDestination = null
                                     } else {
-                                        focusManager.clearFocus(force = true)
                                         focusedDockDestination = currentActiveDockDestination()
+                                        runCatching { appNavFocusRequester.requestFocus() }
                                     }
                                     return@onPreviewKeyEvent true
                                 }
                             }
                             Key.A -> {
                                 if (DialogTracker.openCount.intValue == 0 && ActiveSelectionShortcutBridge.triggerSelectAll()) {
+                                    return@onPreviewKeyEvent true
+                                }
+                            }
+                            // Leave Ctrl + Left/Right for bubble-phase onKeyEvent so focused
+                            // TextFields keep standard word-by-word cursor movement first.
+                            Key.DirectionLeft, Key.DirectionRight -> Unit
+                            else -> {
+                                if (DialogTracker.openCount.intValue == 0 &&
+                                    ctrlShortcutRegistry?.trigger(event.key) == true
+                                ) {
                                     return@onPreviewKeyEvent true
                                 }
                             }
@@ -886,6 +920,17 @@ fun AppNavigation(
                 }
                 false
             }
+            .onKeyEvent { event ->
+                val isRepeat = (event.nativeKeyEvent as android.view.KeyEvent).repeatCount > 0
+                if (event.type == KeyEventType.KeyDown && !isRepeat &&
+                    (event.isCtrlPressed || event.isMetaPressed) && !event.isAltPressed &&
+                    DialogTracker.openCount.intValue == 0 &&
+                    (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)
+                ) {
+                    return@onKeyEvent ctrlShortcutRegistry?.trigger(event.key) == true
+                }
+                false
+            }
     ) {
         val dockFocusColor = MaterialTheme.colorScheme.primary
         val dockFocusShape = RoundedCornerShape(12.dp)
@@ -957,7 +1002,7 @@ fun AppNavigation(
                         label = { Text(getText(R.string.recents)) }
                     )
                     NavigationRailItem(
-                        modifier = Modifier.focusProperties { canFocus = false }.then(dockFocusBorder(DockDestination.SEARCH)).hintBadge("Ctrl+K", centerOnTarget = true),
+                        modifier = Modifier.focusProperties { canFocus = false }.then(dockFocusBorder(DockDestination.SEARCH)).hintBadge("Ctrl+F", centerOnTarget = true),
                         selected = showUniversalSearch,
                         onClick = { showUniversalSearch = true },
                         icon = { Icon(Icons.Default.Search, contentDescription = getText(R.string.universal_search)) },
@@ -989,7 +1034,7 @@ fun AppNavigation(
                         initialDelayMs = 140,
                         reclaimDelayMs = 140,
                         enabled = focusedDockDestination == null,
-                        reclaimKey = currentRoute
+                        reclaimKey = listOf(currentRoute, focusedDockDestination)
                     )
                 ) {
                     CompositionLocalProvider(LocalDockedSheetHasFocus provides (focusedDockDestination != null)) {
@@ -1032,7 +1077,7 @@ fun AppNavigation(
                         initialDelayMs = 140,
                         reclaimDelayMs = 140,
                         enabled = focusedDockDestination == null,
-                        reclaimKey = currentRoute
+                        reclaimKey = listOf(currentRoute, focusedDockDestination)
                     )
                 ) {
                     CompositionLocalProvider(LocalDockedSheetHasFocus provides (focusedDockDestination != null)) {

@@ -326,6 +326,59 @@ object ActiveSelectionShortcutBridge {
     }
 }
 
+/**
+ * Bridge allowing the currently open docked side sheet to respond to `F6` (the cross-app pane
+ * focus cycle shortcut) from [MainActivity] even when focus is inside a `TextField`.
+ */
+object ActivePaneFocusBridge {
+    private var activeOwner: Any? = null
+    private var onToggleFocus: (() -> Unit)? = null
+
+    fun register(owner: Any, onToggle: () -> Unit) {
+        activeOwner = owner
+        onToggleFocus = onToggle
+    }
+
+    fun unregister(owner: Any) {
+        if (activeOwner === owner) {
+            activeOwner = null
+            onToggleFocus = null
+        }
+    }
+
+    fun toggleFocus(): Boolean {
+        val action = onToggleFocus ?: return false
+        action()
+        return true
+    }
+}
+
+/**
+ * Bridge allowing an active anchored [net.ericclark.studiare.screens.UI_Components.CoachTooltipAnchor]
+ * to intercept keyboard navigation (`Esc` dismiss, `Enter`/`Space`/`→` Next, `←` Previous,
+ * `Alt + D` Dismiss all, and consuming `↑`/`↓`/`Tab`) at the top of [MainActivity] before
+ * underlying screen handlers receive the keys.
+ */
+object ActiveCoachTipKeyBridge {
+    private var activeOwner: Any? = null
+    private var onKeyHandler: ((androidx.compose.ui.input.key.KeyEvent, Boolean) -> Boolean)? = null
+
+    fun register(owner: Any, handler: (androidx.compose.ui.input.key.KeyEvent, Boolean) -> Boolean) {
+        activeOwner = owner
+        onKeyHandler = handler
+    }
+
+    fun unregister(owner: Any) {
+        if (activeOwner === owner) {
+            activeOwner = null
+            onKeyHandler = null
+        }
+    }
+
+    fun dispatch(event: androidx.compose.ui.input.key.KeyEvent, isHintMode: Boolean): Boolean =
+        onKeyHandler?.invoke(event, isHintMode) ?: false
+}
+
 /** Which physical Alt key(s) trigger the shortcut hint overlay and are intercepted pre-IME. */
 data class AltHintKeyConfig(
     val useLeftAlt: Boolean = true,
@@ -338,18 +391,19 @@ data class AltHintKeyConfig(
 val LocalHintMode = compositionLocalOf { false }
 val LocalAltHintKeyConfig = compositionLocalOf { AltHintKeyConfig() }
 val LocalShortcutRegistry = compositionLocalOf<ShortcutRegistry?> { null }
+val LocalCtrlShortcutRegistry = compositionLocalOf<ShortcutRegistry?> { null }
 
 /**
- * Registers the global "Show Keyboard Shortcuts" shortcut (`global.show_dialog`, default `Alt + K`)
- * silently (no badge) in the active [LocalShortcutRegistry], so screens using a side sheet instead
- * of [CustomTopAppBar]'s standalone dialog button still respond to `Alt + K` by opening or toggling
- * their Shortcuts tab.
+ * Registers the global "Show Keyboard Shortcuts" shortcut (`global.show_dialog`, default `Ctrl + /`)
+ * silently (no badge) in the active [LocalCtrlShortcutRegistry], so screens using a side sheet
+ * instead of [CustomTopAppBar]'s standalone dialog button respond to `Ctrl + /` by opening or
+ * toggling their Shortcuts tab.
  */
 @Composable
 fun RegisterGlobalShortcutsKey(onTrigger: () -> Unit) {
-    val registry = LocalShortcutRegistry.current
+    val registry = LocalCtrlShortcutRegistry.current
     val remaps = LocalShortcutRemaps.current
-    val key = resolveShortcutKey(remaps, "global.show_dialog", Key.K)
+    val key = resolveShortcutKey(remaps, "global.show_dialog", Key.Slash)
     val latestOnTrigger by rememberUpdatedState(onTrigger)
     DisposableEffect(key, registry) {
         val action: () -> Unit = { latestOnTrigger() }
@@ -500,11 +554,49 @@ fun Modifier.hintBadge(
     }
 }
 
+/**
+ * Registers a `Ctrl + <key>` shortcut in [LocalCtrlShortcutRegistry] (plus optional [aliasKeys],
+ * e.g. `Ctrl + \` alongside `Ctrl + O`) and displays its hint badge on the Alt hint overlay.
+ */
+fun Modifier.withCtrlShortcut(
+    key: Key,
+    keyLabel: String,
+    aliasKeys: List<Key> = emptyList(),
+    id: String? = null,
+    showBadge: Boolean = true,
+    centerOnTarget: Boolean = false,
+    action: () -> Unit
+): Modifier = composed {
+    val registry = LocalCtrlShortcutRegistry.current
+    val remaps = LocalShortcutRemaps.current
+    val remappedCode = id?.let { remaps[it] }
+    val effectiveKey = if (remappedCode != null) Key(remappedCode) else key
+    val effectiveLabel = if (remappedCode != null) "Ctrl+${effectiveKey.displayLabel()}" else keyLabel
+    val latestAction by rememberUpdatedState(action)
+
+    DisposableEffect(effectiveKey, aliasKeys, registry) {
+        val wrapped: () -> Unit = { latestAction() }
+        registry?.register(effectiveKey, wrapped)
+        aliasKeys.forEach { alias ->
+            if (alias != effectiveKey) registry?.register(alias, wrapped)
+        }
+        onDispose {
+            registry?.unregister(effectiveKey, wrapped)
+            aliasKeys.forEach { alias ->
+                if (alias != effectiveKey) registry?.unregister(alias, wrapped)
+            }
+        }
+    }
+
+    this.hintBadge(label = effectiveLabel, showBadge = showBadge, centerOnTarget = centerOnTarget)
+}
+
 fun Modifier.withShortcut(
     key: Key,
     keyLabel: String,
     id: String? = null,
     showBadge: Boolean = true,
+    centerOnTarget: Boolean = false,
     action: () -> Unit
 ): Modifier = composed {
     val registry = LocalShortcutRegistry.current
@@ -531,8 +623,8 @@ fun Modifier.withShortcut(
     SideEffect {
         if (showBadge) {
             val existing = overlay?.badges?.get(badgeKey)
-            if (existing != null && existing.label != effectiveLabel) {
-                overlay.badges[badgeKey] = existing.copy(label = effectiveLabel)
+            if (existing != null && (existing.label != effectiveLabel || existing.centerOnTarget != centerOnTarget)) {
+                overlay.badges[badgeKey] = existing.copy(label = effectiveLabel, centerOnTarget = centerOnTarget)
             }
         }
     }
@@ -547,8 +639,11 @@ fun Modifier.withShortcut(
                 val bounds = if (coordinates.isAttached) coordinates.boundsInWindow() else androidx.compose.ui.geometry.Rect.Zero
                 if (bounds.isEmpty) {
                     overlay.badges.remove(badgeKey)
-                } else if (overlay.badges[badgeKey]?.bounds != bounds || overlay.badges[badgeKey]?.label != effectiveLabel) {
-                    overlay.badges[badgeKey] = HintBadge(effectiveLabel, bounds)
+                } else if (overlay.badges[badgeKey]?.bounds != bounds ||
+                    overlay.badges[badgeKey]?.label != effectiveLabel ||
+                    overlay.badges[badgeKey]?.centerOnTarget != centerOnTarget
+                ) {
+                    overlay.badges[badgeKey] = HintBadge(effectiveLabel, bounds, centerOnTarget)
                 }
             }
         }
