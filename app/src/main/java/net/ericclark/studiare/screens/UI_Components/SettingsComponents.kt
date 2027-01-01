@@ -47,7 +47,15 @@ import net.ericclark.studiare.components.ColorSwatch
 import net.ericclark.studiare.components.SimpleColorPicker
 import net.ericclark.studiare.data.*
 import net.ericclark.studiare.ui.theme.*
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
@@ -89,12 +97,29 @@ private fun fitSectionsSubtitle(
  * this category's section names — as many as fit on one line are joined by interpuncts, with the
  * rest collapsed into a trailing "N More" (see [fitSectionsSubtitle]). */
 @Composable
-internal fun SettingsCategoryRow(title: String, subtitle: List<String>, dimensions: StudiareDimensions, onClick: () -> Unit) {
+internal fun SettingsCategoryRow(
+    title: String,
+    subtitle: List<String>,
+    dimensions: StudiareDimensions,
+    isKeyboardFocused: Boolean = false,
+    onClick: () -> Unit
+) {
+    val rowShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .let { m ->
+                if (isKeyboardFocused) {
+                    m.padding(horizontal = 8.dp, vertical = 2.dp)
+                        .border(3.dp, MaterialTheme.colorScheme.primary, rowShape)
+                        .clip(rowShape)
+                } else m
+            }
             .clickable(onClick = onClick)
-            .padding(horizontal = dimensions.paddingLarge, vertical = 20.dp)
+            .padding(
+                horizontal = if (isKeyboardFocused) (dimensions.paddingLarge - 8.dp).coerceAtLeast(8.dp) else dimensions.paddingLarge,
+                vertical = if (isKeyboardFocused) 18.dp else 20.dp
+            )
     ) {
         Text(
             text = title,
@@ -477,8 +502,18 @@ internal fun <T> TypedChipGrid(
         // happens to be selected can't change this partitioning, only re-measuring the actual
         // items (a different filter/sort/deck, a locale change, etc.) can.
         val naturalWidths = items.mapIndexed { index, item ->
-            subcompose("measure-$index") { Chip(item, isSelected = false) }
-                .first().measure(Constraints()).width
+            subcompose("measure-$index") {
+                Box(
+                    modifier = Modifier
+                        .focusGroup()
+                        .focusProperties {
+                            canFocus = false
+                            onEnter = { cancelFocusChange() }
+                        }
+                ) {
+                    Chip(item, isSelected = false)
+                }
+            }.first().measure(Constraints()).width
         }
         val spacingPx = dimensions.spacingSmall.roundToPx()
 
@@ -569,22 +604,53 @@ internal fun <T> ConnectedButtonGroup(
     alwaysShowIcon: Boolean = false,
     stackIconAboveLabel: Boolean = false,
     colors: ToggleButtonColors? = null,
+    externalFocusedItem: T? = null,
 ) {
+    val keyboardFocusVisible = LocalKeyboardFocusVisible.current
+    val baseIndication = LocalBaseIndication.current
+    val ringColor = MaterialTheme.colorScheme.primary
+    val insetColor = MaterialTheme.colorScheme.surfaceContainerHigh
+
     @Composable
-    fun ButtonContent(index: Int, item: T, checked: Boolean, buttonModifier: Modifier) {
-        ToggleButton(
-            checked = checked,
-            onCheckedChange = { onSelected(item) },
-            enabled = enabled,
-            modifier = buttonModifier.then(perButtonModifier).semantics { role = Role.RadioButton },
-            shapes = when (index) {
-                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes(shape = uncheckedShape ?: ButtonGroupDefaults.connectedLeadingButtonShape)
-                items.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes(shape = uncheckedShape ?: ButtonGroupDefaults.connectedTrailingButtonShape)
-                else -> ButtonGroupDefaults.connectedMiddleButtonShapes(shape = uncheckedShape ?: ShapeDefaults.Small)
-            },
-            colors = colors ?: ToggleButtonDefaults.colors(),
-            contentPadding = contentPadding ?: ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight)
-        ) {
+    fun ButtonContent(index: Int, item: T, checked: Boolean, buttonModifier: Modifier, isMeasurePass: Boolean = false) {
+        var isFocused by remember { mutableStateOf(false) }
+        val buttonShapes = when (index) {
+            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes(shape = uncheckedShape ?: ButtonGroupDefaults.connectedLeadingButtonShape)
+            items.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes(shape = uncheckedShape ?: ButtonGroupDefaults.connectedTrailingButtonShape)
+            else -> ButtonGroupDefaults.connectedMiddleButtonShapes(shape = uncheckedShape ?: ShapeDefaults.Small)
+        }
+        val activeShape = if (checked) buttonShapes.checkedShape else buttonShapes.shape
+        // Native keyboard focus is now rendered by M3 1.5.0's built-in InsetRing via
+        // KeyboardFocusRingScope; keep the manual shape-exact ring only for state-driven menus
+        // (externalFocusedItem, e.g. EditorModeTitleDropdown) where the button isn't natively focused.
+        val focusRingMod = if (!isMeasurePass && externalFocusedItem == item) {
+            Modifier.drawWithContent {
+                drawContent()
+                val outline = activeShape.createOutline(size, layoutDirection, this)
+                if (checked) {
+                    drawOutline(outline = outline, color = insetColor, style = Stroke(width = 6.dp.toPx()))
+                }
+                drawOutline(outline = outline, color = ringColor, style = Stroke(width = 3.dp.toPx()))
+            }
+        } else Modifier
+        val measureFocusMod = if (isMeasurePass) {
+            Modifier.focusProperties { canFocus = false }
+        } else Modifier
+
+        val renderToggle: @Composable () -> Unit = {
+            ToggleButton(
+                checked = checked,
+                onCheckedChange = { onSelected(item) },
+                enabled = enabled,
+                modifier = buttonModifier
+                    .then(perButtonModifier)
+                    .then(measureFocusMod)
+                    .then(focusRingMod)
+                    .semantics { role = Role.RadioButton },
+                shapes = buttonShapes,
+                colors = colors ?: ToggleButtonDefaults.colors(),
+                contentPadding = contentPadding ?: ButtonDefaults.contentPaddingFor(ButtonDefaults.MinHeight)
+            ) {
             if (stackIconAboveLabel && (checked || alwaysShowIcon) && iconFor != null && labelFor != null) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -612,6 +678,14 @@ internal fun <T> ConnectedButtonGroup(
                     Text(labelFor(item), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            }
+        }
+        if (baseIndication != null) {
+            CompositionLocalProvider(LocalIndication provides baseIndication) {
+                renderToggle()
+            }
+        } else {
+            renderToggle()
         }
     }
 
@@ -636,7 +710,7 @@ internal fun <T> ConnectedButtonGroup(
             val looseConstraints = Constraints(maxHeight = constraints.maxHeight)
             val naturalWidths = items.mapIndexed { index, item ->
                 subcompose("measure-$index") {
-                    ButtonContent(index, item, item == selected, Modifier)
+                    ButtonContent(index, item, item == selected, Modifier, isMeasurePass = true)
                 }.first().measure(looseConstraints).width
             }
             val availableForButtons = (constraints.maxWidth - totalSpacing).coerceAtLeast(0)

@@ -77,6 +77,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -85,6 +86,7 @@ import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.material3.NavigationRail
@@ -96,7 +98,13 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.input.key.isAltPressed
+import net.ericclark.studiare.screens.UI_Components.DockDestination
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.clearKeyboardFocusOnPointerDown
+import net.ericclark.studiare.screens.UI_Components.stepDockFocus
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Text
@@ -330,6 +338,16 @@ class MainActivity : ComponentActivity() {
                 val hintOverlay = remember { HintOverlayState() }
                 val focusRequester = remember { FocusRequester() }
                 val shortcutRemaps by viewModel.shortcutRemaps.collectAsState()
+                val altHintUseLeft by viewModel.altHintUseLeft.collectAsState()
+                val altHintUseRight by viewModel.altHintUseRight.collectAsState()
+                val altHintKeyConfig = remember(altHintUseLeft, altHintUseRight) {
+                    AltHintKeyConfig(useLeftAlt = altHintUseLeft, useRightAlt = altHintUseRight)
+                }
+                LaunchedEffect(altHintKeyConfig) {
+                    if (!altHintKeyConfig.useLeftAlt && !altHintKeyConfig.useRightAlt) {
+                        isHintMode = false
+                    }
+                }
                 val showSizeOverlay by viewModel.showSizeOverlay.collectAsState()
                 val showFirstTimeSetup by viewModel.showFirstTimeSetup.collectAsState()
                 val hasSeenFirstTimeSetup by viewModel.hasSeenFirstTimeSetup.collectAsState()
@@ -411,6 +429,7 @@ class MainActivity : ComponentActivity() {
                     LocalActivitySafeTopPadding provides activitySafeTopPadding,
                     LocalSideSheetOnLeft provides sideSheetOnLeft,
                     LocalHintMode provides isHintMode,
+                    LocalAltHintKeyConfig provides altHintKeyConfig,
                     LocalShortcutRegistry provides shortcutRegistry,
                     LocalHintOverlay provides hintOverlay,
                     LocalShortcutRemaps provides shortcutRemaps,
@@ -418,23 +437,25 @@ class MainActivity : ComponentActivity() {
                     net.ericclark.studiare.ui.theme.LocalReducedMotion provides reducedMotionActive,
                     net.ericclark.studiare.ui.theme.LocalCardFlipAnimated provides !disableCardFlip
                 ) {
+                    val handleAltKeyEvent: (androidx.compose.ui.input.key.KeyEvent, Boolean) -> Boolean = { event, consumeAltKey ->
+                        if (altHintKeyConfig.matches(event.key)) {
+                            if (event.type == KeyEventType.KeyDown) isHintMode = true
+                            if (event.type == KeyEventType.KeyUp) isHintMode = false
+                            consumeAltKey
+                        } else if (event.type == KeyEventType.KeyDown && isHintMode) {
+                            shortcutRegistry.trigger(event.key)
+                        } else {
+                            false
+                        }
+                    }
+
                     Surface(
                         modifier = Modifier
                             .fillMaxSize()
-                            .autoFocusable(focusRequester, initialDelayMs = 100) // wait for window attach
+                            .autoFocusable(focusRequester, initialDelayMs = 200, reclaimDelayMs = 200) // fallback only if no screen took focus
                             .onFocusChanged { if (!it.hasFocus) isHintMode = false }
-                            .onPreviewKeyEvent { event ->
-                                if (event.key == Key.AltLeft || event.key == Key.AltRight) {
-                                    if (event.type == KeyEventType.KeyDown) isHintMode = true
-                                    if (event.type == KeyEventType.KeyUp) isHintMode = false
-                                }
-                                if (event.type == KeyEventType.KeyDown && isHintMode) {
-                                    if (shortcutRegistry.trigger(event.key)) {
-                                        return@onPreviewKeyEvent true
-                                    }
-                                }
-                                false
-                            },
+                            .onPreInterceptKeyBeforeSoftKeyboard { event -> handleAltKeyEvent(event, true) }
+                            .onPreviewKeyEvent { event -> handleAltKeyEvent(event, true) },
                         color = MaterialTheme.colorScheme.surfaceContainerLowest
                     ) {
                         Box(Modifier.fillMaxSize()) {
@@ -666,23 +687,170 @@ fun AppNavigation(
     }
 
     val goHomeKey = resolveShortcutKey(LocalShortcutRemaps.current, "global.go_home", Key.H)
+    var showUniversalSearch by remember { mutableStateOf(false) }
+    var tutorialTopicToShow by remember { mutableStateOf<String?>(null) }
+    var focusedDockDestination by remember { mutableStateOf<DockDestination?>(null) }
+    val showCompactBottomBar = currentRoute in listOf("deckList", "recents", "settings", "pinned", null) ||
+        currentRoute?.startsWith("setManager/") == true ||
+        currentRoute?.startsWith("studyModeSelection/") == true
+    val dockVisible = isWideScreen || showCompactBottomBar
+    val dockDestinations = remember(isWideScreen) {
+        if (isWideScreen) {
+            listOf(
+                DockDestination.HOME,
+                DockDestination.PINNED,
+                DockDestination.RECENTS,
+                DockDestination.SEARCH,
+                DockDestination.SETTINGS
+            )
+        } else {
+            listOf(
+                DockDestination.HOME,
+                DockDestination.PINNED,
+                DockDestination.RECENTS,
+                DockDestination.SETTINGS
+            )
+        }
+    }
+    LaunchedEffect(dockVisible) {
+        if (!dockVisible) focusedDockDestination = null
+    }
+
+    fun currentActiveDockDestination(): DockDestination = when {
+        showUniversalSearch -> DockDestination.SEARCH
+        currentRoute == "pinned" -> DockDestination.PINNED
+        currentRoute == "recents" -> DockDestination.RECENTS
+        currentRoute == "settings" -> DockDestination.SETTINGS
+        else -> DockDestination.HOME
+    }
+
+    fun activateDockDestination(dest: DockDestination) {
+        focusedDockDestination = null
+        when (dest) {
+            DockDestination.HOME -> goHome()
+            DockDestination.PINNED -> openDockRoute("pinned")
+            DockDestination.RECENTS -> openDockRoute("recents")
+            DockDestination.SEARCH -> showUniversalSearch = true
+            DockDestination.SETTINGS -> openSettings()
+        }
+    }
+
+    if (showUniversalSearch) {
+        val searchCandidates = net.ericclark.studiare.screens.UI_Components.rememberSearchCandidates(viewModel) +
+            net.ericclark.studiare.screens.UI_Components.rememberStaticSearchCandidates()
+        val recentSearches by viewModel.recentSearches.collectAsState()
+        val recentSearchItems by viewModel.recentSearchItems.collectAsState()
+        net.ericclark.studiare.screens.UI_Components.UniversalSearchOverlay(
+            candidates = searchCandidates,
+            recentItems = recentSearchItems,
+            onClearRecentItems = { viewModel.clearRecentSearchItems() },
+            onItemSelected = { result -> viewModel.addRecentSearchItem(result.type, result.id) },
+            recentSearches = recentSearches,
+            onClearRecentSearches = { viewModel.clearRecentSearches() },
+            onSearchCommitted = { query -> viewModel.addRecentSearch(query) },
+            onNavigate = { result ->
+                net.ericclark.studiare.screens.UI_Components.navigateToSearchResult(
+                    result = result,
+                    viewModel = viewModel,
+                    navController = navController,
+                    allDecks = decks.map { it.deck },
+                    onOpenTutorialTopic = { topicId -> tutorialTopicToShow = topicId }
+                )
+            },
+            onDismiss = { showUniversalSearch = false }
+        )
+    }
+
+    tutorialTopicToShow?.let { topicId ->
+        TutorialDialog(onDismiss = { tutorialTopicToShow = null }, startTopicId = topicId)
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .clearKeyboardFocusOnPointerDown { focusedDockDestination = null }
             .onPreviewKeyEvent { event ->
                 val isModifierPressed = event.isCtrlPressed || event.isMetaPressed
                 val isRepeat = (event.nativeKeyEvent as android.view.KeyEvent).repeatCount > 0
 
                 if (event.type == KeyEventType.KeyDown && !isRepeat) {
-                    if (isModifierPressed) {
+                    if (isModifierPressed && !event.isAltPressed) {
                         when (event.key) {
-                            goHomeKey -> { goHome(); return@onPreviewKeyEvent true }
-                            Key.Comma, Key.S -> { openSettings(); return@onPreviewKeyEvent true }
+                            goHomeKey, Key.One, Key.NumPad1 -> { activateDockDestination(DockDestination.HOME); return@onPreviewKeyEvent true }
+                            Key.Two, Key.NumPad2 -> { activateDockDestination(DockDestination.PINNED); return@onPreviewKeyEvent true }
+                            Key.Three, Key.NumPad3 -> { activateDockDestination(DockDestination.RECENTS); return@onPreviewKeyEvent true }
+                            Key.Four, Key.NumPad4, Key.Comma, Key.S -> { activateDockDestination(DockDestination.SETTINGS); return@onPreviewKeyEvent true }
+                            Key.K -> {
+                                if (DialogTracker.openCount.intValue == 0) {
+                                    focusedDockDestination = null
+                                    showUniversalSearch = true
+                                    return@onPreviewKeyEvent true
+                                }
+                            }
+                            Key.D -> {
+                                if (dockVisible && DialogTracker.openCount.intValue == 0) {
+                                    if (focusedDockDestination != null) {
+                                        focusedDockDestination = null
+                                    } else {
+                                        focusManager.clearFocus(force = true)
+                                        focusedDockDestination = currentActiveDockDestination()
+                                    }
+                                    return@onPreviewKeyEvent true
+                                }
+                            }
+                            Key.A -> {
+                                if (DialogTracker.openCount.intValue == 0 && ActiveSelectionShortcutBridge.triggerSelectAll()) {
+                                    return@onPreviewKeyEvent true
+                                }
+                            }
+                        }
+                    }
+
+                    val activeDock = focusedDockDestination
+                    if (activeDock != null && !isModifierPressed && !event.isAltPressed) {
+                        when (event.key) {
+                            Key.Escape -> {
+                                focusedDockDestination = null
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.DirectionRight -> {
+                                if (!isWideScreen) {
+                                    focusedDockDestination = stepDockFocus(activeDock, TileNavDirection.RIGHT, dockDestinations, isWideRail = false)
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.DirectionLeft -> {
+                                if (!isWideScreen) {
+                                    focusedDockDestination = stepDockFocus(activeDock, TileNavDirection.LEFT, dockDestinations, isWideRail = false)
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.DirectionUp -> {
+                                if (isWideScreen) {
+                                    focusedDockDestination = stepDockFocus(activeDock, TileNavDirection.UP, dockDestinations, isWideRail = true)
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.DirectionDown -> {
+                                if (isWideScreen) {
+                                    focusedDockDestination = stepDockFocus(activeDock, TileNavDirection.DOWN, dockDestinations, isWideRail = true)
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.Tab -> {
+                                return@onPreviewKeyEvent true
+                            }
+                            Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                                activateDockDestination(activeDock)
+                                return@onPreviewKeyEvent true
+                            }
+                            else -> Unit
                         }
                     }
                 } else if (event.type == KeyEventType.KeyUp) {
                     if (event.key == Key.Escape) {
+                        if (EscapeKeyGuard.consumeSuppression()) return@onPreviewKeyEvent true
                         // Panes live inside the deck list route, so close the deepest one first.
                         if ((currentRoute == "deckList" || currentRoute == null) && paneStack.size > 1) {
                             viewModel.popPane()
@@ -719,53 +887,38 @@ fun AppNavigation(
                 false
             }
     ) {
+        val dockFocusColor = MaterialTheme.colorScheme.primary
+        val dockFocusShape = RoundedCornerShape(12.dp)
+        fun dockFocusBorder(dest: DockDestination): Modifier =
+            if (focusedDockDestination == dest) Modifier.border(3.dp, dockFocusColor, dockFocusShape) else Modifier
+
         if (isWideScreen) {
             Row(modifier = Modifier.fillMaxSize()) {
-                // Navigation Rail for Desktop/Tablet
-                var showUniversalSearch by remember { mutableStateOf(false) }
-                var tutorialTopicToShow by remember { mutableStateOf<String?>(null) }
-
-                if (showUniversalSearch) {
-                    val searchCandidates = net.ericclark.studiare.screens.UI_Components.rememberSearchCandidates(viewModel) +
-                        net.ericclark.studiare.screens.UI_Components.rememberStaticSearchCandidates()
-                    val recentSearches by viewModel.recentSearches.collectAsState()
-                    val recentSearchItems by viewModel.recentSearchItems.collectAsState()
-                    net.ericclark.studiare.screens.UI_Components.UniversalSearchOverlay(
-                        candidates = searchCandidates,
-                        recentItems = recentSearchItems,
-                        onClearRecentItems = { viewModel.clearRecentSearchItems() },
-                        onItemSelected = { result -> viewModel.addRecentSearchItem(result.type, result.id) },
-                        recentSearches = recentSearches,
-                        onClearRecentSearches = { viewModel.clearRecentSearches() },
-                        onSearchCommitted = { query -> viewModel.addRecentSearch(query) },
-                        onNavigate = { result ->
-                            net.ericclark.studiare.screens.UI_Components.navigateToSearchResult(
-                                result = result,
-                                viewModel = viewModel,
-                                navController = navController,
-                                allDecks = decks.map { it.deck },
-                                onOpenTutorialTopic = { topicId -> tutorialTopicToShow = topicId }
-                            )
-                        },
-                        onDismiss = { showUniversalSearch = false }
-                    )
-                }
-
-                tutorialTopicToShow?.let { topicId ->
-                    TutorialDialog(onDismiss = { tutorialTopicToShow = null }, startTopicId = topicId)
-                }
-
                 NavigationRail(
-                    modifier = Modifier.width(90.dp),
+                    modifier = Modifier
+                        .width(90.dp)
+                        .focusProperties {
+                            canFocus = false
+                            onEnter = { cancelFocusChange() }
+                        }
+                        .focusGroup(),
                     // No header button anymore (the Collections picker moved out of the rail
                     // entirely — it's still reachable from the Decks screen's own app bar). Items
                     // still shouldn't start flush at the very top of the window though, so this
                     // spacer holds them down to just below where the app bar ends (CenterAlignedTopAppBar's
                     // default/standard height, TopAppBarSmallTokens.ContainerHeight) instead of
                     // either the old header's position or the rail's bare top edge.
-                    header = { Spacer(Modifier.height(64.dp)) }
+                    header = {
+                        Box(
+                            modifier = Modifier
+                                .height(64.dp)
+                                .width(90.dp)
+                                .hintBadge("Ctrl+D", centerOnTarget = true)
+                        )
+                    }
                 ) {
                     NavigationRailItem(
+                        modifier = Modifier.focusProperties { canFocus = false }.then(dockFocusBorder(DockDestination.HOME)).hintBadge("Ctrl+1", centerOnTarget = true),
                         selected = isAtHome,
                         onClick = { goHome() },
                         icon = {
@@ -778,6 +931,7 @@ fun AppNavigation(
                         label = { Text(getText(R.string.home)) }
                     )
                     NavigationRailItem(
+                        modifier = Modifier.focusProperties { canFocus = false }.then(dockFocusBorder(DockDestination.PINNED)).hintBadge("Ctrl+2", centerOnTarget = true),
                         selected = currentRoute == "pinned",
                         onClick = { openDockRoute("pinned") },
                         icon = {
@@ -790,6 +944,7 @@ fun AppNavigation(
                         label = { Text(getText(R.string.pinned)) }
                     )
                     NavigationRailItem(
+                        modifier = Modifier.focusProperties { canFocus = false }.then(dockFocusBorder(DockDestination.RECENTS)).hintBadge("Ctrl+3", centerOnTarget = true),
                         selected = currentRoute == "recents",
                         onClick = { openDockRoute("recents") },
                         icon = {
@@ -802,6 +957,7 @@ fun AppNavigation(
                         label = { Text(getText(R.string.recents)) }
                     )
                     NavigationRailItem(
+                        modifier = Modifier.focusProperties { canFocus = false }.then(dockFocusBorder(DockDestination.SEARCH)).hintBadge("Ctrl+K", centerOnTarget = true),
                         selected = showUniversalSearch,
                         onClick = { showUniversalSearch = true },
                         icon = { Icon(Icons.Default.Search, contentDescription = getText(R.string.universal_search)) },
@@ -811,6 +967,7 @@ fun AppNavigation(
                     // destination items above it.
                     Spacer(Modifier.weight(1f))
                     NavigationRailItem(
+                        modifier = Modifier.focusProperties { canFocus = false }.then(dockFocusBorder(DockDestination.SETTINGS)).hintBadge("Ctrl+4", centerOnTarget = true),
                         selected = isAtSettingsRoot,
                         onClick = { openSettings() },
                         icon = {
@@ -827,18 +984,23 @@ fun AppNavigation(
                 // Main Content Area
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()
                     .focusGroup()
-                    .autoFocusable(contentFocusRequester)
+                    .autoFocusable(
+                        contentFocusRequester,
+                        initialDelayMs = 140,
+                        reclaimDelayMs = 140,
+                        enabled = focusedDockDestination == null,
+                        reclaimKey = currentRoute
+                    )
                 ) {
-                    StudiareNavGraph(navController, viewModel, decks)
+                    CompositionLocalProvider(LocalDockedSheetHasFocus provides (focusedDockDestination != null)) {
+                        StudiareNavGraph(navController, viewModel, decks)
+                    }
                 }
             }
         } else {
             // Compact Screen
             Box(modifier = Modifier.fillMaxSize()) {
-                // Add the setManager and studyModeSelection routes to the visible list
-                val showBottomBar = currentRoute in listOf("deckList", "recents", "settings", "pinned", null) ||
-                        currentRoute?.startsWith("setManager/") == true ||
-                        currentRoute?.startsWith("studyModeSelection/") == true
+                val showBottomBar = showCompactBottomBar
 
                 val motionScheme = MaterialTheme.motionScheme
 
@@ -865,9 +1027,17 @@ fun AppNavigation(
                     // 2. Consume the insets so the inner Scaffolds don't double-pad the lists!
                     .consumeWindowInsets(PaddingValues(bottom = safeBottomPadding))
                     .focusGroup()
-                    .autoFocusable(contentFocusRequester)
+                    .autoFocusable(
+                        contentFocusRequester,
+                        initialDelayMs = 140,
+                        reclaimDelayMs = 140,
+                        enabled = focusedDockDestination == null,
+                        reclaimKey = currentRoute
+                    )
                 ) {
-                    StudiareNavGraph(navController, viewModel, decks)
+                    CompositionLocalProvider(LocalDockedSheetHasFocus provides (focusedDockDestination != null)) {
+                        StudiareNavGraph(navController, viewModel, decks)
+                    }
                 }
 
                 // Bottom Navigation
@@ -892,11 +1062,18 @@ fun AppNavigation(
                     // the system gesture area while letting containerColor fill behind it, so it
                     // sits flush against the true bottom of the screen with square corners.
                     NavigationBar(
+                        modifier = Modifier
+                            .focusProperties {
+                                canFocus = false
+                                onEnter = { cancelFocusChange() }
+                            }
+                            .focusGroup(),
                         // A full tier above the screen canvas (surfaceContainerLowest) is enough
                         // contrast on its own with no shape/elevation effects needed.
                         containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                         NavigationBarItem(
+                            modifier = Modifier.focusProperties { canFocus = false }.then(dockFocusBorder(DockDestination.HOME)).hintBadge("Ctrl+1"),
                             selected = isAtHome,
                             onClick = { goHome() },
                             icon = {
@@ -909,6 +1086,7 @@ fun AppNavigation(
                             label = { Text(getText(R.string.home)) }
                         )
                         NavigationBarItem(
+                            modifier = Modifier.focusProperties { canFocus = false }.then(dockFocusBorder(DockDestination.PINNED)).hintBadge("Ctrl+2"),
                             selected = currentRoute == "pinned",
                             onClick = { openDockRoute("pinned") },
                             icon = {
@@ -921,6 +1099,7 @@ fun AppNavigation(
                             label = { Text(getText(R.string.pinned)) }
                         )
                         NavigationBarItem(
+                            modifier = Modifier.focusProperties { canFocus = false }.then(dockFocusBorder(DockDestination.RECENTS)).hintBadge("Ctrl+3"),
                             selected = currentRoute == "recents",
                             onClick = { openDockRoute("recents") },
                             icon = {
@@ -933,6 +1112,7 @@ fun AppNavigation(
                             label = { Text(getText(R.string.recents)) }
                         )
                         NavigationBarItem(
+                            modifier = Modifier.focusProperties { canFocus = false }.then(dockFocusBorder(DockDestination.SETTINGS)).hintBadge("Ctrl+4"),
                             selected = isAtSettingsRoot,
                             onClick = { openSettings() },
                             icon = {

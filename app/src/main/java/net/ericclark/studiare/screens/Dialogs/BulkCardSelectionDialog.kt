@@ -35,8 +35,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.R
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.Card as CardEntity
 import net.ericclark.studiare.data.DeckWithCards
@@ -124,7 +127,10 @@ fun BulkCardSelectionDialog(
         Card(
             // Content-driven height (capped, not forced to a fixed fraction of the screen) — a
             // short deck list otherwise left a large dead gap below Cancel/Apply.
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = 700.dp),
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .heightIn(max = 700.dp)
+                .dialogKeyboardNav(onDismiss = onDismiss),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             elevation = CardDefaults.cardElevation(defaultElevation = dimensions.cardElevation)
@@ -144,7 +150,10 @@ fun BulkCardSelectionDialog(
                     TextButton(
                         onClick = { checkedCardIds = if (areAllSelected) emptySet() else allCardIds.toSet() },
                         interactionSource = selectAllInteractionSource,
-                        modifier = Modifier.fillMaxWidth().pressSquish(selectAllInteractionSource, 0.95f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pressSquish(selectAllInteractionSource, 0.95f)
+                            .withShortcut(Key.A, "A") { checkedCardIds = if (areAllSelected) emptySet() else allCardIds.toSet() },
                         contentPadding = PaddingValues(horizontal = dimensions.paddingSmall, vertical = 4.dp),
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) {
@@ -234,16 +243,24 @@ fun BulkCardSelectionDialog(
 
                 Spacer(Modifier.height(dimensions.spacingMedium))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
+                    val applyBulk = {
+                        val toAdd = checkedCardIds - initiallyMatchingIds
+                        val toRemove = initiallyMatchingIds - checkedCardIds
+                        onApply(toAdd, toRemove)
+                    }
                     Button(
-                        onClick = {
-                            val toAdd = checkedCardIds - initiallyMatchingIds
-                            val toRemove = initiallyMatchingIds - checkedCardIds
-                            onApply(toAdd, toRemove)
-                        },
+                        onClick = applyBulk,
                         enabled = checkedCardIds != initiallyMatchingIds,
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = if (checkedCardIds != initiallyMatchingIds) {
+                            Modifier.withShortcut(Key.S, "S") { applyBulk() }
+                        } else Modifier
                     ) { Text(getText(R.string.apply)) }
                 }
             }

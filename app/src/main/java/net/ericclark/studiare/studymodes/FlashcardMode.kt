@@ -1,5 +1,7 @@
 package net.ericclark.studiare.studymodes
 
+import net.ericclark.studiare.withShortcut
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -58,6 +60,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -169,10 +174,15 @@ fun FlashcardScreen(
                     // Button to flip the front and back
                     // Flashcard is the one mode shared between Learn and Practice/Quiz/Guided — always
                     // enabled in Learn, gated on the card having been flipped/revealed everywhere else.
-                    TooltipIconButton(description = getText(R.string.edit_card),
+                    val canEditCard = state.currentCategory() == StudyCategory.LEARN ||
+                        state.isCardRevealed || state.currentCardIndex < state.furthestCardIndex
+                    TooltipIconButton(
+                        description = getText(R.string.edit_card),
                         onClick = { showEditDialog = true },
-                        enabled = state.currentCategory() == StudyCategory.LEARN ||
-                            state.isCardRevealed || state.currentCardIndex < state.furthestCardIndex
+                        enabled = canEditCard,
+                        modifier = if (canEditCard) {
+                            Modifier.withShortcut(Key.E, "E") { showEditDialog = true }
+                        } else Modifier
                     ) {
                         Icon(Icons.Default.Edit, contentDescription = getText(R.string.edit_card))
                     }
@@ -200,8 +210,10 @@ fun FlashcardScreen(
                 .fillMaxSize()
                 .autoFocusable(focusRequester)
                 .onPreviewKeyEvent { event ->
+                    if (event.isAltPressed || event.isCtrlPressed || event.isMetaPressed) return@onPreviewKeyEvent false
                     val isHandledKey = event.key == Key.Spacebar || event.key == Key.Enter || event.key == Key.NumPadEnter ||
                             event.key == Key.DirectionLeft || event.key == Key.DirectionRight ||
+                            event.key == Key.DirectionUp || event.key == Key.DirectionDown ||
                             event.key == Key.K || event.key == Key.U ||
                             event.key == Key.One || event.key == Key.Two || event.key == Key.Three || event.key == Key.Four || event.key == Key.Five ||
                             event.key == Key.NumPad1 || event.key == Key.NumPad2 || event.key == Key.NumPad3 || event.key == Key.NumPad4 || event.key == Key.NumPad5
@@ -215,6 +227,7 @@ fun FlashcardScreen(
                                 val showNext = state.isCardRevealed || isAnswered
                                 if (showNext) viewModel.nextCard() else viewModel.flipCard()
                             }
+                            Key.DirectionUp, Key.DirectionDown -> viewModel.flipCard()
                             Key.DirectionLeft -> viewModel.previousCard()
                             Key.DirectionRight -> viewModel.nextCard()
                             Key.K, Key.U -> currentCard?.let { viewModel.toggleCardKnownStatus(it) }
@@ -357,7 +370,11 @@ fun PortraitFlashcardLayout(state: StudyState, viewModel: FlashcardViewModel) {
                 )
                 Spacer(Modifier.width(dimensions.spacingMedium))
 
-                Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall)) {
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = dimensions.paddingSmall)
+                        .withShortcut(Key.K, "K") { viewModel.toggleCardKnownStatus(card) }
+                ) {
                     MarkKnownButton(
                         isKnown = card.isKnown,
                         onClick = { viewModel.toggleCardKnownStatus(card) }
@@ -457,7 +474,11 @@ fun LandscapeFlashcardLayout(state: StudyState, viewModel: FlashcardViewModel) {
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(dimensions.spacingMedium))
-                Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall)) {
+                Box(
+                    modifier = Modifier
+                        .padding(bottom = dimensions.paddingSmall)
+                        .withShortcut(Key.K, "K") { viewModel.toggleCardKnownStatus(card) }
+                ) {
                     MarkKnownButton(
                         isKnown = card.isKnown,
                         onClick = { viewModel.toggleCardKnownStatus(card) }
@@ -526,7 +547,15 @@ fun FlashcardActionButtons(
                                 containerColor = Color(0xffb82741),
                                 contentColor = Color.White
                             ),
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 56.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 56.dp)
+                                .withShortcut(Key.One, "1") {
+                                    if (!processingClick) {
+                                        processingClick = true
+                                        scope.launch { delay(150); viewModel.submitFsrsGrade(1) }
+                                    }
+                                },
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                             enabled = !processingClick,
                             contentPadding = PaddingValues(horizontal = 4.dp)
@@ -551,7 +580,15 @@ fun FlashcardActionButtons(
                                 containerColor = Color(0xfffcba03),
                                 contentColor = Color.White
                             ),
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 56.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 56.dp)
+                                .withShortcut(Key.Two, "2") {
+                                    if (!processingClick) {
+                                        processingClick = true
+                                        scope.launch { delay(150); viewModel.submitFsrsGrade(2) }
+                                    }
+                                },
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                             enabled = !processingClick,
                             contentPadding = PaddingValues(horizontal = 4.dp)
@@ -580,7 +617,15 @@ fun FlashcardActionButtons(
                                 containerColor = Color(0xff488c4b),
                                 contentColor = Color.White
                             ),
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 56.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 56.dp)
+                                .withShortcut(Key.Three, "3") {
+                                    if (!processingClick) {
+                                        processingClick = true
+                                        scope.launch { delay(150); viewModel.submitFsrsGrade(3) }
+                                    }
+                                },
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                             enabled = !processingClick,
                             contentPadding = PaddingValues(horizontal = 4.dp)
@@ -605,7 +650,15 @@ fun FlashcardActionButtons(
                                 containerColor = Color(0xff4287f5),
                                 contentColor = Color.White
                             ),
-                            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 56.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .defaultMinSize(minHeight = 56.dp)
+                                .withShortcut(Key.Four, "4") {
+                                    if (!processingClick) {
+                                        processingClick = true
+                                        scope.launch { delay(150); viewModel.submitFsrsGrade(4) }
+                                    }
+                                },
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                             enabled = !processingClick,
                             contentPadding = PaddingValues(horizontal = 4.dp)
@@ -640,15 +693,15 @@ fun FlashcardActionButtons(
             }
             "STANDARD" -> {
                 val showNext = state.isCardRevealed || isAnswered
+                val primaryAction = {
+                    if (showNext) viewModel.nextCard() else viewModel.flipCard()
+                }
                 Button(
-                    onClick = {
-                        if (showNext) {
-                            viewModel.nextCard()
-                        } else {
-                            viewModel.flipCard()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(0.8f).defaultMinSize(minHeight = 56.dp),
+                    onClick = primaryAction,
+                    modifier = Modifier
+                        .fillMaxWidth(0.8f)
+                        .defaultMinSize(minHeight = 56.dp)
+                        .withShortcut(Key.Spacebar, "Space") { primaryAction() },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) {
                     androidx.compose.animation.AnimatedContent(

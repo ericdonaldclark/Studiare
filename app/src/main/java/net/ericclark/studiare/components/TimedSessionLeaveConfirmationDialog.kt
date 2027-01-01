@@ -22,7 +22,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.R
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
@@ -44,6 +47,7 @@ fun TimedSessionLeaveConfirmationDialog(viewModel: FlashcardViewModel) {
 
     AnimatedDialog(onDismissRequest = { viewModel.dismissLeaveTimedSessionDialog() }, dismissOnScrimClick = false) {
         Surface(
+            modifier = Modifier.dialogKeyboardNav(onDismiss = { viewModel.dismissLeaveTimedSessionDialog() }),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp
@@ -77,14 +81,18 @@ fun TimedSessionLeaveConfirmationDialog(viewModel: FlashcardViewModel) {
 
                 Button(
                     onClick = { viewModel.dismissLeaveTimedSessionDialog() },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .withShortcut(Key.Escape, "Esc") { viewModel.dismissLeaveTimedSessionDialog() },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) { Text(getText(R.string.timed_session_leave_remain)) }
                 Spacer(Modifier.height(dimensions.spacingSmall))
 
                 OutlinedButton(
                     onClick = { viewModel.confirmLeaveTimedSessionRestartAndSave() },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .withShortcut(Key.R, "R") { viewModel.confirmLeaveTimedSessionRestartAndSave() },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) { Text(getText(R.string.timed_session_leave_restart_and_save)) }
                 Spacer(Modifier.height(dimensions.spacingSmall))
@@ -92,7 +100,9 @@ fun TimedSessionLeaveConfirmationDialog(viewModel: FlashcardViewModel) {
                 OutlinedButton(
                     onClick = { viewModel.confirmLeaveTimedSessionDelete() },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .withShortcut(Key.D, "D") { viewModel.confirmLeaveTimedSessionDelete() },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) { Text(getText(R.string.timed_session_leave_delete)) }
             }

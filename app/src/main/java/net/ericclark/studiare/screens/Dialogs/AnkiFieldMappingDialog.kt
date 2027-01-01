@@ -1,8 +1,12 @@
 package net.ericclark.studiare.screens.Dialogs
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
 import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import net.ericclark.studiare.R
 import net.ericclark.studiare.components.getText
@@ -164,7 +168,8 @@ fun AnkiFieldMappingDialog(
             Surface(
                 shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp
+                tonalElevation = 6.dp,
+                modifier = Modifier.dialogKeyboardNav(onDismiss = { showCustomTextDialog = false })
             ) {
                 Column(modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp)) {
                     Text(getText(R.string.add_custom_text), style = MaterialTheme.typography.headlineSmall)
@@ -172,18 +177,31 @@ fun AnkiFieldMappingDialog(
                         OutlinedTextField(
                             value = customTextValue,
                             onValueChange = { customTextValue = it },
-                            label = { Text(getText(R.string.add_custom_text_placeholder)) }
+                            label = { Text(getText(R.string.add_custom_text_placeholder)) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().singleLineKeyboardField(OutlinedTextFieldDefaults.shape)
                         )
                         Spacer(Modifier.height(dimensions.spacingLarge))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { showCustomTextDialog = false }, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                            TextButton(
+                                onClick = { showCustomTextDialog = false },
+                                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                modifier = Modifier.withShortcut(Key.Escape, "Esc") { showCustomTextDialog = false }
+                            ) { Text(getText(R.string.cancel)) }
                             Spacer(Modifier.width(dimensions.spacingSmall))
-                            TextButton(onClick = {
-                                if (customTextValue.isNotBlank()) items = items + MapperItem(text = customTextValue, isCustomText = true)
-                                customTextValue = ""
-                                showCustomTextDialog = false
-                            },
-                                shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.add)) }
+                            TextButton(
+                                onClick = {
+                                    if (customTextValue.isNotBlank()) items = items + MapperItem(text = customTextValue, isCustomText = true)
+                                    customTextValue = ""
+                                    showCustomTextDialog = false
+                                },
+                                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                modifier = Modifier.withShortcut(Key.A, "A") {
+                                    if (customTextValue.isNotBlank()) items = items + MapperItem(text = customTextValue, isCustomText = true)
+                                    customTextValue = ""
+                                    showCustomTextDialog = false
+                                }
+                            ) { Text(getText(R.string.add)) }
                         }
                     }
             }
@@ -267,7 +285,11 @@ fun AnkiFieldMappingDialog(
                 Card(
                     shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                    modifier = Modifier.fillMaxWidth(0.98f).fillMaxHeight(0.98f).align(Alignment.Center)
+                    modifier = Modifier
+                        .fillMaxWidth(0.98f)
+                        .fillMaxHeight(0.98f)
+                        .align(Alignment.Center)
+                        .dialogKeyboardNav(onDismiss = onDismiss)
                 ) {
                     Column(modifier = Modifier.padding(16.dp).fillMaxSize()) {
                         Row(
@@ -313,7 +335,9 @@ fun AnkiFieldMappingDialog(
                                         value = deckName,
                                         onValueChange = { deckName = it },
                                         label = { Text(getText(R.string.deck_name)) },
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .singleLineKeyboardField(RoundedCornerShape(dimensions.cornerRadiusMedium)),
                                         shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                                         singleLine = true
                                     )
@@ -338,7 +362,9 @@ fun AnkiFieldMappingDialog(
                                 value = deckName,
                                 onValueChange = { deckName = it },
                                 label = { Text(getText(R.string.deck_name)) },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .singleLineKeyboardField(RoundedCornerShape(dimensions.cornerRadiusMedium)),
                                 shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                                 singleLine = true
                             )
@@ -426,7 +452,11 @@ fun AnkiFieldMappingDialog(
                                 horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                                TextButton(
+                                    onClick = onDismiss,
+                                    shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                    modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                                ) { Text(getText(R.string.cancel)) }
                                 Spacer(Modifier.width(8.dp))
 
                                 // Save & Create Another

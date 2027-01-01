@@ -1,11 +1,15 @@
 package net.ericclark.studiare.screens.UI_Components
 
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.ConfirmationDialog
 import net.ericclark.studiare.SelectableDialogItem
 import net.ericclark.studiare.StudiareSwitch
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +61,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -154,29 +170,67 @@ fun <T> ExpressiveDropdownMenuField(
     monochromeAccent: Boolean = false
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var anchorFocused by remember { mutableStateOf(false) }
     val swatchColors = expressiveSwatchColors()
     val dimensions = LocalStudiareDimensions.current
+    val focusManager = LocalFocusManager.current
+    val keyboardFocusVisible = LocalKeyboardFocusVisible.current
+    val ringColor = MaterialTheme.colorScheme.primary
+    val fieldShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
 
     ExposedDropdownMenuBox(
         expanded = expanded && enabled,
         onExpandedChange = { if (enabled) expanded = it },
         modifier = modifier.fillMaxWidth()
     ) {
-        OutlinedTextField(
-            value = optionLabel(selectedOption),
-            onValueChange = {},
-            readOnly = true,
-            enabled = enabled,
-            label = label?.let { labelText -> { Text(labelText) } },
-            trailingIcon = {
-                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-            },
-            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+        // Host focus & menuAnchor on an outer Box while marking the inner read-only OutlinedTextField
+        // non-focusable. This prevents BasicTextField from starting/stopping Android's IME session and
+        // animating its 150ms border/label transition on the previous dropdown when arrowing between
+        // dropdowns, gives a crisp 3.dp primary outline, and lets menuAnchor's built-in Enter/Space
+        // handler open the menu cleanly without colliding with a duplicate KeyDown toggle.
+        Box(
             modifier = Modifier
-                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(dimensions.cornerRadiusMedium) // boxy, not the old full-pill CircleShape
-        )
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled)
+                .fillMaxWidth()
+                .onFocusChanged { anchorFocused = it.isFocused }
+                .onPreviewKeyEvent { event ->
+                    if (expanded || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.DirectionUp -> { focusManager.moveFocus(FocusDirection.Up); true }
+                        Key.DirectionDown -> { focusManager.moveFocus(FocusDirection.Down); true }
+                        Key.DirectionLeft -> { focusManager.moveFocus(FocusDirection.Left); true }
+                        Key.DirectionRight -> { focusManager.moveFocus(FocusDirection.Right); true }
+                        else -> false
+                    }
+                }
+                .focusable(enabled = enabled)
+                .then(
+                    if (anchorFocused && keyboardFocusVisible) {
+                        Modifier.border(3.dp, ringColor, fieldShape)
+                    } else Modifier
+                )
+        ) {
+            OutlinedTextField(
+                value = optionLabel(selectedOption),
+                onValueChange = {},
+                readOnly = true,
+                enabled = enabled,
+                label = label?.let { labelText -> { Text(labelText) } },
+                trailingIcon = {
+                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+                },
+                colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusGroup()
+                    .focusProperties {
+                        canFocus = false
+                        onEnter = { cancelFocusChange() }
+                    },
+                shape = fieldShape // boxy, not the old full-pill CircleShape
+            )
+        }
 
         ExposedDropdownMenu(
             expanded = expanded,
@@ -615,12 +669,15 @@ fun DeckSettingsContent(
                         description = getText(R.string.deck_name_explainer),
                         modifier = trackSection("deckName")
                     ) {
+                        val deckNameShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                         OutlinedTextField(
                             value = deckName,
                             onValueChange = { deckName = it },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .singleLineKeyboardField(deckNameShape),
+                            shape = deckNameShape
                         )
                     }
 
@@ -870,7 +927,9 @@ fun LinkageSettingsDialog(
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .dialogKeyboardNav(onDismiss = onDismiss)
         ) {
             Column(
                 modifier = Modifier
@@ -939,9 +998,17 @@ fun LinkageSettingsDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
-                    Button(onClick = { onSave(settings) }, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.apply)) }
+                    Button(
+                        onClick = { onSave(settings) },
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.S, "S") { onSave(settings) }
+                    ) { Text(getText(R.string.apply)) }
                 }
             }
         }
@@ -964,6 +1031,7 @@ fun SortCardsDialog(
     val dimensions = LocalStudiareDimensions.current
     AnimatedDialog(onDismissRequest = onDismiss) {
         Surface(
+            modifier = Modifier.dialogKeyboardNav(onDismiss = onDismiss),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp
@@ -989,7 +1057,11 @@ fun SortCardsDialog(
                 )
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) {
                         Text(getText(R.string.done))
                     }
                 }

@@ -7,7 +7,26 @@ import net.ericclark.studiare.highlightFlash
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.autoFocusable
+import net.ericclark.studiare.EscapeKeyGuard
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import net.ericclark.studiare.screens.UI_Components.KeyboardFocusRingScope
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.clearKeyboardFocusOnPointerDown
+import net.ericclark.studiare.screens.UI_Components.stepVerticalListIndex
+import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
@@ -1311,6 +1330,236 @@ fun DeckEditorScreen(
         )
     } else null
 
+    val bulkFocusManager = LocalFocusManager.current
+    val bulkScreenFocusRequester = remember { FocusRequester() }
+    val reducedMotion = LocalReducedMotion.current
+    val isCompactBulkLayout = windowWidthSizeClass == WindowWidthSizeClass.Compact
+    val cardListItemOffset = if (isCompactBulkLayout) 1 else 0
+    var focusedCardIndex by remember { mutableStateOf<Int?>(null) }
+    var editorSwitcherOpenCount by remember { mutableStateOf(0) }
+    var overflowMenuCardId by remember { mutableStateOf<String?>(null) }
+    var infoToggleTarget by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var containerDirectlyFocused by remember { mutableStateOf(false) }
+
+    val bulkNavEnabled = !selection.inSelectionMode &&
+        !showFilterOverlay &&
+        !showSelectionFilterOverlay &&
+        !showSelectionSortDialog &&
+        overflowMenuCardId == null
+
+    LaunchedEffect(filteredCards.size, selection.inSelectionMode) {
+        if (selection.inSelectionMode) {
+            focusedCardIndex = null
+            overflowMenuCardId = null
+        } else {
+            val idx = focusedCardIndex ?: return@LaunchedEffect
+            focusedCardIndex = if (filteredCards.isEmpty()) null else idx.coerceIn(0, filteredCards.lastIndex)
+        }
+    }
+
+    LaunchedEffect(focusedCardIndex, filteredCards.size, cardListItemOffset) {
+        val idx = focusedCardIndex ?: return@LaunchedEffect
+        if (idx in filteredCards.indices) {
+            val listIndex = idx + cardListItemOffset
+            val isVisible = lazyListState.layoutInfo.visibleItemsInfo.any { it.index == listIndex }
+            if (!isVisible) {
+                if (reducedMotion) lazyListState.scrollToItem(listIndex)
+                else lazyListState.animateScrollToItem(listIndex)
+            }
+        }
+    }
+
+    fun focusCardTextField(targetCardIndex: Int, focusBack: Boolean) {
+        val targetCard = filteredCards.getOrNull(targetCardIndex) ?: return
+        focusedCardIndex = targetCardIndex
+        val requester = if (focusBack) targetCard.backFocusRequester else targetCard.frontFocusRequester
+        coroutineScope.launch {
+            val listIndex = targetCardIndex + cardListItemOffset
+            val isVisible = lazyListState.layoutInfo.visibleItemsInfo.any { it.index == listIndex }
+            if (!isVisible) {
+                lazyListState.scrollToItem(listIndex)
+                withFrameNanos {}
+            }
+            if (runCatching { requester.requestFocus() }.isFailure) {
+                lazyListState.scrollToItem(listIndex)
+                withFrameNanos {}
+                runCatching { requester.requestFocus() }
+            }
+        }
+    }
+
+    KeyboardFocusRingScope(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clearKeyboardFocusOnPointerDown { focusedCardIndex = null }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val isMod = event.isCtrlPressed || event.isMetaPressed
+                when {
+                    isMod && event.key == Key.S -> {
+                        if (canSave) saveAction()
+                        true
+                    }
+                    isMod && event.key == Key.F -> {
+                        if (selection.inSelectionMode) showSelectionFilterOverlay = !showSelectionFilterOverlay
+                        else showFilterOverlay = !showFilterOverlay
+                        true
+                    }
+                    isMod && !selection.inSelectionMode && (event.key == Key.DirectionDown || event.key == Key.DirectionUp) -> {
+                        if (filteredCards.isNotEmpty()) {
+                            val delta = if (event.key == Key.DirectionDown) 1 else -1
+                            val visibleCardIdx = (lazyListState.firstVisibleItemIndex - cardListItemOffset)
+                                .coerceIn(0, filteredCards.lastIndex)
+                            val base = focusedCardIndex?.coerceIn(0, filteredCards.lastIndex) ?: visibleCardIdx
+                            val nextIdx = (base + delta).coerceIn(0, filteredCards.lastIndex)
+                            focusCardTextField(nextIdx, focusBack = false)
+                            true
+                        } else false
+                    }
+                    event.key == Key.Escape -> {
+                        when {
+                            overflowMenuCardId != null -> {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                overflowMenuCardId = null
+                                true
+                            }
+                            showFilterOverlay -> {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                showFilterOverlay = false
+                                true
+                            }
+                            showSelectionFilterOverlay -> {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                showSelectionFilterOverlay = false
+                                true
+                            }
+                            selection.inSelectionMode -> {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                selection.exit()
+                                true
+                            }
+                            !containerDirectlyFocused -> false
+                            focusedCardIndex != null -> {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                focusedCardIndex = null
+                                true
+                            }
+                            isDirty -> {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                bulkFocusManager.clearFocus()
+                                pendingDiscardAction = null
+                                postSaveNavigation = null
+                                showUnsavedDialog = true
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                    // Card-level navigation & contextual shortcuts only run when the screen container
+                    // itself holds focus (not while typing in a text field or navigating a docked sheet).
+                    !containerDirectlyFocused || !bulkNavEnabled || isMod || event.isAltPressed -> false
+                    else -> {
+                        val focusedIdx = focusedCardIndex
+                        val focusedCard = focusedIdx?.let { filteredCards.getOrNull(it) }
+                        val canModifyFocused = focusedCard != null &&
+                            (focusedCard.front.value.isNotBlank() || focusedCard.back.value.isNotBlank())
+                        val firstVisibleCard = (lazyListState.firstVisibleItemIndex - cardListItemOffset)
+                            .coerceIn(0, (filteredCards.size - 1).coerceAtLeast(0))
+                        when (event.key) {
+                            Key.DirectionDown -> {
+                                focusedCardIndex = stepVerticalListIndex(focusedCardIndex, TileNavDirection.DOWN, filteredCards.size, firstVisibleCard)
+                                focusedCardIndex != null
+                            }
+                            Key.DirectionUp -> {
+                                focusedCardIndex = stepVerticalListIndex(focusedCardIndex, TileNavDirection.UP, filteredCards.size, firstVisibleCard)
+                                focusedCardIndex != null
+                            }
+                            // Consume Left/Right so arrows only step between cards (never top bar or card controls).
+                            Key.DirectionLeft, Key.DirectionRight -> true
+                            Key.Enter, Key.NumPadEnter -> {
+                                if (focusedCard != null && focusedIdx != null) {
+                                    if (focusedCard.isFrontRichText.value) {
+                                        richTextCardIndex = focusedIdx
+                                        richTextEditorTarget = "front"
+                                        richTextInitialHtml = focusedCard.frontRichTextInfo.value ?: focusedCard.front.value
+                                        richTextTitle = "Edit Front (Rich Text)"
+                                    } else {
+                                        focusCardTextField(focusedIdx, focusBack = false)
+                                    }
+                                    true
+                                } else false
+                            }
+                            Key.V -> {
+                                if (focusedCard != null && canModifyFocused) {
+                                    viewingCardState = focusedCard
+                                    true
+                                } else false
+                            }
+                            Key.D, Key.Delete -> {
+                                if (focusedCard != null && canModifyFocused) {
+                                    deleteCardsWithUndo(listOf(focusedCard))
+                                    true
+                                } else false
+                            }
+                            Key.P -> {
+                                if (focusedCard != null) {
+                                    focusedCard.isPinned.value = !focusedCard.isPinned.value
+                                    true
+                                } else false
+                            }
+                            Key.K -> {
+                                if (focusedCard != null) {
+                                    focusedCard.isKnown.value = !focusedCard.isKnown.value
+                                    true
+                                } else false
+                            }
+                            Key.M -> {
+                                if (focusedCard != null && canModifyFocused) {
+                                    overflowMenuCardId = focusedCard.id
+                                    true
+                                } else false
+                            }
+                            Key.I -> {
+                                if (focusedCard != null) {
+                                    val nextCount = (infoToggleTarget?.second ?: 0) + 1
+                                    infoToggleTarget = focusedCard.id to nextCount
+                                    true
+                                } else false
+                            }
+                            Key.B -> {
+                                if (deckWithCards != null) {
+                                    editorSwitcherOpenCount++
+                                    true
+                                } else false
+                            }
+                            Key.One, Key.NumPad1 -> if (focusedCard != null) { focusedCard.difficulty.value = DifficultySetting.ONE; true } else false
+                            Key.Two, Key.NumPad2 -> if (focusedCard != null) { focusedCard.difficulty.value = DifficultySetting.TWO; true } else false
+                            Key.Three, Key.NumPad3 -> if (focusedCard != null) { focusedCard.difficulty.value = DifficultySetting.THREE; true } else false
+                            Key.Four, Key.NumPad4 -> if (focusedCard != null) { focusedCard.difficulty.value = DifficultySetting.FOUR; true } else false
+                            Key.Five, Key.NumPad5 -> if (focusedCard != null) { focusedCard.difficulty.value = DifficultySetting.FIVE; true } else false
+                            else -> false
+                        }
+                    }
+                }
+            }
+            .onKeyEvent { event ->
+                // Bubbling phase: if a child (e.g. a card TextField) did not consume Escape,
+                // exit the child control back to card-level focus. Docked side sheets consume
+                // Escape themselves before it ever bubbles here.
+                if (event.type == KeyEventType.KeyDown &&
+                    event.key == Key.Escape &&
+                    !containerDirectlyFocused &&
+                    !selection.inSelectionMode
+                ) {
+                    EscapeKeyGuard.suppressNextKeyUp = true
+                    runCatching { bulkScreenFocusRequester.requestFocus() }
+                    true
+                } else false
+            }
+            .onFocusChanged { containerDirectlyFocused = it.isFocused }
+            .autoFocusable(focusRequester = bulkScreenFocusRequester, enabled = bulkNavEnabled)
+    ) {
     Scaffold(
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
         floatingActionButtonPosition = if (windowWidthSizeClass == WindowWidthSizeClass.Compact) FabPosition.Center else FabPosition.End,
@@ -1356,7 +1605,8 @@ fun DeckEditorScreen(
                             }
                         },
                         onSetAlwaysOpenBulkEditor = { viewModel.setAlwaysOpenBulkEditor(it) },
-                        canSwitchMode = deckWithCards != null
+                        canSwitchMode = deckWithCards != null,
+                        externalOpenCount = editorSwitcherOpenCount
                     )
                 },
                 navigationIcon = {
@@ -1793,6 +2043,18 @@ fun DeckEditorScreen(
                                             textCorrections = textCorrections,
                                             nextCardFocusRequester = filteredCards.getOrNull(index + 1)?.frontFocusRequester,
                                             previousCardFocusRequester = filteredCards.getOrNull(index - 1)?.backFocusRequester,
+                                            onTabToNextCard = if (index + 1 < filteredCards.size) {
+                                                { focusCardTextField(index + 1, focusBack = false) }
+                                            } else null,
+                                            onTabToPreviousCard = if (index > 0) {
+                                                { focusCardTextField(index - 1, focusBack = true) }
+                                            } else null,
+                                            isKeyboardFocused = !net.ericclark.studiare.LocalDockedSheetHasFocus.current && focusedCardIndex == index,
+                                            externalShowOverflowMenu = overflowMenuCardId == cardState.id,
+                                            onDismissExternalOverflowMenu = {
+                                                if (overflowMenuCardId == cardState.id) overflowMenuCardId = null
+                                            },
+                                            externalInfoToggleCount = if (infoToggleTarget?.first == cardState.id) infoToggleTarget!!.second else 0,
                                             playNoteEntranceAnimations = cardAnimationsEnabled,
                                             coachTipController = if (index == 0) bulkEditorTipController else null
                                         )
@@ -1889,6 +2151,18 @@ fun DeckEditorScreen(
                                         textCorrections = textCorrections,
                                         nextCardFocusRequester = filteredCards.getOrNull(index + 1)?.frontFocusRequester,
                                         previousCardFocusRequester = filteredCards.getOrNull(index - 1)?.backFocusRequester,
+                                        onTabToNextCard = if (index + 1 < filteredCards.size) {
+                                            { focusCardTextField(index + 1, focusBack = false) }
+                                        } else null,
+                                        onTabToPreviousCard = if (index > 0) {
+                                            { focusCardTextField(index - 1, focusBack = true) }
+                                        } else null,
+                                        isKeyboardFocused = !net.ericclark.studiare.LocalDockedSheetHasFocus.current && focusedCardIndex == index,
+                                        externalShowOverflowMenu = overflowMenuCardId == cardState.id,
+                                        onDismissExternalOverflowMenu = {
+                                            if (overflowMenuCardId == cardState.id) overflowMenuCardId = null
+                                        },
+                                        externalInfoToggleCount = if (infoToggleTarget?.first == cardState.id) infoToggleTarget!!.second else 0,
                                         playNoteEntranceAnimations = cardAnimationsEnabled,
                                         coachTipController = if (index == 0) bulkEditorTipController else null
                                     )
@@ -1943,26 +2217,42 @@ fun DeckEditorScreen(
                 ) {
                     TooltipIconButton(
                         description = getText(R.string.scroll_to_bottom),
-                        onClick = { coroutineScope.launch { lazyListState.jumpThenAnimateTo((filteredCards.size - 1).coerceAtLeast(0), scrollOffset = Int.MAX_VALUE) } }
+                        onClick = { coroutineScope.launch { lazyListState.jumpThenAnimateTo((filteredCards.size - 1).coerceAtLeast(0), scrollOffset = Int.MAX_VALUE) } },
+                        modifier = Modifier.withShortcut(Key.DirectionDown, "↓") {
+                            coroutineScope.launch { lazyListState.jumpThenAnimateTo((filteredCards.size - 1).coerceAtLeast(0), scrollOffset = Int.MAX_VALUE) }
+                        }
                     ) {
                         Icon(Icons.Default.ArrowDownward, contentDescription = getText(R.string.scroll_to_bottom))
                     }
                     TooltipIconButton(
                         description = getText(R.string.scroll_to_top),
-                        onClick = { coroutineScope.launch { lazyListState.jumpThenAnimateTo(0) } }
+                        onClick = { coroutineScope.launch { lazyListState.jumpThenAnimateTo(0) } },
+                        modifier = Modifier.withShortcut(Key.DirectionUp, "↑") {
+                            coroutineScope.launch { lazyListState.jumpThenAnimateTo(0) }
+                        }
                     ) {
                         Icon(Icons.Default.ArrowUpward, contentDescription = getText(R.string.scroll_to_top))
                     }
-                    TooltipIconButton(description = getText(R.string.cards_filter_), onClick = { showFilterOverlay = !showFilterOverlay }) {
+                    TooltipIconButton(
+                        description = getText(R.string.cards_filter_),
+                        onClick = { showFilterOverlay = !showFilterOverlay },
+                        modifier = Modifier.withShortcut(Key.F, "F") { showFilterOverlay = !showFilterOverlay }
+                    ) {
                         Icon(Icons.Default.Search, contentDescription = getText(R.string.cards_filter_))
                     }
-                    TooltipIconButton(description = getText(R.string.select_cards), onClick = { selection.enter() }) {
+                    TooltipIconButton(
+                        description = getText(R.string.select_cards),
+                        onClick = { selection.enter() },
+                        modifier = Modifier.withShortcut(Key.X, "X") { selection.enter() }
+                    ) {
                         Icon(Icons.Default.Checklist, contentDescription = getText(R.string.select_cards))
                     }
                 }
             }
         }
         }
+    }
+    }
     }
 
     FloatingFilterOverlay(

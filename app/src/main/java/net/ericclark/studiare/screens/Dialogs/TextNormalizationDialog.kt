@@ -14,7 +14,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import net.ericclark.studiare.DialogSection
 import net.ericclark.studiare.R
 import net.ericclark.studiare.StudiareSwitch
@@ -123,7 +126,10 @@ fun TextNormalizationDialog(
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = 720.dp)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .heightIn(max = 720.dp)
+                .dialogKeyboardNav(onDismiss = onDismiss)
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
                 Text(
@@ -162,9 +168,15 @@ fun TextNormalizationDialog(
                 }
                 Spacer(Modifier.height(dimensions.spacingMedium))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
-                    Button(onClick = { onConfirm(selectedType, corrections) }) { Text(getText(R.string.save)) }
+                    Button(
+                        onClick = { onConfirm(selectedType, corrections) },
+                        modifier = Modifier.withShortcut(Key.S, "S") { onConfirm(selectedType, corrections) }
+                    ) { Text(getText(R.string.save)) }
                 }
             }
         }

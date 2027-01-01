@@ -35,20 +35,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import net.ericclark.studiare.ActiveSelectionShortcutBridge
+import net.ericclark.studiare.withShortcut
 
 /**
  * Per-screen multi-select state, keyed by each item's stable id string. [selected] and
@@ -145,6 +150,25 @@ fun <T> allSelectedHaveAttribute(selectedItems: Collection<T>, hasAttribute: (T)
  * scrolling and a newly-appearing action (like "Edit") surfaces right next to that anchor instead
  * of silently appearing off-screen at a scrolled-away end of the list.
  */
+private fun selectionActionShortcut(actionId: String): Pair<Key, String>? = when (actionId) {
+    "selectAll" -> Key.A to "A"
+    "advancedSelection" -> Key.V to "V"
+    "edit" -> Key.E to "E"
+    "pin", "unpin" -> Key.P to "P"
+    "delete" -> Key.D to "D"
+    "copy", "clone" -> Key.C to "C"
+    "merge" -> Key.M to "M"
+    "restart" -> Key.R to "R"
+    "hide", "unhide" -> Key.H to "H"
+    "move" -> Key.V to "V"
+    "tags" -> Key.T to "T"
+    "difficulty" -> Key.G to "G"
+    "known", "unknown" -> Key.K to "K"
+    "template" -> Key.L to "L"
+    "clear" -> Key.X to "X"
+    else -> null
+}
+
 @Composable
 fun SelectionActionBar(
     actions: List<SelectionAction>,
@@ -152,6 +176,12 @@ fun SelectionActionBar(
 ) {
     val motionScheme = MaterialTheme.motionScheme
     val listState = rememberLazyListState()
+    val latestSelectAll = rememberUpdatedState(actions.firstOrNull { it.id == "selectAll" }?.onClick)
+    DisposableEffect(Unit) {
+        val owner = Any()
+        ActiveSelectionShortcutBridge.register(owner) { latestSelectAll.value?.invoke() }
+        onDispose { ActiveSelectionShortcutBridge.unregister(owner) }
+    }
     // Starts scrolled all the way to the right (toward Select All/Close, this bar's fixed anchor
     // and its most-important content — see the ordering note above) instead of LazyRow's default
     // of starting at the left. Only on this composable's initial mount, same
@@ -171,6 +201,7 @@ fun SelectionActionBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
         ) {
             items(actions, key = { it.id }) { action ->
+                val shortcut = selectionActionShortcut(action.id)
                 // Icon above, label below — a plain FloatingActionButton's content slot is free-form,
                 // so this stacks them in a Column instead of using ExtendedFloatingActionButton's
                 // side-by-side Row layout.
@@ -178,11 +209,15 @@ fun SelectionActionBar(
                     onClick = action.onClick,
                     containerColor = if (action.isDestructive) MaterialTheme.colorScheme.errorContainer else FloatingActionButtonDefaults.containerColor,
                     contentColor = if (action.isDestructive) MaterialTheme.colorScheme.onErrorContainer else contentColorFor(FloatingActionButtonDefaults.containerColor),
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = motionScheme.defaultEffectsSpec(),
-                        fadeOutSpec = motionScheme.fastEffectsSpec(),
-                        placementSpec = motionScheme.defaultSpatialSpec()
-                    )
+                    modifier = Modifier
+                        .animateItem(
+                            fadeInSpec = motionScheme.defaultEffectsSpec(),
+                            fadeOutSpec = motionScheme.fastEffectsSpec(),
+                            placementSpec = motionScheme.defaultSpatialSpec()
+                        )
+                        .let { m ->
+                            if (shortcut != null) m.withShortcut(shortcut.first, shortcut.second) { action.onClick() } else m
+                        }
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,

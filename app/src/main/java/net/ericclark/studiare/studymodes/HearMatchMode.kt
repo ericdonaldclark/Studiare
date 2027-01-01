@@ -43,12 +43,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import net.ericclark.studiare.AdaptiveSessionTitle
+import net.ericclark.studiare.EscapeKeyGuard
+import net.ericclark.studiare.autoFocusable
 import net.ericclark.studiare.rememberMainContentReady
 import net.ericclark.studiare.sessionCardContainerTransform
 import net.ericclark.studiare.DifficultySlider
@@ -60,14 +71,19 @@ import net.ericclark.studiare.QuizCardContent
 import net.ericclark.studiare.R
 import net.ericclark.studiare.ShortcutScreen
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.CardSide
+import net.ericclark.studiare.data.DifficultySetting
 import net.ericclark.studiare.data.resolvePromptSide
 import net.ericclark.studiare.data.SchedulingMode
 import net.ericclark.studiare.data.StudyState
 import net.ericclark.studiare.data.asString
 import net.ericclark.studiare.screens.Screens.EditCardDialog
 import net.ericclark.studiare.screens.Screens.StudyCompletionScreen
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.clearKeyboardFocusOnPointerDown
+import net.ericclark.studiare.screens.UI_Components.stepVerticalListIndex
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 
 /**
@@ -113,6 +129,8 @@ fun HearMatchScreen(navController: NavController, viewModel: FlashcardViewModel)
     }
 
     var armedIndex by remember(state.currentCardIndex) { mutableStateOf<Int?>(null) }
+    var focusedOptionIndex by remember(state.currentCardIndex) { mutableStateOf<Int?>(null) }
+    val focusRequester = remember { FocusRequester() }
     var showEditDialog by remember { mutableStateOf(false) }
     // Open by default (to Progress) on extended/desktop-sized displays, where the sheet docks
     // as a standard, always-visible panel rather than a dismissible modal.
@@ -172,7 +190,10 @@ fun HearMatchScreen(navController: NavController, viewModel: FlashcardViewModel)
                     TooltipIconButton(
                         description = getText(R.string.edit_card),
                         onClick = { showEditDialog = true },
-                        enabled = state.correctAnswerFound
+                        enabled = state.correctAnswerFound,
+                        modifier = if (state.correctAnswerFound) {
+                            Modifier.withShortcut(Key.E, "E") { showEditDialog = true }
+                        } else Modifier
                     ) {
                         Icon(Icons.Default.Edit, contentDescription = getText(R.string.edit_card))
                     }
@@ -192,6 +213,15 @@ fun HearMatchScreen(navController: NavController, viewModel: FlashcardViewModel)
         ) { padding ->
         val windowWidthSizeClass = LocalWindowWidthSizeClass.current
         val dimensions = LocalStudiareDimensions.current
+        val numberKeyMap = remember {
+            mapOf(
+                Key.One to 0, Key.NumPad1 to 0, Key.Two to 1, Key.NumPad2 to 1,
+                Key.Three to 2, Key.NumPad3 to 2, Key.Four to 3, Key.NumPad4 to 3,
+                Key.Five to 4, Key.NumPad5 to 4, Key.Six to 5, Key.NumPad6 to 5,
+                Key.Seven to 6, Key.NumPad7 to 6, Key.Eight to 7, Key.NumPad8 to 7,
+                Key.Nine to 8, Key.NumPad9 to 8
+            )
+        }
 
         AnimatedVisibility(
             visible = mainContentReady,
@@ -199,6 +229,109 @@ fun HearMatchScreen(navController: NavController, viewModel: FlashcardViewModel)
             exit = ExitTransition.None,
             modifier = Modifier.fillMaxSize()
         ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clearKeyboardFocusOnPointerDown { focusedOptionIndex = null }
+                .autoFocusable(focusRequester)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+                    val currentCard = card ?: return@onPreviewKeyEvent false
+                    if (state.correctAnswerFound) {
+                        when (event.key) {
+                            Key.Spacebar, Key.Enter, Key.NumPadEnter, Key.DirectionRight -> { viewModel.nextCard(); true }
+                            Key.DirectionLeft -> { viewModel.previousCard(); true }
+                            Key.K, Key.U -> { viewModel.toggleCardKnownStatus(currentCard); true }
+                            Key.E -> { showEditDialog = true; true }
+                            Key.One, Key.NumPad1 -> {
+                                if (state.schedulingMode == SchedulingMode.FSRS) viewModel.submitFsrsGrade(1)
+                                else viewModel.updateCardDifficulty(currentCard, DifficultySetting.ONE)
+                                true
+                            }
+                            Key.Two, Key.NumPad2 -> {
+                                if (state.schedulingMode == SchedulingMode.FSRS) viewModel.submitFsrsGrade(2)
+                                else viewModel.updateCardDifficulty(currentCard, DifficultySetting.TWO)
+                                true
+                            }
+                            Key.Three, Key.NumPad3 -> {
+                                if (state.schedulingMode == SchedulingMode.FSRS) viewModel.submitFsrsGrade(3)
+                                else viewModel.updateCardDifficulty(currentCard, DifficultySetting.THREE)
+                                true
+                            }
+                            Key.Four, Key.NumPad4 -> {
+                                if (state.schedulingMode == SchedulingMode.FSRS) viewModel.submitFsrsGrade(4)
+                                else viewModel.updateCardDifficulty(currentCard, DifficultySetting.FOUR)
+                                true
+                            }
+                            Key.Five, Key.NumPad5 -> {
+                                if (state.schedulingMode != SchedulingMode.FSRS) {
+                                    viewModel.updateCardDifficulty(currentCard, DifficultySetting.FIVE)
+                                    true
+                                } else false
+                            }
+                            else -> false
+                        }
+                    } else {
+                        val optIdx = numberKeyMap[event.key]
+                        when {
+                            optIdx != null && optIdx in optionAnswerText.indices -> {
+                                focusedOptionIndex = optIdx
+                                tap(optIdx)
+                                true
+                            }
+                            event.key == Key.DirectionDown -> {
+                                focusedOptionIndex = stepVerticalListIndex(focusedOptionIndex, TileNavDirection.DOWN, optionAnswerText.size)
+                                focusedOptionIndex != null
+                            }
+                            event.key == Key.DirectionUp -> {
+                                focusedOptionIndex = stepVerticalListIndex(focusedOptionIndex, TileNavDirection.UP, optionAnswerText.size)
+                                focusedOptionIndex != null
+                            }
+                            event.key == Key.R -> {
+                                val target = armedIndex ?: focusedOptionIndex
+                                if (target != null && target in optionAnswerText.indices) {
+                                    playOption(target)
+                                    true
+                                } else false
+                            }
+                            event.key == Key.Spacebar -> {
+                                val target = focusedOptionIndex ?: armedIndex
+                                when {
+                                    target != null && armedIndex == target -> { submitArmed(); true }
+                                    target != null && target in optionAnswerText.indices -> { tap(target); true }
+                                    else -> false
+                                }
+                            }
+                            event.key == Key.Enter || event.key == Key.NumPadEnter -> {
+                                when {
+                                    armedIndex != null && (focusedOptionIndex == null || focusedOptionIndex == armedIndex) -> {
+                                        submitArmed()
+                                        true
+                                    }
+                                    focusedOptionIndex != null && focusedOptionIndex!! in optionAnswerText.indices -> {
+                                        tap(focusedOptionIndex!!)
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
+                            event.key == Key.Escape -> {
+                                if (focusedOptionIndex != null || armedIndex != null) {
+                                    EscapeKeyGuard.suppressNextKeyUp = true
+                                    focusedOptionIndex = null
+                                    armedIndex = null
+                                    true
+                                } else false
+                            }
+                            event.key == Key.DirectionLeft -> { viewModel.previousCard(); true }
+                            event.key == Key.K || event.key == Key.U -> { viewModel.toggleCardKnownStatus(currentCard); true }
+                            else -> false
+                        }
+                    }
+                }
+        ) {
+        val visibleFocusedOptionIndex = if (net.ericclark.studiare.LocalDockedSheetHasFocus.current) null else focusedOptionIndex
         if (windowWidthSizeClass != WindowWidthSizeClass.Compact) {
             Row(modifier = Modifier.padding(padding).fillMaxSize().padding(dimensions.paddingMedium)) {
                 Column(modifier = Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
@@ -206,7 +339,7 @@ fun HearMatchScreen(navController: NavController, viewModel: FlashcardViewModel)
                 }
                 Spacer(Modifier.width(dimensions.spacingLarge))
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    HearMatchOptionList(state, optionAnswerText, correctAnswer, armedIndex, audioController.isPlaying, ::tap)
+                    HearMatchOptionList(state, optionAnswerText, correctAnswer, armedIndex, visibleFocusedOptionIndex, audioController.isPlaying, ::tap)
                     HearMatchSubmitButton(state = state, armedIndex = armedIndex, onSubmit = ::submitArmed)
                     if (state.schedulingMode != SchedulingMode.FSRS && !state.hideDifficultySelection && state.correctAnswerFound && card != null) {
                         var difficulty by remember(card) { mutableStateOf(card.difficulty) }
@@ -225,7 +358,11 @@ fun HearMatchScreen(navController: NavController, viewModel: FlashcardViewModel)
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(Modifier.width(dimensions.spacingMedium))
-                            Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall)) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(bottom = dimensions.paddingSmall)
+                                    .withShortcut(Key.K, "K") { viewModel.toggleCardKnownStatus(card) }
+                            ) {
                                 MarkKnownButton(isKnown = card.isKnown, onClick = { viewModel.toggleCardKnownStatus(card) })
                             }
                         }
@@ -240,7 +377,7 @@ fun HearMatchScreen(navController: NavController, viewModel: FlashcardViewModel)
                 }
                 Spacer(Modifier.height(dimensions.spacingMedium))
                 Column(modifier = Modifier.weight(0.6f).fillMaxWidth()) {
-                    HearMatchOptionList(state, optionAnswerText, correctAnswer, armedIndex, audioController.isPlaying, ::tap)
+                    HearMatchOptionList(state, optionAnswerText, correctAnswer, armedIndex, visibleFocusedOptionIndex, audioController.isPlaying, ::tap)
                     HearMatchSubmitButton(state = state, armedIndex = armedIndex, onSubmit = ::submitArmed)
                     if (state.schedulingMode != SchedulingMode.FSRS && !state.hideDifficultySelection && state.correctAnswerFound && card != null) {
                         var difficulty by remember(card) { mutableStateOf(card.difficulty) }
@@ -259,7 +396,11 @@ fun HearMatchScreen(navController: NavController, viewModel: FlashcardViewModel)
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(Modifier.width(dimensions.spacingMedium))
-                            Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall)) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(bottom = dimensions.paddingSmall)
+                                    .withShortcut(Key.K, "K") { viewModel.toggleCardKnownStatus(card) }
+                            ) {
                                 MarkKnownButton(isKnown = card.isKnown, onClick = { viewModel.toggleCardKnownStatus(card) })
                             }
                         }
@@ -267,6 +408,7 @@ fun HearMatchScreen(navController: NavController, viewModel: FlashcardViewModel)
                     MCFeedbackArea(state = state, viewModel = viewModel)
                 }
             }
+        }
         }
         }
         }
@@ -279,10 +421,14 @@ private fun HearMatchOptionList(
     optionAnswerText: List<String>,
     correctAnswer: String?,
     armedIndex: Int?,
+    focusedIndex: Int?,
     isPlaying: Boolean,
     onTap: (Int) -> Unit
 ) {
     val dimensions = LocalStudiareDimensions.current
+    val optionKeys = remember {
+        listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
+    }
     LazyColumn(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(vertical = dimensions.paddingSmall),
@@ -293,8 +439,10 @@ private fun HearMatchOptionList(
                 HearMatchOptionButton(
                     index = index,
                     isArmed = armedIndex == index,
+                    isKeyboardFocused = !state.correctAnswerFound && focusedIndex == index,
                     isPlaying = isPlaying && armedIndex == index,
                     isCorrectOption = state.correctAnswerFound && answer == correctAnswer,
+                    shortcutKey = if (!state.correctAnswerFound && index in optionKeys.indices) optionKeys[index] else null,
                     onTap = { onTap(index) }
                 )
             }
@@ -310,7 +458,10 @@ private fun HearMatchSubmitButton(state: StudyState, armedIndex: Int?, onSubmit:
         Spacer(Modifier.height(dimensions.spacingSmall))
         Button(
             onClick = onSubmit,
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp)
+                .withShortcut(Key.Enter, "↵") { onSubmit() },
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) { Text(getText(R.string.submit)) }
     }
@@ -327,7 +478,9 @@ fun HearMatchOptionButton(
     isArmed: Boolean,
     isPlaying: Boolean,
     isCorrectOption: Boolean,
-    onTap: () -> Unit
+    onTap: () -> Unit,
+    isKeyboardFocused: Boolean = false,
+    shortcutKey: Key? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     val correctColor = Color(0xFF22C55E)
@@ -337,7 +490,7 @@ fun HearMatchOptionButton(
     val targetContainerColor = if (isCorrectOption) correctColor.copy(alpha = 0.2f) else defaultContainerColor
     val targetBorderColor = when {
         isCorrectOption -> correctColor
-        isArmed -> MaterialTheme.colorScheme.primary
+        isKeyboardFocused || isArmed -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.outlineVariant
     }
 
@@ -349,7 +502,14 @@ fun HearMatchOptionButton(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 64.dp)
-            .border(width = 2.dp, color = borderColor, shape = RoundedCornerShape(dimensions.cornerRadiusButton)),
+            .border(
+                width = if (isKeyboardFocused) 3.dp else 2.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+            )
+            .let { m ->
+                if (shortcutKey != null) m.withShortcut(shortcutKey, "${index + 1}") { onTap() } else m
+            },
         shape = RoundedCornerShape(dimensions.cornerRadiusButton),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,

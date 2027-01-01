@@ -170,12 +170,18 @@ fun DeckListItem(
     selectionMode: Boolean = false,
     onToggleSelect: () -> Unit = {},
     onLongClick: () -> Unit = {},
+    isKeyboardFocused: Boolean = false,
+    isKeyboardPaneActive: Boolean = true,
+    onNumberShortcut: (() -> Unit)? = null,
+    studyMenuExpanded: Boolean? = null,
+    onStudyMenuExpandedChange: ((Boolean) -> Unit)? = null,
     coachTipController: CoachTipController? = null
 ) {
     val cardInteractionSource = remember { MutableInteractionSource() }
     val isCardFocused by cardInteractionSource.collectIsFocusedAsState()
+    val showFocusRing = isKeyboardFocused || isCardFocused
     val cardBorderColor =
-        if (isCardFocused) MaterialTheme.colorScheme.primary else Color.Transparent
+        if (showFocusRing) MaterialTheme.colorScheme.primary else Color.Transparent
 
     val density = LocalDensity.current
     val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
@@ -235,7 +241,7 @@ fun DeckListItem(
             .fillMaxWidth()
             .pressSquish(cardInteractionSource, 0.98f)
             .let {
-                if (index in 0..8) {
+                if (isKeyboardPaneActive && index in 0..8) {
                     val keyMap = listOf(
                         Key.One,
                         Key.Two,
@@ -248,12 +254,12 @@ fun DeckListItem(
                         Key.Nine
                     )
                     it.withShortcut(keyMap[index], "${index + 1}") {
-                        onStudy(null)
+                        onNumberShortcut?.invoke() ?: onStudy(null)
                     }
                 } else it
             }
             .border(
-                if (isCardFocused) 6.dp else 0.dp,
+                if (isKeyboardFocused) 3.dp else if (isCardFocused) 6.dp else 0.dp,
                 cardBorderColor,
                 RoundedCornerShape(dimensions.cornerRadiusMedium)
             )
@@ -364,7 +370,10 @@ fun DeckListItem(
                     Surface(
                         onClick = onManageSets,
                         shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = if (isKeyboardFocused) {
+                            Modifier.withShortcut(Key.S, "S") { onManageSets() }
+                        } else Modifier
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -450,7 +459,9 @@ fun DeckListItem(
                             description = getText(R.string.edit),
                             onClick = onEdit,
                             interactionSource = editInteractionSource,
-                            modifier = Modifier.pressSquish(editInteractionSource, 0.85f)
+                            modifier = Modifier
+                                .pressSquish(editInteractionSource, 0.85f)
+                                .let { m -> if (isKeyboardFocused) m.withShortcut(Key.E, "E") { onEdit() } else m }
                         ) {
                             Icon(
                                 Icons.Default.Edit,
@@ -466,7 +477,14 @@ fun DeckListItem(
                                     description = getText(R.string.options_more),
                                     onClick = { showDeckOverflow = true },
                                     interactionSource = moreInteractionSource,
-                                    modifier = Modifier.pressSquish(moreInteractionSource, 0.85f)
+                                    modifier = Modifier
+                                        .pressSquish(moreInteractionSource, 0.85f)
+                                        .let { m ->
+                                            if (isKeyboardFocused) {
+                                                m.withShortcut(Key.P, "P") { onTogglePin?.invoke() }
+                                                    .withShortcut(Key.D, "D") { onDelete() }
+                                            } else m
+                                        }
                                 ) {
                                     Icon(
                                         Icons.Default.MoreVert,
@@ -517,7 +535,9 @@ fun DeckListItem(
                                     description = pinLabel,
                                     onClick = onTogglePin,
                                     interactionSource = pinInteractionSource,
-                                    modifier = Modifier.pressSquish(pinInteractionSource, 0.85f)
+                                    modifier = Modifier
+                                        .pressSquish(pinInteractionSource, 0.85f)
+                                        .let { m -> if (isKeyboardFocused) m.withShortcut(Key.P, "P") { onTogglePin() } else m }
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.PushPin,
@@ -532,7 +552,9 @@ fun DeckListItem(
                                 description = getText(R.string.delete),
                                 onClick = onDelete,
                                 interactionSource = deleteInteractionSource,
-                                modifier = Modifier.pressSquish(deleteInteractionSource, 0.85f)
+                                modifier = Modifier
+                                    .pressSquish(deleteInteractionSource, 0.85f)
+                                    .let { m -> if (isKeyboardFocused) m.withShortcut(Key.D, "D") { onDelete() } else m }
                             ) {
                                 Icon(
                                     Icons.Default.Delete,
@@ -548,6 +570,16 @@ fun DeckListItem(
                         onRestartSession = activeSession?.let { session -> { onRestartSession(session) } },
                         onCreateSession = onCreateSession,
                         enabled = deck.totalCards > 0,
+                        expandedOverride = studyMenuExpanded,
+                        onExpandedChange = onStudyMenuExpandedChange,
+                        leadingButtonModifier = if (isKeyboardFocused && deck.totalCards > 0) {
+                            Modifier.withShortcut(Key.Enter, "↵") { onStudy(null) }
+                        } else Modifier,
+                        trailingButtonModifier = if (isKeyboardFocused && deck.totalCards > 0) {
+                            Modifier.withShortcut(Key.M, "M") {
+                                onStudyMenuExpandedChange?.invoke(true)
+                            }
+                        } else Modifier
                     )
                 }
             }
@@ -573,12 +605,21 @@ fun SetListItem(
     selected: Boolean = false,
     selectionMode: Boolean = false,
     onToggleSelect: () -> Unit = {},
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    isKeyboardFocused: Boolean = false,
+    overflowExpanded: Boolean? = null,
+    onOverflowExpandedChange: ((Boolean) -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val borderColor = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent
-    var showOverflow by remember { mutableStateOf(false) }
+    val showFocusRing = isKeyboardFocused || isFocused
+    val borderColor = if (showFocusRing) MaterialTheme.colorScheme.primary else Color.Transparent
+    var internalOverflow by remember { mutableStateOf(false) }
+    val showOverflow = overflowExpanded ?: internalOverflow
+    fun setShowOverflow(open: Boolean) {
+        if (onOverflowExpandedChange != null) onOverflowExpandedChange(open)
+        else internalOverflow = open
+    }
     val setTileWidth = rememberDeckTileMetrics(dimensions).minSetTileWidth
 
     SelectableTileOverlay(selected = selected, shape = RoundedCornerShape(dimensions.cornerRadiusMedium)) {
@@ -588,13 +629,21 @@ fun SetListItem(
             // horizontal scrollability, while still expanding if needed for longer localized
             // "Study" labels or larger font scales. Height remains content-driven.
             .width(setTileWidth)
+            .let { m ->
+                if (isKeyboardFocused) {
+                    m.withShortcut(Key.E, "E") { onEdit() }
+                        .withShortcut(Key.P, "P") { onTogglePin?.invoke() }
+                        .withShortcut(Key.D, "D") { onDelete() }
+                        .withShortcut(Key.S, "S") { onManageSets() }
+                } else m
+            }
             .border(
-                if (isFocused) 6.dp else 0.dp,
+                if (isKeyboardFocused) 3.dp else if (isFocused) 6.dp else 0.dp,
                 borderColor,
                 RoundedCornerShape(dimensions.cornerRadiusMedium)
             )
             .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
-            .onRightClick { showOverflow = true }
+            .onRightClick { setShowOverflow(true) }
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
@@ -667,18 +716,19 @@ fun SetListItem(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .size(24.dp)
+                                .let { m -> if (isKeyboardFocused) m.withShortcut(Key.M, "M") { setShowOverflow(true) } else m }
                                 .clip(CircleShape)
                                 .clickable(
                                     interactionSource = overflowInteractionSource,
                                     indication = ripple(bounded = false, radius = 20.dp),
                                     onClickLabel = getText(R.string.options_more)
-                                ) { showOverflow = true }
+                                ) { setShowOverflow(true) }
                         )
-                        DropdownMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
+                        DropdownMenu(expanded = showOverflow, onDismissRequest = { setShowOverflow(false) }) {
                             DropdownMenuItem(
                                 text = { Text(getText(R.string.edit)) },
                                 leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                onClick = { showOverflow = false; onEdit() }
+                                onClick = { setShowOverflow(false); onEdit() }
                             )
                             if (onTogglePin != null) {
                                 val pinned = deck.deck.isPinned
@@ -691,13 +741,13 @@ fun SetListItem(
                                             tint = if (pinned) MaterialTheme.colorScheme.primary else LocalContentColor.current
                                         )
                                     },
-                                    onClick = { showOverflow = false; onTogglePin() }
+                                    onClick = { setShowOverflow(false); onTogglePin() }
                                 )
                             }
                             DropdownMenuItem(
                                 text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                                onClick = { showOverflow = false; onDelete() }
+                                onClick = { setShowOverflow(false); onDelete() }
                             )
                             DropdownMenuItem(
                                 text = { Text(getText(R.string.manage_sets)) },
@@ -710,7 +760,7 @@ fun SetListItem(
                                         size = 24.dp
                                     )
                                 },
-                                onClick = { showOverflow = false; onManageSets() }
+                                onClick = { setShowOverflow(false); onManageSets() }
                             )
                         }
                     }
@@ -767,7 +817,10 @@ fun SetListItem(
                     onResumeSession = activeSession?.let { session -> { onResumeSession(session) } },
                     onRestartSession = activeSession?.let { session -> { onRestartSession(session) } },
                     onCreateSession = onCreateSession,
-                    enabled = deck.totalCards > 0
+                    enabled = deck.totalCards > 0,
+                    leadingButtonModifier = if (isKeyboardFocused && deck.totalCards > 0) {
+                        Modifier.withShortcut(Key.Enter, "↵") { onStudy(null) }
+                    } else Modifier
                 )
             }
         }
@@ -809,12 +862,21 @@ fun StudySplitButton(
     onCreateSession: (() -> Unit)? = {},
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    includeText: Boolean = true
+    includeText: Boolean = true,
+    expandedOverride: Boolean? = null,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
+    leadingButtonModifier: Modifier = Modifier,
+    trailingButtonModifier: Modifier = Modifier
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var internalExpanded by remember { mutableStateOf(false) }
+    val expanded = expandedOverride ?: internalExpanded
+    fun setExpanded(open: Boolean) {
+        if (onExpandedChange != null) onExpandedChange(open)
+        else internalExpanded = open
+    }
     val dimensions = LocalStudiareDimensions.current
     LaunchedEffect(enabled) {
-        if (!enabled) expanded = false
+        if (!enabled) setExpanded(false)
     }
 
     // M3's own split button spec uses a fixed 4.dp "inner corner" for the facing edge regardless
@@ -846,7 +908,7 @@ fun StudySplitButton(
         bottomEnd = dimensions.cornerRadiusButton
     )
 
-    Box(modifier = modifier.onRightClick { if (enabled) expanded = true }) {
+    Box(modifier = modifier.onRightClick { if (enabled) setExpanded(true) }) {
         SplitButtonLayout(
             leadingButton = {
                 SplitButtonDefaults.LeadingButton(
@@ -861,7 +923,7 @@ fun StudySplitButton(
                         pressedShape = leadingShape,
                         checkedShape = leadingShape
                     ),
-                    modifier = if (!includeText) Modifier.width(64.dp) else Modifier
+                    modifier = leadingButtonModifier.then(if (!includeText) Modifier.width(64.dp) else Modifier)
                 ) {
                     if (includeText) {
                         Icon(
@@ -888,8 +950,9 @@ fun StudySplitButton(
             trailingButton = {
                 SplitButtonDefaults.TrailingButton(
                     checked = expanded,
-                    onCheckedChange = { expanded = it },
+                    onCheckedChange = { setExpanded(it) },
                     enabled = enabled,
+                    modifier = trailingButtonModifier,
                     // checkedShape was forced to the same flat trailingShape as the resting state,
                     // which is the actual bug this whole component had: it silently threw away the
                     // library's built-in "morph to a full circle when checked" animation (and, with
@@ -920,7 +983,7 @@ fun StudySplitButton(
 
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
+            onDismissRequest = { setExpanded(false) },
             shape = RoundedCornerShape(dimensions.cornerRadiusLarge),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
@@ -928,19 +991,19 @@ fun StudySplitButton(
                 text = { Text(getText(R.string.resume_last_session)) },
                 leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
                 enabled = onResumeSession != null,
-                onClick = { expanded = false; onResumeSession?.invoke() }
+                onClick = { setExpanded(false); onResumeSession?.invoke() }
             )
             DropdownMenuItem(
                 text = { Text(getText(R.string.restart_last_session)) },
                 leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                 enabled = onRestartSession != null,
-                onClick = { expanded = false; onRestartSession?.invoke() }
+                onClick = { setExpanded(false); onRestartSession?.invoke() }
             )
             if (onCreateSession != null) {
                 DropdownMenuItem(
                     text = { Text(getText(R.string.create_session_label)) },
                     leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    onClick = { expanded = false; onCreateSession() }
+                    onClick = { setExpanded(false); onCreateSession() }
                 )
             }
         }

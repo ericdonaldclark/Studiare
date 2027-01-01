@@ -1,6 +1,11 @@
 package net.ericclark.studiare.screens.Dialogs
 
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.StudiareSwitch
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.KeyboardFocusRingScope
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -30,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -117,7 +123,8 @@ fun SavedPreferencesDialog(viewModel: FlashcardViewModel, onDismiss: () -> Unit,
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        KeyboardFocusRingScope(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().dialogKeyboardNav(onDismiss = onDismiss)) {
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
                 Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     Row(
@@ -156,7 +163,10 @@ fun SavedPreferencesDialog(viewModel: FlashcardViewModel, onDismiss: () -> Unit,
                             }
                         },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .singleLineKeyboardField(OutlinedTextFieldDefaults.shape)
                     )
 
                     // Table header
@@ -217,6 +227,7 @@ fun SavedPreferencesDialog(viewModel: FlashcardViewModel, onDismiss: () -> Unit,
                 WindowSizeOverlay(Modifier.align(Alignment.TopEnd))
             }
         }
+        }
     }
 
     if (confirmResetAll) {
@@ -266,7 +277,8 @@ private fun PreferenceEditDialog(
         Surface(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 6.dp
+            tonalElevation = 6.dp,
+            modifier = Modifier.dialogKeyboardNav(onDismiss = onDismiss)
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp)) {
                 Text(entry.name, style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Monospace)
@@ -275,7 +287,11 @@ private fun PreferenceEditDialog(
                     value = text,
                     onValueChange = { text = it },
                     label = { Text(entry.type) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .let { m ->
+                            if (!entry.type.startsWith("Set")) m.singleLineKeyboardField(OutlinedTextFieldDefaults.shape) else m
+                        },
                     singleLine = !entry.type.startsWith("Set"),
                     isError = !valid,
                     supportingText = if (!valid) {
@@ -287,11 +303,21 @@ private fun PreferenceEditDialog(
                 )
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onReset) { Text(getText(R.string.pref_reset_default)) }
+                    TextButton(
+                        onClick = onReset,
+                        modifier = Modifier.withShortcut(Key.R, "R") { onReset() }
+                    ) { Text(getText(R.string.pref_reset_default)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
-                    TextButton(onClick = onDismiss) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
-                    TextButton(onClick = { onSave(text) }, enabled = valid) { Text(getText(R.string.save)) }
+                    TextButton(
+                        onClick = { onSave(text) },
+                        enabled = valid,
+                        modifier = if (valid) Modifier.withShortcut(Key.S, "S") { onSave(text) } else Modifier
+                    ) { Text(getText(R.string.save)) }
                 }
             }
         }

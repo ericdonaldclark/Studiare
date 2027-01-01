@@ -19,12 +19,24 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
@@ -93,7 +105,8 @@ private enum class PlaygroundExperiment(val label: String) {
     COLUMN_LAYOUT("Column Layout"),
     HORIZONTAL_TREE("Horizontal Tree"),
     RICH_TOOLTIPS("Rich Tooltips"),
-    TREE_SESSION_CHIPS("Tree Session Chips")
+    TREE_SESSION_CHIPS("Tree Session Chips"),
+    KEYBOARD_NAV("Keyboard Nav")
 }
 
 @Composable
@@ -140,6 +153,7 @@ fun UiPlaygroundScreen(navController: NavController, viewModel: FlashcardViewMod
                 PlaygroundExperiment.HORIZONTAL_TREE -> HorizontalTreePlayground()
                 PlaygroundExperiment.RICH_TOOLTIPS -> RichTooltipsPlayground()
                 PlaygroundExperiment.TREE_SESSION_CHIPS -> TreeSessionChipsPlayground()
+                PlaygroundExperiment.KEYBOARD_NAV -> KeyboardNavPlayground()
             }
         }
     }
@@ -3280,5 +3294,832 @@ private fun MockTreeSessionTileOption2(
             }
         }
         MockTreeSessionOverflowMenu(expanded = menuExpanded, onDismiss = { menuExpanded = false })
+    }
+}
+
+// =================================================================================================
+// Experiment: Card-Level Keyboard Navigation + Single-Key Actions + Dynamic Alt Hint Badges
+// =================================================================================================
+
+private data class MockKbSet(
+    val id: String,
+    val name: String,
+    val cardCount: Int,
+    val isPinned: Boolean = false
+)
+
+private data class MockKbDeck(
+    val id: String,
+    val name: String,
+    val cardCount: Int,
+    val isPinned: Boolean = false,
+    val sets: List<MockKbSet> = emptyList()
+)
+
+private enum class NumberKeyBehavior(val label: String) {
+    FOCUS_DECK("1-9: Focus Deck"),
+    DIRECT_STUDY("1-9: Study Immediately")
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun KeyboardNavPlayground() {
+    val dimensions = LocalStudiareDimensions.current
+    val focusRequester = remember { FocusRequester() }
+    val gridListState = rememberLazyListState()
+    val setListStates = remember { mutableMapOf<String, androidx.compose.foundation.lazy.LazyListState>() }
+
+    var decks by remember {
+        mutableStateOf(
+            listOf(
+                MockKbDeck(
+                    id = "d1",
+                    name = "Nouns",
+                    cardCount = 487,
+                    isPinned = true,
+                    sets = (1..6).map { MockKbSet("d1-s$it", "Set $it", 50, isPinned = it == 1) }
+                ),
+                MockKbDeck(
+                    id = "d2",
+                    name = "Studiare Feature Showcase",
+                    cardCount = 14,
+                    isPinned = true,
+                    sets = listOf(
+                        MockKbSet("d2-s1", "Idioms & Expressions", 6),
+                        MockKbSet("d2-s2", "Formatting Samples", 8)
+                    )
+                ),
+                MockKbDeck(
+                    id = "d3",
+                    name = "Adjectives",
+                    cardCount = 198,
+                    sets = (1..4).map { MockKbSet("d3-s$it", "Set $it", 49) }
+                ),
+                MockKbDeck(
+                    id = "d4",
+                    name = "Mexican States",
+                    cardCount = 32,
+                    sets = emptyList()
+                ),
+                MockKbDeck(
+                    id = "d5",
+                    name = "Other",
+                    cardCount = 130,
+                    sets = (1..3).map { MockKbSet("d5-s$it", "Chapter $it", 40) }
+                ),
+                MockKbDeck(
+                    id = "d6",
+                    name = "Verbs",
+                    cardCount = 304,
+                    sets = (1..5).map { MockKbSet("d6-s$it", "Conjugations $it", 60) }
+                )
+            )
+        )
+    }
+
+    var showSetsUnderDecks by remember { mutableStateOf(true) }
+    var numberKeyBehavior by remember { mutableStateOf(NumberKeyBehavior.FOCUS_DECK) }
+    var focusedDeckIndex by remember { mutableIntStateOf(0) }
+    var focusedSetIndex by remember { mutableStateOf<Int?>(null) }
+    val lastSetIndexByDeck = remember { mutableMapOf<String, Int>() }
+    val selectedIds = remember { mutableStateListOf<String>() }
+    var openMenuKey by remember { mutableStateOf<String?>(null) }
+    var lastActionText by remember { mutableStateOf("Use Arrows to move card-to-card, single keys to act, or hold Alt for badges") }
+    var gridColumns by remember { mutableIntStateOf(2) }
+
+    fun recordAction(msg: String) {
+        lastActionText = msg
+    }
+
+    fun toggleSelect(id: String) {
+        if (id in selectedIds) selectedIds.remove(id) else selectedIds.add(id)
+    }
+
+    fun togglePinDeck(deckId: String) {
+        decks = decks.map { d ->
+            if (d.id == deckId) {
+                val next = !d.isPinned
+                recordAction(if (next) "Pinned \"${d.name}\"" else "Unpinned \"${d.name}\"")
+                d.copy(isPinned = next)
+            } else d
+        }
+    }
+
+    fun togglePinSet(deckId: String, setId: String) {
+        decks = decks.map { d ->
+            if (d.id == deckId) {
+                d.copy(
+                    sets = d.sets.map { s ->
+                        if (s.id == setId) {
+                            val next = !s.isPinned
+                            recordAction(if (next) "Pinned \"${d.name} → ${s.name}\"" else "Unpinned \"${d.name} → ${s.name}\"")
+                            s.copy(isPinned = next)
+                        } else s
+                    }
+                )
+            } else d
+        }
+    }
+
+    // Clear sub-set focus if sets are toggled off.
+    LaunchedEffect(showSetsUnderDecks) {
+        if (!showSetsUnderDecks) focusedSetIndex = null
+    }
+
+    // Auto-scroll vertical grid & horizontal set carousel to keep focused target in view.
+    LaunchedEffect(focusedDeckIndex, focusedSetIndex, gridColumns) {
+        val rowIndex = (focusedDeckIndex / gridColumns.coerceAtLeast(1)).coerceAtLeast(0)
+        gridListState.animateScrollToItem(rowIndex)
+        val deck = decks.getOrNull(focusedDeckIndex)
+        val sIdx = focusedSetIndex
+        if (deck != null && sIdx != null) {
+            setListStates[deck.id]?.animateScrollToItem(sIdx)
+        }
+    }
+
+    fun focusDeck(index: Int, enterSets: Boolean = false) {
+        if (decks.isEmpty()) return
+        val clamped = index.coerceIn(0, decks.lastIndex)
+        focusedDeckIndex = clamped
+        val deck = decks[clamped]
+        focusedSetIndex = if (enterSets && showSetsUnderDecks && deck.sets.isNotEmpty()) {
+            (lastSetIndexByDeck[deck.id] ?: 0).coerceIn(0, deck.sets.lastIndex)
+        } else {
+            null
+        }
+    }
+
+    val focusedDeck = decks.getOrNull(focusedDeckIndex)
+    val focusedSet = focusedDeck?.let { d -> focusedSetIndex?.let { d.sets.getOrNull(it) } }
+
+    fun triggerStudyCurrent() {
+        val d = focusedDeck ?: return
+        if (focusedSet != null) {
+            recordAction("Study Set: ${d.name} → ${focusedSet.name}")
+        } else {
+            recordAction("Study Deck: ${d.name}")
+        }
+    }
+
+    fun triggerManageSetsCurrent() {
+        val d = focusedDeck ?: return
+        if (focusedSet != null) {
+            recordAction("Manage Sub-Sets of: ${d.name} → ${focusedSet.name}")
+        } else {
+            recordAction("Manage Sets: ${d.name} (${d.sets.size} sets)")
+        }
+    }
+
+    fun triggerEditCurrent() {
+        val d = focusedDeck ?: return
+        if (focusedSet != null) {
+            recordAction("Edit Set: ${d.name} → ${focusedSet.name}")
+        } else {
+            recordAction("Edit Deck: ${d.name}")
+        }
+    }
+
+    fun triggerPinCurrent() {
+        val d = focusedDeck ?: return
+        if (focusedSet != null) togglePinSet(d.id, focusedSet.id)
+        else togglePinDeck(d.id)
+    }
+
+    fun triggerDeleteCurrent() {
+        val d = focusedDeck ?: return
+        if (focusedSet != null) {
+            recordAction("Delete confirmation for Set: ${d.name} → ${focusedSet.name}")
+        } else {
+            recordAction("Delete confirmation for Deck: ${d.name}")
+        }
+    }
+
+    fun triggerMenuCurrent() {
+        val d = focusedDeck ?: return
+        openMenuKey = if (focusedSet != null) {
+            recordAction("Opened overflow menu: ${d.name} → ${focusedSet.name}")
+            "set-${focusedSet.id}"
+        } else {
+            recordAction("Opened Study split menu: ${d.name}")
+            "deck-${d.id}"
+        }
+    }
+
+    fun triggerSelectCurrent() {
+        val d = focusedDeck ?: return
+        val id = focusedSet?.id ?: d.id
+        val label = if (focusedSet != null) "${d.name} → ${focusedSet.name}" else d.name
+        toggleSelect(id)
+        recordAction(if (id in selectedIds) "Selected: $label (${selectedIds.size} selected)" else "Deselected: $label")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .autoFocusable(focusRequester)
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+
+                when (event.key) {
+                    Key.Escape -> {
+                        when {
+                            openMenuKey != null -> {
+                                openMenuKey = null
+                                recordAction("Closed menu")
+                                true
+                            }
+                            selectedIds.isNotEmpty() -> {
+                                selectedIds.clear()
+                                recordAction("Cleared selection")
+                                true
+                            }
+                            focusedSetIndex != null -> {
+                                focusedSetIndex = null
+                                recordAction("Stepped up to ${focusedDeck?.name.orEmpty()}")
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                    Key.DirectionRight -> {
+                        if (openMenuKey != null) return@onPreviewKeyEvent false
+                        val d = focusedDeck ?: return@onPreviewKeyEvent false
+                        val sIdx = focusedSetIndex
+                        if (sIdx != null) {
+                            if (sIdx < d.sets.lastIndex) {
+                                focusedSetIndex = sIdx + 1
+                                lastSetIndexByDeck[d.id] = sIdx + 1
+                            }
+                        } else if (focusedDeckIndex < decks.lastIndex) {
+                            focusDeck(focusedDeckIndex + 1)
+                        }
+                        true
+                    }
+                    Key.DirectionLeft -> {
+                        if (openMenuKey != null) return@onPreviewKeyEvent false
+                        val d = focusedDeck ?: return@onPreviewKeyEvent false
+                        val sIdx = focusedSetIndex
+                        if (sIdx != null) {
+                            if (sIdx > 0) {
+                                focusedSetIndex = sIdx - 1
+                                lastSetIndexByDeck[d.id] = sIdx - 1
+                            }
+                        } else if (focusedDeckIndex > 0) {
+                            focusDeck(focusedDeckIndex - 1)
+                        }
+                        true
+                    }
+                    Key.DirectionDown -> {
+                        if (openMenuKey != null) return@onPreviewKeyEvent false
+                        val d = focusedDeck ?: return@onPreviewKeyEvent false
+                        if (focusedSetIndex == null && showSetsUnderDecks && d.sets.isNotEmpty()) {
+                            // Step from deck card into its inline sub-set carousel
+                            val targetSet = (lastSetIndexByDeck[d.id] ?: 0).coerceIn(0, d.sets.lastIndex)
+                            focusedSetIndex = targetSet
+                        } else {
+                            // Move to the deck card directly below in the next grid row
+                            val nextRowDeck = focusedDeckIndex + gridColumns
+                            if (nextRowDeck <= decks.lastIndex) {
+                                focusDeck(nextRowDeck)
+                            }
+                        }
+                        true
+                    }
+                    Key.DirectionUp -> {
+                        if (openMenuKey != null) return@onPreviewKeyEvent false
+                        if (focusedSetIndex != null) {
+                            // Step back up from sub-set carousel to its parent deck card
+                            focusedSetIndex = null
+                        } else {
+                            val prevRowDeck = focusedDeckIndex - gridColumns
+                            if (prevRowDeck >= 0) {
+                                // Landing from below: enter that deck's sets if visible, else deck card
+                                focusDeck(prevRowDeck, enterSets = showSetsUnderDecks && decks[prevRowDeck].sets.isNotEmpty())
+                            }
+                        }
+                        true
+                    }
+                    Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                        if (openMenuKey != null) return@onPreviewKeyEvent false
+                        triggerStudyCurrent()
+                        true
+                    }
+                    Key.S -> {
+                        if (openMenuKey != null) return@onPreviewKeyEvent false
+                        triggerManageSetsCurrent()
+                        true
+                    }
+                    Key.E -> {
+                        if (openMenuKey != null) return@onPreviewKeyEvent false
+                        triggerEditCurrent()
+                        true
+                    }
+                    Key.P -> {
+                        if (openMenuKey != null) return@onPreviewKeyEvent false
+                        triggerPinCurrent()
+                        true
+                    }
+                    Key.D, Key.Delete -> {
+                        if (openMenuKey != null) return@onPreviewKeyEvent false
+                        triggerDeleteCurrent()
+                        true
+                    }
+                    Key.M -> {
+                        triggerMenuCurrent()
+                        true
+                    }
+                    Key.X -> {
+                        if (openMenuKey != null) return@onPreviewKeyEvent false
+                        triggerSelectCurrent()
+                        true
+                    }
+                    Key.One, Key.NumPad1,
+                    Key.Two, Key.NumPad2,
+                    Key.Three, Key.NumPad3,
+                    Key.Four, Key.NumPad4,
+                    Key.Five, Key.NumPad5,
+                    Key.Six, Key.NumPad6,
+                    Key.Seven, Key.NumPad7,
+                    Key.Eight, Key.NumPad8,
+                    Key.Nine, Key.NumPad9 -> {
+                        if (openMenuKey != null) return@onPreviewKeyEvent false
+                        val idx = when (event.key) {
+                            Key.One, Key.NumPad1 -> 0
+                            Key.Two, Key.NumPad2 -> 1
+                            Key.Three, Key.NumPad3 -> 2
+                            Key.Four, Key.NumPad4 -> 3
+                            Key.Five, Key.NumPad5 -> 4
+                            Key.Six, Key.NumPad6 -> 5
+                            Key.Seven, Key.NumPad7 -> 6
+                            Key.Eight, Key.NumPad8 -> 7
+                            else -> 8
+                        }
+                        if (idx in decks.indices) {
+                            focusDeck(idx)
+                            if (numberKeyBehavior == NumberKeyBehavior.DIRECT_STUDY) {
+                                recordAction("1-9 Direct Study: ${decks[idx].name}")
+                            } else {
+                                recordAction("Focused Deck #${idx + 1}: ${decks[idx].name} — press E / P / D / S / Enter / Down")
+                            }
+                            true
+                        } else false
+                    }
+                    else -> false
+                }
+            }
+    ) {
+        // Controls strip
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            FlowRow(
+                modifier = Modifier.padding(horizontal = dimensions.paddingLarge, vertical = dimensions.paddingSmall),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Sets under decks", style = MaterialTheme.typography.labelLarge)
+                    StudiareSwitch(checked = showSetsUnderDecks, onCheckedChange = { showSetsUnderDecks = it })
+                }
+                ConnectedButtonGroup(
+                    items = NumberKeyBehavior.entries,
+                    selected = numberKeyBehavior,
+                    onSelected = { numberKeyBehavior = it },
+                    labelFor = { it.label }
+                )
+                if (selectedIds.isNotEmpty()) {
+                    AssistChip(
+                        onClick = { selectedIds.clear(); recordAction("Cleared selection") },
+                        label = { Text("${selectedIds.size} selected (Esc to clear)") }
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        // Responsive Tiles Grid
+        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            val cols = computeColumns(maxWidth, dimensions.deckTileWidth).coerceIn(1, 3)
+            SideEffect { gridColumns = cols }
+            val chunkedRows = remember(decks, cols) {
+                decks.withIndex().chunked(cols)
+            }
+
+            LazyColumn(
+                state = gridListState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(dimensions.paddingLarge),
+                verticalArrangement = Arrangement.spacedBy(dimensions.spacingLarge)
+            ) {
+                itemsIndexed(chunkedRows, key = { idx, _ -> "kb-row-$idx" }) { _, rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
+                    ) {
+                        rowItems.forEach { (deckIdx, deck) ->
+                            val isDeckCardFocused = focusedDeckIndex == deckIdx && focusedSetIndex == null
+                            val isDeckSelected = deck.id in selectedIds
+                            val deckMenuOpen = openMenuKey == "deck-${deck.id}"
+                            val deckKeyList = listOf(
+                                Key.One, Key.Two, Key.Three, Key.Four, Key.Five,
+                                Key.Six, Key.Seven, Key.Eight, Key.Nine
+                            )
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                // Main Deck Tile
+                                SelectableTileOverlay(
+                                    selected = isDeckSelected,
+                                    shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                                ) {
+                                    ElevatedCard(
+                                        shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+                                        colors = CardDefaults.elevatedCardColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .let {
+                                                if (deckIdx in deckKeyList.indices) {
+                                                    it.withShortcut(deckKeyList[deckIdx], "${deckIdx + 1}") {
+                                                        focusDeck(deckIdx)
+                                                        if (numberKeyBehavior == NumberKeyBehavior.DIRECT_STUDY) {
+                                                            recordAction("Study Deck: ${deck.name}")
+                                                        } else {
+                                                            recordAction("Focused Deck #${deckIdx + 1}: ${deck.name}")
+                                                        }
+                                                    }
+                                                } else it
+                                            }
+                                            .border(
+                                                width = if (isDeckCardFocused) 3.dp else 0.dp,
+                                                color = if (isDeckCardFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                                shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                                            )
+                                            .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
+                                            .clickable {
+                                                focusDeck(deckIdx)
+                                                recordAction("Focused Deck: ${deck.name}")
+                                            }
+                                    ) {
+                                        Column(modifier = Modifier.padding(dimensions.paddingMedium)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.Top
+                                            ) {
+                                                Text(
+                                                    text = deck.name,
+                                                    style = MaterialTheme.typography.titleLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                                )
+                                                // Manage Sets pill
+                                                Surface(
+                                                    onClick = {
+                                                        focusDeck(deckIdx)
+                                                        recordAction("Manage Sets: ${deck.name} (${deck.sets.size} sets)")
+                                                    },
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                                    modifier = if (isDeckCardFocused) {
+                                                        Modifier.withShortcut(Key.S, "S") { triggerManageSetsCurrent() }
+                                                    } else Modifier
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                    ) {
+                                                        net.ericclark.studiare.components.MaterialSymbol(
+                                                            codepoint = net.ericclark.studiare.components.MaterialSymbols.NOTE_STACK,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            size = 16.dp
+                                                        )
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Column {
+                                                            Text(
+                                                                "${deck.sets.size} Sets",
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                            )
+                                                            Text(
+                                                                "${deck.cardCount} Cards",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            Spacer(Modifier.height(16.dp))
+
+                                            // Action bar: Edit, Pin, Delete, Study Split
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    IconButton(
+                                                        onClick = { focusDeck(deckIdx); recordAction("Edit Deck: ${deck.name}") },
+                                                        modifier = if (isDeckCardFocused) {
+                                                            Modifier.withShortcut(Key.E, "E") { triggerEditCurrent() }
+                                                        } else Modifier
+                                                    ) {
+                                                        Icon(Icons.Default.Edit, contentDescription = getText(R.string.edit))
+                                                    }
+                                                    IconButton(
+                                                        onClick = { focusDeck(deckIdx); togglePinDeck(deck.id) },
+                                                        modifier = if (isDeckCardFocused) {
+                                                            Modifier.withShortcut(Key.P, "P") { triggerPinCurrent() }
+                                                        } else Modifier
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.PushPin,
+                                                            contentDescription = getText(R.string.pin),
+                                                            tint = if (deck.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = { focusDeck(deckIdx); recordAction("Delete Deck: ${deck.name}") },
+                                                        modifier = if (isDeckCardFocused) {
+                                                            Modifier.withShortcut(Key.D, "D") { triggerDeleteCurrent() }
+                                                        } else Modifier
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Default.Delete,
+                                                            contentDescription = getText(R.string.delete),
+                                                            tint = MaterialTheme.colorScheme.error
+                                                        )
+                                                    }
+                                                }
+
+                                                Box {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Button(
+                                                            onClick = { focusDeck(deckIdx); recordAction("Study Deck: ${deck.name}") },
+                                                            shape = RoundedCornerShape(
+                                                                topStart = dimensions.cornerRadiusButton,
+                                                                bottomStart = dimensions.cornerRadiusButton,
+                                                                topEnd = 4.dp,
+                                                                bottomEnd = 4.dp
+                                                            ),
+                                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                                            modifier = if (isDeckCardFocused) {
+                                                                Modifier.withShortcut(Key.Enter, "↵") { triggerStudyCurrent() }
+                                                            } else Modifier
+                                                        ) {
+                                                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text(getText(R.string.study), fontWeight = FontWeight.Bold)
+                                                        }
+                                                        Spacer(Modifier.width(2.dp))
+                                                        FilledTonalIconButton(
+                                                            onClick = {
+                                                                focusDeck(deckIdx)
+                                                                openMenuKey = if (deckMenuOpen) null else "deck-${deck.id}"
+                                                            },
+                                                            shape = RoundedCornerShape(
+                                                                topStart = 4.dp,
+                                                                bottomStart = 4.dp,
+                                                                topEnd = dimensions.cornerRadiusButton,
+                                                                bottomEnd = dimensions.cornerRadiusButton
+                                                            ),
+                                                            modifier = (if (isDeckCardFocused) {
+                                                                Modifier.withShortcut(Key.M, "M") { triggerMenuCurrent() }
+                                                            } else Modifier).size(40.dp)
+                                                        ) {
+                                                            Icon(Icons.Default.ArrowDropDown, contentDescription = getText(R.string.options_more))
+                                                        }
+                                                    }
+                                                    DropdownMenu(
+                                                        expanded = deckMenuOpen,
+                                                        onDismissRequest = { openMenuKey = null }
+                                                    ) {
+                                                        DropdownMenuItem(
+                                                            text = { Text(getText(R.string.resume_last_session)) },
+                                                            leadingIcon = { Icon(Icons.Default.PlayArrow, null) },
+                                                            onClick = { openMenuKey = null; recordAction("Resume Last Session: ${deck.name}") }
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text(getText(R.string.restart_last_session)) },
+                                                            leadingIcon = { Icon(Icons.Default.Refresh, null) },
+                                                            onClick = { openMenuKey = null; recordAction("Restart Last Session: ${deck.name}") }
+                                                        )
+                                                        DropdownMenuItem(
+                                                            text = { Text(getText(R.string.create_session_label)) },
+                                                            leadingIcon = { Icon(Icons.Default.Add, null) },
+                                                            onClick = { openMenuKey = null; recordAction("Create Session: ${deck.name}") }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Inline Sub-Set Mini-Tiles Carousel
+                                if (showSetsUnderDecks && deck.sets.isNotEmpty()) {
+                                    val setRowState = setListStates.getOrPut(deck.id) { androidx.compose.foundation.lazy.LazyListState() }
+                                    Spacer(Modifier.height(8.dp))
+                                    LazyRow(
+                                        state = setRowState,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        itemsIndexed(deck.sets, key = { _, s -> s.id }) { setIdx, set ->
+                                            val isSetFocused = focusedDeckIndex == deckIdx && focusedSetIndex == setIdx
+                                            val isSetSelected = set.id in selectedIds
+                                            val setMenuOpen = openMenuKey == "set-${set.id}"
+
+                                            SelectableTileOverlay(
+                                                selected = isSetSelected,
+                                                shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                                            ) {
+                                                Card(
+                                                    shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+                                                    colors = CardDefaults.cardColors(
+                                                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                                                    ),
+                                                    modifier = Modifier
+                                                        .width(156.dp)
+                                                        .let { m ->
+                                                            if (isSetFocused) {
+                                                                m.withShortcut(Key.E, "E") { triggerEditCurrent() }
+                                                                    .withShortcut(Key.P, "P") { triggerPinCurrent() }
+                                                                    .withShortcut(Key.D, "D") { triggerDeleteCurrent() }
+                                                                    .withShortcut(Key.S, "S") { triggerManageSetsCurrent() }
+                                                            } else m
+                                                        }
+                                                        .border(
+                                                            width = if (isSetFocused) 3.dp else 0.dp,
+                                                            color = if (isSetFocused) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                                            shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                                                        )
+                                                        .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
+                                                        .clickable {
+                                                            focusedDeckIndex = deckIdx
+                                                            focusedSetIndex = setIdx
+                                                            lastSetIndexByDeck[deck.id] = setIdx
+                                                            recordAction("Focused Set: ${deck.name} → ${set.name}")
+                                                        }
+                                                ) {
+                                                    Column(modifier = Modifier.padding(10.dp)) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            verticalAlignment = Alignment.Top
+                                                        ) {
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                                    Text(
+                                                                        text = set.name,
+                                                                        style = MaterialTheme.typography.bodyMedium,
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                        modifier = Modifier.weight(1f, fill = false)
+                                                                    )
+                                                                    if (set.isPinned) {
+                                                                        Spacer(Modifier.width(4.dp))
+                                                                        Icon(
+                                                                            Icons.Rounded.PushPin,
+                                                                            contentDescription = null,
+                                                                            tint = MaterialTheme.colorScheme.primary,
+                                                                            modifier = Modifier.size(13.dp)
+                                                                        )
+                                                                    }
+                                                                }
+                                                                Text(
+                                                                    "${set.cardCount} cards",
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                                )
+                                                            }
+                                                            Box {
+                                                                IconButton(
+                                                                    onClick = {
+                                                                        focusedDeckIndex = deckIdx
+                                                                        focusedSetIndex = setIdx
+                                                                        openMenuKey = if (setMenuOpen) null else "set-${set.id}"
+                                                                    },
+                                                                    modifier = (if (isSetFocused) {
+                                                                        Modifier.withShortcut(Key.M, "M") { triggerMenuCurrent() }
+                                                                    } else Modifier).size(28.dp)
+                                                                ) {
+                                                                    Icon(
+                                                                        Icons.Default.MoreVert,
+                                                                        contentDescription = getText(R.string.options_more),
+                                                                        modifier = Modifier.size(18.dp)
+                                                                    )
+                                                                }
+                                                                DropdownMenu(
+                                                                    expanded = setMenuOpen,
+                                                                    onDismissRequest = { openMenuKey = null }
+                                                                ) {
+                                                                    DropdownMenuItem(
+                                                                        text = { Text(getText(R.string.edit)) },
+                                                                        leadingIcon = { Icon(Icons.Default.Edit, null) },
+                                                                        onClick = { openMenuKey = null; recordAction("Edit Set: ${deck.name} → ${set.name}") }
+                                                                    )
+                                                                    DropdownMenuItem(
+                                                                        text = { Text(if (set.isPinned) getText(R.string.unpin) else getText(R.string.pin)) },
+                                                                        leadingIcon = { Icon(Icons.Rounded.PushPin, null) },
+                                                                        onClick = { openMenuKey = null; togglePinSet(deck.id, set.id) }
+                                                                    )
+                                                                    DropdownMenuItem(
+                                                                        text = { Text("Manage sub-sets") },
+                                                                        leadingIcon = { Icon(Icons.Default.Folder, null) },
+                                                                        onClick = { openMenuKey = null; recordAction("Manage Sub-Sets: ${deck.name} → ${set.name}") }
+                                                                    )
+                                                                    DropdownMenuItem(
+                                                                        text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) },
+                                                                        leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                                                        onClick = { openMenuKey = null; recordAction("Delete Set: ${deck.name} → ${set.name}") }
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                        Spacer(Modifier.height(8.dp))
+                                                        Button(
+                                                            onClick = {
+                                                                focusedDeckIndex = deckIdx
+                                                                focusedSetIndex = setIdx
+                                                                recordAction("Study Set: ${deck.name} → ${set.name}")
+                                                            },
+                                                            shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                            modifier = (if (isSetFocused) {
+                                                                Modifier.withShortcut(Key.Enter, "↵") { triggerStudyCurrent() }
+                                                            } else Modifier).fillMaxWidth()
+                                                        ) {
+                                                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text(getText(R.string.study), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // Pad partial final row so card widths stay identical
+                        repeat(cols - rowItems.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Live Keyboard HUD Bar
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = dimensions.paddingLarge, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val targetLabel = when {
+                        focusedDeck == null -> "None"
+                        focusedSet != null -> "${focusedDeck.name} → ${focusedSet.name} (Set)"
+                        else -> "${focusedDeck.name} (Deck #${focusedDeckIndex + 1})"
+                    }
+                    Text(
+                        text = "Focused: $targetLabel",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = lastActionText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "Arrows: Move card/set  ·  Enter: Study  ·  S: Sets  ·  E: Edit  ·  P: Pin  ·  D: Delete  ·  M: Menu  ·  X: Select  ·  Esc: Up/Clear  ·  Hold Alt: Badges",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }

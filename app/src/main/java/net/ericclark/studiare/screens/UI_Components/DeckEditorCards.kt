@@ -60,12 +60,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.border
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.KeyEventType
+import net.ericclark.studiare.EscapeKeyGuard
+import net.ericclark.studiare.autoFocusable
+import net.ericclark.studiare.ui.theme.LocalReducedMotion
+import net.ericclark.studiare.withShortcut
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -131,19 +139,86 @@ fun CardSelectionTable(
     modifier: Modifier = Modifier
 ) {
     val dimensions = LocalStudiareDimensions.current
+    val tableFocusRequester = remember { FocusRequester() }
+    var focusedIndex by remember { mutableStateOf<Int?>(null) }
+    var menuOpenCardId by remember { mutableStateOf<String?>(null) }
+    val reducedMotion = LocalReducedMotion.current
+
+    LaunchedEffect(cards.size) {
+        val idx = focusedIndex ?: return@LaunchedEffect
+        focusedIndex = if (cards.isEmpty()) null else idx.coerceIn(0, cards.lastIndex)
+    }
+    LaunchedEffect(focusedIndex, cards.size) {
+        val idx = focusedIndex ?: return@LaunchedEffect
+        if (idx in cards.indices) {
+            val isVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+            if (!isVisible) {
+                if (reducedMotion) listState.scrollToItem(idx) else listState.animateScrollToItem(idx)
+            }
+        }
+    }
+
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clearKeyboardFocusOnPointerDown { focusedIndex = null }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+                val focusedCard = focusedIndex?.let { cards.getOrNull(it) }
+                when (event.key) {
+                    Key.DirectionDown -> {
+                        focusedIndex = stepVerticalListIndex(focusedIndex, TileNavDirection.DOWN, cards.size, listState.firstVisibleItemIndex)
+                        focusedIndex != null
+                    }
+                    Key.DirectionUp -> {
+                        focusedIndex = stepVerticalListIndex(focusedIndex, TileNavDirection.UP, cards.size, listState.firstVisibleItemIndex)
+                        focusedIndex != null
+                    }
+                    Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                        if (focusedCard != null) { onToggle(focusedCard.id); true } else false
+                    }
+                    Key.P -> {
+                        if (focusedCard != null) { onTogglePinOne(focusedCard); true } else false
+                    }
+                    Key.K -> {
+                        if (focusedCard != null) { onToggleKnownOne(focusedCard); true } else false
+                    }
+                    Key.D, Key.Delete -> {
+                        if (focusedCard != null) { onDeleteOne(focusedCard); true } else false
+                    }
+                    Key.M -> {
+                        if (focusedCard != null) { menuOpenCardId = focusedCard.id; true } else false
+                    }
+                    Key.Escape -> {
+                        if (menuOpenCardId != null) {
+                            EscapeKeyGuard.suppressNextKeyUp = true
+                            menuOpenCardId = null
+                            true
+                        } else if (focusedIndex != null) {
+                            EscapeKeyGuard.suppressNextKeyUp = true
+                            focusedIndex = null
+                            true
+                        } else false
+                    }
+                    else -> false
+                }
+            }
+            .autoFocusable(focusRequester = tableFocusRequester, enabled = menuOpenCardId == null),
         verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall / 2),
         // Extra bottom padding (matching the normal card list's own floating-toolbar clearance)
         // so the last rows aren't hidden behind the selection action bar/Close FAB, which float
         // over this table rather than pushing its layout up.
         contentPadding = PaddingValues(start = dimensions.paddingMedium, end = dimensions.paddingMedium, top = dimensions.paddingSmall, bottom = 120.dp)
     ) {
-        itemsIndexed(cards, key = { _, card -> card.id }) { _, card ->
+        itemsIndexed(cards, key = { _, card -> card.id }) { index, card ->
             CardSelectionRow(
                 card = card,
                 selected = card.id in selected,
+                isKeyboardFocused = focusedIndex == index,
+                menuExpanded = menuOpenCardId == card.id,
+                onMenuExpandedChange = { open -> menuOpenCardId = if (open) card.id else null },
                 onToggle = { onToggle(card.id) },
                 onDelete = { onDeleteOne(card) },
                 onToggleKnown = { onToggleKnownOne(card) },
@@ -158,6 +233,9 @@ fun CardSelectionTable(
 private fun CardSelectionRow(
     card: CardEditorState,
     selected: Boolean,
+    isKeyboardFocused: Boolean,
+    menuExpanded: Boolean,
+    onMenuExpandedChange: (Boolean) -> Unit,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
     onToggleKnown: () -> Unit,
@@ -165,12 +243,24 @@ private fun CardSelectionRow(
     modifier: Modifier = Modifier
 ) {
     val dimensions = LocalStudiareDimensions.current
-    var showMenu by remember { mutableStateOf(false) }
+    val rowShape = RoundedCornerShape(dimensions.cornerRadiusSmall)
 
     Surface(
         onClick = onToggle,
-        modifier = modifier.fillMaxWidth().onRightClick { showMenu = true },
-        shape = RoundedCornerShape(dimensions.cornerRadiusSmall),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (isKeyboardFocused) {
+                    Modifier
+                        .border(3.dp, MaterialTheme.colorScheme.primary, rowShape)
+                        .withShortcut(Key.Spacebar, "Space") { onToggle() }
+                        .withShortcut(Key.P, "P", showBadge = false) { onTogglePin() }
+                        .withShortcut(Key.K, "K", showBadge = false) { onToggleKnown() }
+                        .withShortcut(Key.D, "D", showBadge = false) { onDelete() }
+                } else Modifier
+            )
+            .onRightClick { onMenuExpandedChange(true) },
+        shape = rowShape,
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer
     ) {
         Row(
@@ -195,22 +285,26 @@ private fun CardSelectionRow(
                 modifier = Modifier.weight(1f)
             )
             Box {
-                TooltipIconButton(description = getText(R.string.more_options), onClick = { showMenu = true }) {
+                TooltipIconButton(
+                    description = getText(R.string.more_options),
+                    onClick = { onMenuExpandedChange(true) },
+                    modifier = if (isKeyboardFocused) Modifier.withShortcut(Key.M, "M") { onMenuExpandedChange(true) } else Modifier
+                ) {
                     Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.more_options))
                 }
-                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                DropdownMenu(expanded = menuExpanded, onDismissRequest = { onMenuExpandedChange(false) }) {
                     DropdownMenuItem(
                         text = { Text(if (card.isKnown.value) getText(R.string.mark_as_not_known) else getText(R.string.mark_as_known)) },
-                        onClick = { onToggleKnown(); showMenu = false }
+                        onClick = { onToggleKnown(); onMenuExpandedChange(false) }
                     )
                     DropdownMenuItem(
                         text = { Text(if (card.isPinned.value) getText(R.string.mark_as_not_pinned) else getText(R.string.mark_as_pinned)) },
-                        onClick = { onTogglePin(); showMenu = false }
+                        onClick = { onTogglePin(); onMenuExpandedChange(false) }
                     )
                     DropdownMenuItem(
                         text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) },
                         leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                        onClick = { onDelete(); showMenu = false }
+                        onClick = { onDelete(); onMenuExpandedChange(false) }
                     )
                 }
             }
@@ -267,16 +361,46 @@ fun CardEditor(
      * mid-animation and reading as that card visibly jumping right after opening the screen.
      * Fields added afterward (via the "+" button, once this is already true) still animate in. */
     playNoteEntranceAnimations: Boolean = true,
-    coachTipController: CoachTipController? = null
+    coachTipController: CoachTipController? = null,
+    /** Enables Alt+<key> action shortcuts (`D` delete, `P` pin, `K` known, `T` tags, `M` menu)
+     *  for single-card dialogs ([CardEditDialog]), where only one card is mounted at a time. */
+    enableSingleCardShortcuts: Boolean = false,
+    /** Highlights this card with the `:focus-visible` `3.dp` primary outline and exposes its
+     *  contextual `Alt` shortcut badges when keyboard-focused in Bulk Editor. */
+    isKeyboardFocused: Boolean = false,
+    /** Programmatically opens this card's overflow menu (from Bulk Editor's `M` shortcut). */
+    externalShowOverflowMenu: Boolean = false,
+    onDismissExternalOverflowMenu: (() -> Unit)? = null,
+    /** Incremented by Bulk Editor's `I` shortcut to toggle this card's Info face. */
+    externalInfoToggleCount: Int = 0,
+    /** Scroll-aware card-to-card Tab handlers for Bulk Editor so Tab works even when the
+     *  adjacent card is currently scrolled out of LazyColumn composition. */
+    onTabToNextCard: (() -> Unit)? = null,
+    onTabToPreviousCard: (() -> Unit)? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     val context = LocalContext.current
     var showInfo by remember { mutableStateOf(false) }
+    var lastInfoToggleCount by remember { mutableStateOf(externalInfoToggleCount) }
+    LaunchedEffect(externalInfoToggleCount) {
+        if (externalInfoToggleCount != lastInfoToggleCount) {
+            lastInfoToggleCount = externalInfoToggleCount
+            showInfo = !showInfo
+        }
+    }
+    val showCardShortcuts = enableSingleCardShortcuts || isKeyboardFocused
+    val cardShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
 
     ElevatedCard(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (isKeyboardFocused) {
+                    Modifier.border(3.dp, MaterialTheme.colorScheme.primary, cardShape)
+                } else Modifier
+            ),
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = dimensions.cardElevation),
-        shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+        shape = cardShape,
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         FlippableCardShell(
@@ -287,7 +411,9 @@ fun CardEditor(
             modifier = Modifier.padding(horizontal = dimensions.paddingMedium, vertical = dimensions.paddingSmall),
             showToggleButton = showInfoButton,
             showCardNumberChip = canDelete,
-            toggleButtonModifier = Modifier,
+            toggleButtonModifier = if (showCardShortcuts && showInfoButton) {
+                Modifier.withShortcut(Key.I, "I") { showInfo = !showInfo }
+            } else Modifier,
             frontTopBarExtra = {
                 val iconSpacing = dimensions.spacingSmall / 2
                 val deleteInteractionSource = remember { MutableInteractionSource() }
@@ -296,7 +422,13 @@ fun CardEditor(
                     onClick = onDelete,
                     enabled = canDelete,
                     interactionSource = deleteInteractionSource,
-                    modifier = Modifier.pressSquish(deleteInteractionSource, 0.85f)
+                    modifier = Modifier
+                        .pressSquish(deleteInteractionSource, 0.85f)
+                        .then(
+                            if (showCardShortcuts && canDelete) {
+                                Modifier.withShortcut(Key.D, "D") { onDelete() }
+                            } else Modifier
+                        )
                 ) {
                     Icon(
                         Icons.Default.Delete,
@@ -320,7 +452,13 @@ fun CardEditor(
                         onClick = onViewFullScreen,
                         enabled = canDelete,
                         interactionSource = viewInteractionSource,
-                        modifier = Modifier.pressSquish(viewInteractionSource, 0.85f)
+                        modifier = Modifier
+                            .pressSquish(viewInteractionSource, 0.85f)
+                            .then(
+                                if (showCardShortcuts && canDelete) {
+                                    Modifier.withShortcut(Key.V, "V") { onViewFullScreen() }
+                                } else Modifier
+                            )
                     ) {
                         Icon(
                             imageVector = Icons.Default.OpenInFull,
@@ -331,12 +469,19 @@ fun CardEditor(
                     }
                 } else {
                     val pinInteractionSource = remember { MutableInteractionSource() }
+                    val canPin = canDelete || enableSingleCardShortcuts
                     TooltipIconButton(
                         description = if (isPinned) getText(R.string.mark_as_not_pinned) else getText(R.string.mark_as_pinned),
                         onClick = onPinClick,
-                        enabled = canDelete,
+                        enabled = canPin,
                         interactionSource = pinInteractionSource,
-                        modifier = Modifier.pressSquish(pinInteractionSource, 0.85f)
+                        modifier = Modifier
+                            .pressSquish(pinInteractionSource, 0.85f)
+                            .then(
+                                if (showCardShortcuts) {
+                                    Modifier.withShortcut(Key.P, "P") { onPinClick() }
+                                } else Modifier
+                            )
                     ) {
                         Icon(
                             imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
@@ -346,7 +491,7 @@ fun CardEditor(
                             // onSurfaceVariant below, so disabled needs its own dimming (0.6 alpha,
                             // not 0.38) to still read as visually distinct from it while staying
                             // legible in both themes.
-                            tint = if (!canDelete) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            tint = if (!canPin) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                 else if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -354,11 +499,19 @@ fun CardEditor(
                 if (movePinToOverflow || onCloneClick != null || onMoveClick != null || onUseTemplateClick != null || onClearDataClick != null) {
                     Spacer(Modifier.width(iconSpacing))
                     var showOverflowMenu by remember { mutableStateOf(false) }
+                    val menuExpanded = showOverflowMenu || externalShowOverflowMenu
+                    val dismissMenu: () -> Unit = {
+                        showOverflowMenu = false
+                        onDismissExternalOverflowMenu?.invoke()
+                    }
                     Box {
                         TooltipIconButton(
                             description = getText(R.string.more_options),
                             onClick = { showOverflowMenu = true },
-                            enabled = canDelete
+                            enabled = canDelete,
+                            modifier = if (showCardShortcuts && canDelete) {
+                                Modifier.withShortcut(Key.M, "M") { showOverflowMenu = true }
+                            } else Modifier
                         ) {
                             Icon(
                                 Icons.Default.MoreVert,
@@ -367,7 +520,7 @@ fun CardEditor(
                                 tint = if (canDelete) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        DropdownMenu(expanded = showOverflowMenu, onDismissRequest = { showOverflowMenu = false }) {
+                        DropdownMenu(expanded = menuExpanded, onDismissRequest = dismissMenu) {
                             if (movePinToOverflow) {
                                 DropdownMenuItem(
                                     text = { Text(if (isPinned) getText(R.string.mark_as_not_pinned) else getText(R.string.mark_as_pinned)) },
@@ -378,35 +531,35 @@ fun CardEditor(
                                             tint = if (isPinned) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current
                                         )
                                     },
-                                    onClick = { showOverflowMenu = false; onPinClick() }
+                                    onClick = { dismissMenu(); onPinClick() }
                                 )
                             }
                             if (onCloneClick != null) {
                                 DropdownMenuItem(
                                     text = { Text(getText(R.string.clone)) },
                                     leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
-                                    onClick = { showOverflowMenu = false; onCloneClick() }
+                                    onClick = { dismissMenu(); onCloneClick() }
                                 )
                             }
                             if (onMoveClick != null) {
                                 DropdownMenuItem(
                                     text = { Text(getText(R.string.move)) },
                                     leadingIcon = { Icon(Icons.Default.DriveFileMove, contentDescription = null) },
-                                    onClick = { showOverflowMenu = false; onMoveClick() }
+                                    onClick = { dismissMenu(); onMoveClick() }
                                 )
                             }
                             if (onUseTemplateClick != null) {
                                 DropdownMenuItem(
                                     text = { Text(getText(R.string.use_template)) },
                                     leadingIcon = { Icon(Icons.Default.Description, contentDescription = null) },
-                                    onClick = { showOverflowMenu = false; onUseTemplateClick() }
+                                    onClick = { dismissMenu(); onUseTemplateClick() }
                                 )
                             }
                             if (onClearDataClick != null) {
                                 DropdownMenuItem(
                                     text = { Text(getText(R.string.clear_data)) },
                                     leadingIcon = { Icon(Icons.Default.RestartAlt, contentDescription = null) },
-                                    onClick = { showOverflowMenu = false; onClearDataClick() }
+                                    onClick = { dismissMenu(); onClearDataClick() }
                                 )
                             }
                         }
@@ -454,7 +607,8 @@ fun CardEditor(
                         textCorrections = textCorrections,
                         focusRequester = cardState.frontFocusRequester,
                         nextFocusRequester = cardState.backFocusRequester,
-                        previousFocusRequester = previousCardFocusRequester
+                        previousFocusRequester = previousCardFocusRequester,
+                        onTabBackward = onTabToPreviousCard
                     )
 
                     cardState.frontNotes.value.forEachIndexed { index, note ->
@@ -543,7 +697,8 @@ fun CardEditor(
                         textCorrections = textCorrections,
                         focusRequester = cardState.backFocusRequester,
                         nextFocusRequester = nextCardFocusRequester,
-                        previousFocusRequester = cardState.frontFocusRequester
+                        previousFocusRequester = cardState.frontFocusRequester,
+                        onTabForward = onTabToNextCard
                     )
 
                     cardState.backNotes.value.forEachIndexed { index, note ->
@@ -615,7 +770,8 @@ fun CardEditor(
                         onCreateTag = onCreateTag,
                         onRenameTag = onRenameTag,
                         onDeleteTag = onDeleteTag,
-                        onSetTagNormalization = onSetTagNormalization
+                        onSetTagNormalization = onSetTagNormalization,
+                        enableTagShortcut = showCardShortcuts
                     )
         
                     Spacer(Modifier.height(dimensions.spacingSmall))
@@ -628,10 +784,20 @@ fun CardEditor(
                             label = stringResource(R.string.difficulty),
                             difficulty = cardState.difficulty.value,
                             onDifficultyChange = { cardState.difficulty.value = it },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            showShortcutHint = showCardShortcuts
                         )
                         Spacer(Modifier.width(dimensions.spacingMedium))
-                        Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall).size(48.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .padding(bottom = dimensions.paddingSmall)
+                                .size(48.dp)
+                                .then(
+                                    if (showCardShortcuts) {
+                                        Modifier.withShortcut(Key.K, "K") { onKnownClick() }
+                                    } else Modifier
+                                )
+                        ) {
                             MarkKnownButton(
                                 isKnown = cardState.isKnown.value,
                                 onClick = onKnownClick
@@ -783,7 +949,10 @@ fun CardSideEditor(
     /** Where Tab moves focus from this field; null leaves the key event unconsumed. */
     nextFocusRequester: FocusRequester? = null,
     /** Where Shift+Tab moves focus from this field; null leaves the key event unconsumed. */
-    previousFocusRequester: FocusRequester? = null
+    previousFocusRequester: FocusRequester? = null,
+    /** Optional scroll-aware Tab handlers (take precedence over raw FocusRequesters). */
+    onTabForward: (() -> Unit)? = null,
+    onTabBackward: (() -> Unit)? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     Column(modifier = modifier) {
@@ -825,8 +994,19 @@ fun CardSideEditor(
                             .let { if (focusRequester != null) it.focusRequester(focusRequester) else it }
                             .onPreviewKeyEvent { event ->
                                 if (event.type != KeyEventType.KeyDown || event.key != Key.Tab) return@onPreviewKeyEvent false
-                                val target = if (event.isShiftPressed) previousFocusRequester else nextFocusRequester
-                                if (target != null) { target.requestFocus(); true } else false
+                                if (event.isShiftPressed) {
+                                    when {
+                                        onTabBackward != null -> { onTabBackward(); true }
+                                        previousFocusRequester != null -> { runCatching { previousFocusRequester.requestFocus() }; true }
+                                        else -> false
+                                    }
+                                } else {
+                                    when {
+                                        onTabForward != null -> { onTabForward(); true }
+                                        nextFocusRequester != null -> { runCatching { nextFocusRequester.requestFocus() }; true }
+                                        else -> false
+                                    }
+                                }
                             },
                         shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                         colors = TextFieldDefaults.colors(

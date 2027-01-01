@@ -1,7 +1,9 @@
 package net.ericclark.studiare.studymodes
 import net.ericclark.studiare.components.typingAnswerMatches
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.text.KeyboardActions
@@ -20,19 +22,36 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavController
+import net.ericclark.studiare.EscapeKeyGuard
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.R
 import net.ericclark.studiare.ShortcutScreen
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.autoFocusable
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.components.speech.AnswerMatcher
 import net.ericclark.studiare.data.CardSide
+import net.ericclark.studiare.data.DifficultySetting
+import net.ericclark.studiare.data.SchedulingMode
 import net.ericclark.studiare.data.resolvePromptSide
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.clearKeyboardFocusOnPointerDown
+import net.ericclark.studiare.screens.UI_Components.stepVerticalListIndex
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 
 /**
@@ -81,10 +100,12 @@ fun TypedListenScreen(navController: NavController, viewModel: FlashcardViewMode
         }
 
         var answerInput by remember(state.currentCardIndex) { mutableStateOf("") }
+        var focusedOptionIndex by remember(state.currentCardIndex) { mutableStateOf<Int?>(null) }
+        val screenFocusRequester = remember { FocusRequester() }
         val inputController = net.ericclark.studiare.components.rememberLetterInputController()
         // The answer is typed into the same input as Typing, which opens the keyboard when the card loads
-        LaunchedEffect(state.currentCardIndex, state.correctAnswerFound) {
-            if (!state.correctAnswerFound) inputController.show()
+        LaunchedEffect(state.currentCardIndex, state.correctAnswerFound, useMultipleChoice) {
+            if (!state.correctAnswerFound && !useMultipleChoice) inputController.show()
         }
 
         // Practice: the back audio IS the prompt (dictation) — auto-play it right after the
@@ -132,6 +153,90 @@ fun TypedListenScreen(navController: NavController, viewModel: FlashcardViewMode
             }
         }
 
+        val numberKeyMap = remember {
+            mapOf(
+                Key.One to 0, Key.NumPad1 to 0, Key.Two to 1, Key.NumPad2 to 1,
+                Key.Three to 2, Key.NumPad3 to 2, Key.Four to 3, Key.NumPad4 to 3,
+                Key.Five to 4, Key.NumPad5 to 4, Key.Six to 5, Key.NumPad6 to 5,
+                Key.Seven to 6, Key.NumPad7 to 6, Key.Eight to 7, Key.NumPad8 to 7,
+                Key.Nine to 8, Key.NumPad9 to 8
+            )
+        }
+        val optionKeys = remember {
+            listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clearKeyboardFocusOnPointerDown { focusedOptionIndex = null }
+                .autoFocusable(screenFocusRequester, enabled = state.correctAnswerFound || useMultipleChoice)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+                    if (state.correctAnswerFound) {
+                        val isFsrsDue = state.schedulingMode == SchedulingMode.FSRS && !state.incorrectCardIds.contains(card.id)
+                        when (event.key) {
+                            Key.Spacebar, Key.Enter, Key.NumPadEnter, Key.DirectionRight -> {
+                                if (!isFsrsDue) { viewModel.nextCard(); true } else false
+                            }
+                            Key.DirectionLeft -> { viewModel.previousCard(); true }
+                            Key.R -> { playAnswerAudio(); true }
+                            Key.K, Key.U -> { viewModel.toggleCardKnownStatus(card); true }
+                            Key.One, Key.NumPad1 -> if (!isFsrsDue) { viewModel.updateCardDifficulty(card, DifficultySetting.ONE); true } else false
+                            Key.Two, Key.NumPad2 -> {
+                                if (isFsrsDue) viewModel.submitFsrsGrade(2) else viewModel.updateCardDifficulty(card, DifficultySetting.TWO)
+                                true
+                            }
+                            Key.Three, Key.NumPad3 -> {
+                                if (isFsrsDue) viewModel.submitFsrsGrade(3) else viewModel.updateCardDifficulty(card, DifficultySetting.THREE)
+                                true
+                            }
+                            Key.Four, Key.NumPad4 -> {
+                                if (isFsrsDue) viewModel.submitFsrsGrade(4) else viewModel.updateCardDifficulty(card, DifficultySetting.FOUR)
+                                true
+                            }
+                            Key.Five, Key.NumPad5 -> if (!isFsrsDue) { viewModel.updateCardDifficulty(card, DifficultySetting.FIVE); true } else false
+                            else -> false
+                        }
+                    } else if (useMultipleChoice) {
+                        val optIdx = numberKeyMap[event.key]
+                        when {
+                            optIdx != null && optIdx in mcOptions.indices -> {
+                                viewModel.submitFlashcardQuizAnswer(mcOptions[optIdx])
+                                true
+                            }
+                            event.key == Key.DirectionDown -> {
+                                focusedOptionIndex = stepVerticalListIndex(focusedOptionIndex, TileNavDirection.DOWN, mcOptions.size)
+                                focusedOptionIndex != null
+                            }
+                            event.key == Key.DirectionUp -> {
+                                focusedOptionIndex = stepVerticalListIndex(focusedOptionIndex, TileNavDirection.UP, mcOptions.size)
+                                focusedOptionIndex != null
+                            }
+                            event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.Spacebar -> {
+                                val idx = focusedOptionIndex
+                                if (idx != null && idx in mcOptions.indices) {
+                                    viewModel.submitFlashcardQuizAnswer(mcOptions[idx])
+                                    true
+                                } else false
+                            }
+                            event.key == Key.R -> { replay(); true }
+                            event.key == Key.Escape -> {
+                                if (focusedOptionIndex != null) {
+                                    EscapeKeyGuard.suppressNextKeyUp = true
+                                    focusedOptionIndex = null
+                                    true
+                                } else false
+                            }
+                            event.key == Key.DirectionLeft -> { viewModel.previousCard(); true }
+                            else -> false
+                        }
+                    } else {
+                        false
+                    }
+                }
+        ) {
         ListenModeLayout(
             state = state,
             viewModel = viewModel,
@@ -140,17 +245,21 @@ fun TypedListenScreen(navController: NavController, viewModel: FlashcardViewMode
         ) {
             TooltipIconButton(
                 description = getText(R.string.replay),
-                onClick = { replay() }
+                onClick = { replay() },
+                modifier = Modifier.withShortcut(Key.R, "R") { replay() }
             ) { Icon(Icons.Default.Replay, contentDescription = getText(R.string.replay)) }
 
             Spacer(Modifier.height(dimensions.spacingMedium))
 
             if (!state.correctAnswerFound && useMultipleChoice) {
+                val dockedSheetHasFocus = net.ericclark.studiare.LocalDockedSheetHasFocus.current
                 mcOptions.forEachIndexed { index, option ->
                     MCChoiceButton(
                         text = option,
                         index = index,
                         state = state,
+                        isKeyboardFocused = !dockedSheetHasFocus && focusedOptionIndex == index,
+                        shortcutKey = optionKeys.getOrNull(index),
                         onClick = { viewModel.submitFlashcardQuizAnswer(option) }
                     )
                     Spacer(Modifier.height(dimensions.spacingSmall))
@@ -182,7 +291,9 @@ fun TypedListenScreen(navController: NavController, viewModel: FlashcardViewMode
                 Spacer(Modifier.height(dimensions.spacingSmall))
                 Button(
                     onClick = { submit() },
-                    modifier = Modifier.fillMaxWidth(0.8f)
+                    modifier = Modifier
+                        .fillMaxWidth(0.8f)
+                        .withShortcut(Key.Enter, "↵") { submit() }
                 ) { Text(getText(R.string.submit)) }
             } else if (state.lastIncorrectAnswer == null) {
                 Text(getText(R.string.correct_exclamation), color = Color(0xFF22C55E), style = MaterialTheme.typography.titleLarge)
@@ -199,6 +310,7 @@ fun TypedListenScreen(navController: NavController, viewModel: FlashcardViewMode
                     playAnswerAudio()
                 }
             )
+        }
         }
     }
 }

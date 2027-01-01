@@ -10,6 +10,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -61,6 +66,16 @@ import net.ericclark.studiare.screens.UI_Components.modeOrderToStoredString
 import net.ericclark.studiare.screens.UI_Components.parseModeOrder
 import net.ericclark.studiare.screens.UI_Components.SessionTileCarousel
 import net.ericclark.studiare.screens.UI_Components.SessionTileGrid
+import net.ericclark.studiare.screens.UI_Components.StudyHubFocusTarget
+import net.ericclark.studiare.screens.UI_Components.StudyHubNavResult
+import net.ericclark.studiare.screens.UI_Components.TileGridKeyDispatcher
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.clearKeyboardFocusOnPointerDown
+import net.ericclark.studiare.screens.UI_Components.defaultSessionPinName
+import net.ericclark.studiare.screens.UI_Components.PinNamingDialog
+import net.ericclark.studiare.screens.UI_Components.RenameDialog
+import net.ericclark.studiare.screens.UI_Components.SessionInfoDialog
+import net.ericclark.studiare.screens.UI_Components.stepStudyHubFocus
 import net.ericclark.studiare.screens.UI_Components.sortedCategories
 import net.ericclark.studiare.screens.UI_Components.sortedSections
 import net.ericclark.studiare.screens.UI_Components.sortedTiles
@@ -82,7 +97,11 @@ fun StudyModeSelectionScreen(
     showBreadcrumbsInPane: Boolean = false,
     onNavigateHomeInPane: () -> Unit = {},
     onNavigateToDeckInPane: (String) -> Unit = {},
-    onChromeChanged: (PaneChrome) -> Unit = {}
+    onChromeChanged: (PaneChrome) -> Unit = {},
+    externalKeyDispatcher: TileGridKeyDispatcher? = null,
+    isKeyboardPaneActive: Boolean = true,
+    onMoveFocusLeftOut: (() -> Unit)? = null,
+    autoFocusOnMount: Boolean = false
 ) {
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
 
@@ -185,6 +204,11 @@ fun StudyModeSelectionScreen(
     var showDeleteDialog by remember { mutableStateOf<ActiveSession?>(null) }
     var studyHubSheetTab by remember { mutableStateOf<net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetTab?>(null) }
     var showUnpinPresetDialog by remember { mutableStateOf<SessionPreset?>(null) }
+    var sessionForInfo by remember { mutableStateOf<ActiveSession?>(null) }
+    var sessionToRename by remember { mutableStateOf<ActiveSession?>(null) }
+    var sessionToPin by remember { mutableStateOf<ActiveSession?>(null) }
+    var presetToRename by remember { mutableStateOf<SessionPreset?>(null) }
+    var presetForChangeDeck by remember { mutableStateOf<SessionPreset?>(null) }
 
     var expandedStates by remember { mutableStateOf(mapOf<String, Boolean>()) }
     var showBulkDeleteDialog by remember { mutableStateOf<List<ActiveSession>?>(null) }
@@ -255,6 +279,28 @@ fun StudyModeSelectionScreen(
             text = getText(R.string.unpin_preset_desc),
             onConfirm = { viewModel.unpinPreset(preset); showUnpinPresetDialog = null },
             onDismiss = { showUnpinPresetDialog = null }
+        )
+    }
+
+    sessionForInfo?.let { session ->
+        SessionInfoDialog(session = session, onDismiss = { sessionForInfo = null })
+    }
+
+    sessionToRename?.let { session ->
+        RenameDialog(
+            title = getText(R.string.rename_session_title),
+            currentName = session.name,
+            onDismiss = { sessionToRename = null },
+            onConfirm = { newName -> sessionToRename = null; viewModel.renameSession(session, newName) }
+        )
+    }
+
+    presetToRename?.let { preset ->
+        RenameDialog(
+            title = getText(R.string.rename_preset_title),
+            currentName = preset.name,
+            onDismiss = { presetToRename = null },
+            onConfirm = { newName -> presetToRename = null; viewModel.renamePreset(preset, newName) }
         )
     }
 
@@ -349,6 +395,39 @@ fun StudyModeSelectionScreen(
     }
     val presets by viewModel.presets.collectAsState()
     val deckPresets = remember(presets, deck.deck.id) { presets.filter { it.deckId == deck.deck.id } }
+
+    sessionToPin?.let { session ->
+        PinNamingDialog(
+            defaultName = defaultSessionPinName(context, session.mode, sessionTileDeckName),
+            onDismiss = { sessionToPin = null },
+            onConfirm = { name -> sessionToPin = null; viewModel.pinSession(session, name) }
+        )
+    }
+
+    presetForChangeDeck?.let { preset ->
+        val presetTitleText = preset.name?.takeIf { it.isNotBlank() } ?: run {
+            if (!sessionTileSetName.isNullOrBlank()) {
+                if (sessionTileDeckName.isNotBlank()) "$sessionTileDeckName · $sessionTileSetName" else sessionTileSetName
+            } else {
+                sessionTileDeckName
+            }
+        }
+        net.ericclark.studiare.screens.Dialogs.ChangePresetDeckDialog(
+            decks = allDecksState,
+            initialSelectedDeckId = preset.deckId,
+            defaultPinName = presetTitleText,
+            onDismiss = { presetForChangeDeck = null },
+            onStartSession = { newDeckId ->
+                presetForChangeDeck = null
+                allDecksState.find { it.deck.id == newDeckId }?.let { newDeck ->
+                    viewModel.startSessionFromPreset(preset, newDeck) { navController.navigate(studyRouteFor(preset.sessionMode)) }
+                }
+            },
+            onSave = { newDeckId -> presetForChangeDeck = null; viewModel.updatePresetDeck(preset, newDeckId) },
+            onPinAsNew = { newDeckId, name -> presetForChangeDeck = null; viewModel.pinPresetWithNewDeck(preset, newDeckId, name) },
+            onUnpin = { presetForChangeDeck = null; showUnpinPresetDialog = preset }
+        )
+    }
     val navigateUp = {
         if (isPane) {
             viewModel.closePane("study:${deck.deck.id}")
@@ -386,6 +465,16 @@ fun StudyModeSelectionScreen(
 
     val paneContent: @Composable (PaddingValues) -> Unit = { padding ->
         val focusRequester = remember { FocusRequester() }
+        val localKeyDispatcher = remember { TileGridKeyDispatcher() }
+        val effectiveKeyDispatcher = externalKeyDispatcher ?: localKeyDispatcher
+        val reducedMotion = LocalReducedMotion.current
+        val lazyListState = rememberLazyListState()
+        var focusTarget by remember { mutableStateOf<StudyHubFocusTarget?>(null) }
+        var openMenuSessionId by remember { mutableStateOf<String?>(null) }
+        var openMenuPresetId by remember { mutableStateOf<String?>(null) }
+        var flatGridColumns by remember { mutableIntStateOf(1) }
+        var suppressQuickStartKeyUp by remember { mutableStateOf<Key?>(null) }
+
         val remaps = LocalShortcutRemaps.current
         val startLearnKey = resolveShortcutKey(remaps, "study_hub.start_learn", Key.L)
         val startStudyKey = resolveShortcutKey(remaps, "study_hub.start_study", Key.P)
@@ -393,38 +482,391 @@ fun StudyModeSelectionScreen(
         val startGameKey = resolveShortcutKey(remaps, "study_hub.start_game", Key.G)
         val startSpacedRepKey = resolveShortcutKey(remaps, "study_hub.start_spaced_repetition", Key.S)
 
+        val onResumeSession: (ActiveSession) -> Unit = { session ->
+            val route = studyRouteFor(session.mode)
+            pendingSessionId = session.id
+            pendingNavigationRoute = route
+            viewModel.resumeStudySession(session)
+        }
+        val onCopySession: (ActiveSession) -> Unit = { session -> viewModel.copySession(session) }
+        val onRestartSession: (ActiveSession) -> Unit = { session -> showRestartDialog = session }
+        val onDeleteSession: (ActiveSession) -> Unit = { session -> showDeleteDialog = session }
+        val onPinSession: (ActiveSession, String) -> Unit = { session, name -> viewModel.pinSession(session, name) }
+        val onUnpinSession: (ActiveSession) -> Unit = { session -> viewModel.unpinSession(session) }
+        val onRenameSession: (ActiveSession, String?) -> Unit = { session, name -> viewModel.renameSession(session, name) }
+        val triggerPinSession: (ActiveSession) -> Unit = { session ->
+            when {
+                session.isPinned -> viewModel.unpinSession(session)
+                !session.name.isNullOrBlank() -> viewModel.pinSession(session, session.name)
+                else -> sessionToPin = session
+            }
+        }
+
+        // Non-empty mode-sections per category, in the user's chosen mode order.
+        fun sectionsFor(category: StudyCategory): List<SessionSection> {
+            val nonEmpty = sections.filter { it.category == category }.filter { (groupedSessions[it.key] ?: emptyList()).isNotEmpty() }
+            return if (useCustomModeOrder) {
+                val order = customModeOrder[category].orEmpty()
+                nonEmpty.sortedBy { section -> order.indexOf(section.key).let { if (it < 0) Int.MAX_VALUE else it } }
+            } else {
+                sortedSections(nonEmpty, modeSortMode, modeSortDirection, groupedSessions)
+            }
+        }
+
+        val sessionsByCategory = categoryOrder.associateWith { category -> sectionsFor(category).flatMap { groupedSessions[it.key] ?: emptyList() } }
+        val categoriesToShow = (
+            if (useCustomCategoryOrder) customCategoryOrder.filter { it in categoryOrder }
+            else sortedCategories(categoryOrder, categorySortMode, categorySortDirection, sessionsByCategory, context)
+        ).filter { (sessionsByCategory[it] ?: emptyList()).isNotEmpty() }
+
+        val firstVisibleSessionId = categoriesToShow
+            .firstNotNullOfOrNull { cat -> sessionsByCategory[cat]?.firstOrNull()?.id }
+
+        val hasVisiblePresets = deckPresets.isNotEmpty() && presetPosition != PresetPosition.HIDE
+        val hubContentReady = transitionSettled && isDataLoaded && sessionsLoaded
+
+        // Build the exact visible tile rows and corresponding LazyColumn item indices so arrow
+        // navigation and vertical auto-scrolling stay in lockstep across all 4 layout modes.
+        val visibleRowsAndIndices = remember(
+            activeSessions,
+            deckPresets,
+            presetPosition,
+            groupByCategory,
+            groupByMode,
+            categoriesToShow,
+            groupedSessions,
+            expandedStates,
+            flatGridColumns,
+            useCustomModeOrder,
+            customModeOrder,
+            modeSortMode,
+            modeSortDirection
+        ) {
+            val rows = mutableListOf<List<StudyHubFocusTarget>>()
+            val lazyIndexByTarget = mutableMapOf<StudyHubFocusTarget, Int>()
+            if (activeSessions.isEmpty()) {
+                if (hasVisiblePresets) {
+                    rows.add(deckPresets.map { StudyHubFocusTarget.Preset(it.id) })
+                }
+            } else {
+                var lazyIdx = 0
+                fun addPresetsRow() {
+                    if (hasVisiblePresets) {
+                        lazyIdx++ // PresetSectionHeader
+                        val carouselIdx = lazyIdx++
+                        val row = deckPresets.map { StudyHubFocusTarget.Preset(it.id) }
+                        rows.add(row)
+                        row.forEach { lazyIndexByTarget[it] = carouselIdx }
+                    }
+                }
+                if (presetPosition != PresetPosition.LAST) addPresetsRow()
+                if (groupByCategory) {
+                    categoriesToShow.forEach { category ->
+                        val orderedSections = sectionsFor(category)
+                        val isCategoryExpanded = expandedStates["category:${category.name}"] ?: true
+                        lazyIdx++ // categoryHeaderItem
+                        if (isCategoryExpanded) {
+                            if (groupByMode) {
+                                orderedSections.forEach { section ->
+                                    val sessionsInSection = groupedSessions[section.key] ?: emptyList()
+                                    val isExpanded = expandedStates[section.key] ?: true
+                                    lazyIdx++ // modeHeaderItem
+                                    val carouselIdx = lazyIdx++ // carouselItem (always emitted with AnimatedVisibility)
+                                    if (isExpanded && sessionsInSection.isNotEmpty()) {
+                                        val row = sessionsInSection.map { StudyHubFocusTarget.Session(it.id) }
+                                        rows.add(row)
+                                        row.forEach { lazyIndexByTarget[it] = carouselIdx }
+                                    }
+                                }
+                            } else {
+                                val merged = orderedSections.flatMap { groupedSessions[it.key] ?: emptyList() }
+                                val carouselIdx = lazyIdx++
+                                if (merged.isNotEmpty()) {
+                                    val row = merged.map { StudyHubFocusTarget.Session(it.id) }
+                                    rows.add(row)
+                                    row.forEach { lazyIndexByTarget[it] = carouselIdx }
+                                }
+                            }
+                        }
+                    }
+                } else if (groupByMode) {
+                    categoriesToShow.forEach { category ->
+                        sectionsFor(category).forEach { section ->
+                            val sessionsInSection = groupedSessions[section.key] ?: emptyList()
+                            val isExpanded = expandedStates[section.key] ?: true
+                            lazyIdx++ // modeHeaderItem
+                            val carouselIdx = lazyIdx++
+                            if (isExpanded && sessionsInSection.isNotEmpty()) {
+                                val row = sessionsInSection.map { StudyHubFocusTarget.Session(it.id) }
+                                rows.add(row)
+                                row.forEach { lazyIndexByTarget[it] = carouselIdx }
+                            }
+                        }
+                    }
+                } else {
+                    val merged = categoriesToShow.flatMap { category -> sectionsFor(category).flatMap { groupedSessions[it.key] ?: emptyList() } }
+                    val gridIdx = lazyIdx++
+                    if (merged.isNotEmpty()) {
+                        val cols = flatGridColumns.coerceAtLeast(1)
+                        merged.map { StudyHubFocusTarget.Session(it.id) }.chunked(cols).forEach { chunk ->
+                            rows.add(chunk)
+                            chunk.forEach { lazyIndexByTarget[it] = gridIdx }
+                        }
+                    }
+                }
+                if (presetPosition == PresetPosition.LAST) addPresetsRow()
+            }
+            rows to lazyIndexByTarget
+        }
+        val visibleRows = visibleRowsAndIndices.first
+        val lazyIndexByTarget = visibleRowsAndIndices.second
+        val flatVisibleTargets = remember(visibleRows) { visibleRows.flatten() }
+
+        LaunchedEffect(isKeyboardPaneActive) {
+            if (!isKeyboardPaneActive) {
+                focusTarget = null
+                openMenuSessionId = null
+                openMenuPresetId = null
+            }
+        }
+
+        // Auto-focus first tile when pushed via keyboard Enter in 2-column split.
+        var didAutoFocus by remember(deck.deck.id) { mutableStateOf(false) }
+        LaunchedEffect(autoFocusOnMount, hubContentReady, isKeyboardPaneActive, visibleRows) {
+            if (autoFocusOnMount && !didAutoFocus && hubContentReady && isKeyboardPaneActive && visibleRows.isNotEmpty()) {
+                didAutoFocus = true
+                focusTarget = visibleRows.first().firstOrNull()
+            }
+        }
+
+        // Keep focus valid when sessions/presets change or sections collapse.
+        LaunchedEffect(flatVisibleTargets) {
+            val cur = focusTarget ?: return@LaunchedEffect
+            if (cur !in flatVisibleTargets) {
+                focusTarget = null
+            }
+        }
+
+        // Scroll outer LazyColumn to keep the focused carousel/grid visible.
+        LaunchedEffect(focusTarget, lazyIndexByTarget) {
+            val target = focusTarget ?: return@LaunchedEffect
+            val itemIdx = lazyIndexByTarget[target] ?: return@LaunchedEffect
+            val isVisible = lazyListState.layoutInfo.visibleItemsInfo.any { it.index == itemIdx }
+            if (!isVisible) {
+                if (reducedMotion) lazyListState.scrollToItem(itemIdx)
+                else lazyListState.animateScrollToItem(itemIdx)
+            }
+        }
+
+        val sessionById = remember(activeSessions) { activeSessions.associateBy { it.id } }
+        val presetById = remember(deckPresets) { deckPresets.associateBy { it.id } }
+        val latestRows = rememberUpdatedState(visibleRows)
+        val latestFlatTargets = rememberUpdatedState(flatVisibleTargets)
+        val latestSessionById = rememberUpdatedState(sessionById)
+        val latestPresetById = rememberUpdatedState(presetById)
+        val latestPaneActive = rememberUpdatedState(isKeyboardPaneActive)
+        val latestMoveLeftOut = rememberUpdatedState(onMoveFocusLeftOut)
+        val latestStartKeys = rememberUpdatedState(
+            listOf(startLearnKey, startStudyKey, startQuizKey, startGameKey, startSpacedRepKey)
+        )
+
+        DisposableEffect(effectiveKeyDispatcher) {
+            val owner = Any()
+            effectiveKeyDispatcher.register(
+                owner = owner,
+                onActivateFocus = {
+                    val first = latestRows.value.firstOrNull()?.firstOrNull()
+                    if (first != null) {
+                        openMenuSessionId = null
+                        openMenuPresetId = null
+                        focusTarget = first
+                    }
+                },
+                onClearFocus = {
+                    focusTarget = null
+                    openMenuSessionId = null
+                    openMenuPresetId = null
+                },
+                onKeyEvent = handler@{ event ->
+                    if (!latestPaneActive.value) return@handler false
+                    if (DialogTracker.openCount.intValue > 0 || studyHubSheetTab != null) return@handler false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@handler false
+
+                    val keys = latestStartKeys.value
+                    val learnK = keys[0]
+                    val practiceK = keys[1]
+                    val quizK = keys[2]
+                    val gameK = keys[3]
+                    val guidedK = keys[4]
+
+                    if (event.type == KeyEventType.KeyUp) {
+                        if (suppressQuickStartKeyUp == event.key) {
+                            suppressQuickStartKeyUp = null
+                            return@handler true
+                        }
+                        if (event.key == Key.N) return@handler true
+                        return@handler when (event.key) {
+                            Key.Backspace -> { navigateUp(); true }
+                            learnK -> { navigateToCreateSession(StudyCategory.LEARN); true }
+                            practiceK -> { navigateToCreateSession(StudyCategory.PRACTICE); true }
+                            quizK -> { navigateToCreateSession(StudyCategory.QUIZ); true }
+                            gameK -> { navigateToCreateSession(StudyCategory.GAMES); true }
+                            guidedK -> { navigateToCreateSession(StudyCategory.GUIDED); true }
+                            else -> false
+                        }
+                    }
+
+                    if (event.type != KeyEventType.KeyDown) return@handler false
+
+                    if (event.key == Key.Escape) {
+                        return@handler when {
+                            openMenuSessionId != null -> { openMenuSessionId = null; true }
+                            openMenuPresetId != null -> { openMenuPresetId = null; true }
+                            focusTarget != null -> { focusTarget = null; true }
+                            else -> false
+                        }
+                    }
+                    if (openMenuSessionId != null || openMenuPresetId != null) return@handler false
+
+                    if (event.key == Key.N) {
+                        navigateToCreateSession(viewModel.lastStudyCategory.value)
+                        return@handler true
+                    }
+
+                    val navDir = when (event.key) {
+                        Key.DirectionLeft -> TileNavDirection.LEFT
+                        Key.DirectionRight -> TileNavDirection.RIGHT
+                        Key.DirectionUp -> TileNavDirection.UP
+                        Key.DirectionDown -> TileNavDirection.DOWN
+                        else -> null
+                    }
+                    if (navDir != null) {
+                        when (val step = stepStudyHubFocus(focusTarget, navDir, latestRows.value)) {
+                            is StudyHubNavResult.MoveTo -> focusTarget = step.target
+                            StudyHubNavResult.BoundaryLeft -> {
+                                val moveOut = latestMoveLeftOut.value
+                                if (moveOut != null) {
+                                    focusTarget = null
+                                    moveOut()
+                                }
+                            }
+                            StudyHubNavResult.Stay -> Unit
+                        }
+                        return@handler true
+                    }
+
+                    val digitIndex = when (event.key) {
+                        Key.One, Key.NumPad1 -> 0
+                        Key.Two, Key.NumPad2 -> 1
+                        Key.Three, Key.NumPad3 -> 2
+                        Key.Four, Key.NumPad4 -> 3
+                        Key.Five, Key.NumPad5 -> 4
+                        Key.Six, Key.NumPad6 -> 5
+                        Key.Seven, Key.NumPad7 -> 6
+                        Key.Eight, Key.NumPad8 -> 7
+                        Key.Nine, Key.NumPad9 -> 8
+                        else -> -1
+                    }
+                    if (digitIndex in latestFlatTargets.value.indices) {
+                        val picked = latestFlatTargets.value[digitIndex]
+                        if (focusTarget == picked) {
+                            when (picked) {
+                                is StudyHubFocusTarget.Session -> latestSessionById.value[picked.sessionId]?.let(onResumeSession)
+                                is StudyHubFocusTarget.Preset -> latestPresetById.value[picked.presetId]?.let { preset ->
+                                    viewModel.startSessionFromPreset(preset, deck) { navController.navigate(studyRouteFor(preset.sessionMode)) }
+                                }
+                            }
+                        } else {
+                            focusTarget = picked
+                        }
+                        return@handler true
+                    }
+
+                    val active = focusTarget ?: return@handler false
+                    when (active) {
+                        is StudyHubFocusTarget.Session -> {
+                            val session = latestSessionById.value[active.sessionId] ?: return@handler false
+                            val key = "session-${session.id}"
+                            when (event.key) {
+                                Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                                    if (selection.inSelectionMode) selection.toggle(key)
+                                    else onResumeSession(session)
+                                    true
+                                }
+                                Key.I -> { sessionForInfo = session; true }
+                                Key.C -> { onCopySession(session); true }
+                                Key.R -> { onRestartSession(session); true }
+                                Key.E -> { sessionToRename = session; true }
+                                Key.P -> {
+                                    suppressQuickStartKeyUp = Key.P
+                                    triggerPinSession(session)
+                                    true
+                                }
+                                Key.D, Key.Delete -> { onDeleteSession(session); true }
+                                Key.M -> { openMenuSessionId = session.id; true }
+                                Key.X -> {
+                                    if (selection.inSelectionMode) selection.toggle(key)
+                                    else selection.enterWith(key)
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
+                        is StudyHubFocusTarget.Preset -> {
+                            val preset = latestPresetById.value[active.presetId] ?: return@handler false
+                            val key = "preset-${preset.id}"
+                            when (event.key) {
+                                Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                                    if (selection.inSelectionMode) selection.toggle(key)
+                                    else viewModel.startSessionFromPreset(preset, deck) {
+                                        navController.navigate(studyRouteFor(preset.sessionMode))
+                                    }
+                                    true
+                                }
+                                Key.E -> { viewModel.requestCreateSession(deck, preset.displayCategory(), preset.id); true }
+                                Key.R -> { presetToRename = preset; true }
+                                Key.C -> { presetForChangeDeck = preset; true }
+                                Key.P -> {
+                                    suppressQuickStartKeyUp = Key.P
+                                    showUnpinPresetDialog = preset
+                                    true
+                                }
+                                Key.D, Key.Delete -> { showUnpinPresetDialog = preset; true }
+                                Key.M -> { openMenuPresetId = preset.id; true }
+                                Key.X -> {
+                                    if (selection.inSelectionMode) selection.toggle(key)
+                                    else selection.enterWith(key)
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
+                    }
+                }
+            )
+            onDispose {
+                effectiveKeyDispatcher.unregister(owner)
+            }
+        }
+
+        val dockedSheetHasFocus = net.ericclark.studiare.LocalDockedSheetHasFocus.current
+        val visibleFocusTarget = if (dockedSheetHasFocus) null else focusTarget
+        val focusedSessionId = (visibleFocusTarget as? StudyHubFocusTarget.Session)?.sessionId
+        val focusedPresetId = (visibleFocusTarget as? StudyHubFocusTarget.Preset)?.presetId
+
         Box(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .autoFocusable(focusRequester)
+                .clearKeyboardFocusOnPointerDown { effectiveKeyDispatcher.clearFocus() }
+                .let { if (!isPane) it.autoFocusable(focusRequester) else it }
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyUp) {
-                        when (event.key) {
-                            Key.Backspace -> {
-                                navigateUp()
-                                return@onPreviewKeyEvent true
+                    if (!isPane && !dockedSheetHasFocus) {
+                        if (localKeyDispatcher.dispatch(event)) {
+                            if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                                EscapeKeyGuard.suppressNextKeyUp = true
                             }
-                            startLearnKey -> {
-                                navigateToCreateSession(StudyCategory.LEARN)
-                                return@onPreviewKeyEvent true
-                            }
-                            startStudyKey -> {
-                                navigateToCreateSession(StudyCategory.PRACTICE)
-                                return@onPreviewKeyEvent true
-                            }
-                            startQuizKey -> {
-                                navigateToCreateSession(StudyCategory.QUIZ)
-                                return@onPreviewKeyEvent true
-                            }
-                            startGameKey -> {
-                                navigateToCreateSession(StudyCategory.GAMES)
-                                return@onPreviewKeyEvent true
-                            }
-                            startSpacedRepKey -> {
-                                navigateToCreateSession(StudyCategory.GUIDED)
-                                return@onPreviewKeyEvent true
-                            }
+                            return@onPreviewKeyEvent true
                         }
                     }
                     false
@@ -432,8 +874,6 @@ fun StudyModeSelectionScreen(
         ) {
 
             val seenInAppTipGroups by viewModel.seenInAppTipGroups.collectAsState()
-            val hasVisiblePresets = deckPresets.isNotEmpty() && presetPosition != PresetPosition.HIDE
-            val hubContentReady = transitionSettled && isDataLoaded && sessionsLoaded
             val showPresetTip = seenInAppTipGroups != null &&
                 hubContentReady &&
                 !selection.inSelectionMode &&
@@ -530,6 +970,11 @@ fun StudyModeSelectionScreen(
                                     onChangeDeckPinAsNew = { preset, newDeckId, name -> viewModel.pinPresetWithNewDeck(preset, newDeckId, name) },
                                     modifier = Modifier.padding(dimensions.paddingMedium),
                                     selection = selection,
+                                    focusedPresetId = focusedPresetId,
+                                    openMenuPresetId = openMenuPresetId,
+                                    onPresetMenuExpandedChange = { id, open -> openMenuPresetId = if (open) id else null },
+                                    onRenamePresetRequest = { presetToRename = it },
+                                    onChangeDeckPresetRequest = { presetForChangeDeck = it },
                                     coachTipController = studyHubCoachTipController
                                 )
                             }
@@ -549,20 +994,6 @@ fun StudyModeSelectionScreen(
                     }
                     2 -> {
                         // STATE 2: Populated List
-                        val onResumeSession: (ActiveSession) -> Unit = { session ->
-                            val route = studyRouteFor(session.mode)
-                            // THE FIX: Set pending state to wait for ViewModel load
-                            pendingSessionId = session.id
-                            pendingNavigationRoute = route
-                            viewModel.resumeStudySession(session)
-                        }
-                        val onCopySession: (ActiveSession) -> Unit = { session -> viewModel.copySession(session) }
-                        val onRestartSession: (ActiveSession) -> Unit = { session -> showRestartDialog = session }
-                        val onDeleteSession: (ActiveSession) -> Unit = { session -> showDeleteDialog = session }
-                        val onPinSession: (ActiveSession, String) -> Unit = { session, name -> viewModel.pinSession(session, name) }
-                        val onUnpinSession: (ActiveSession) -> Unit = { session -> viewModel.unpinSession(session) }
-                        val onRenameSession: (ActiveSession, String?) -> Unit = { session, name -> viewModel.renameSession(session, name) }
-
                         fun LazyListScope.categoryHeaderItem(category: StudyCategory, isExpanded: Boolean, totalSessions: Int) {
                             item {
                                 Row(
@@ -664,46 +1095,91 @@ fun StudyModeSelectionScreen(
                             }
                         }
 
-                        // Non-empty mode-sections per category, in the user's chosen mode order.
-                        // "Use custom order for modes" overrides modeSortMode/modeSortDirection here,
-                        // but not groupByMode - same override relationship as the category version above.
-                        fun sectionsFor(category: StudyCategory): List<SessionSection> {
-                            val nonEmpty = sections.filter { it.category == category }.filter { (groupedSessions[it.key] ?: emptyList()).isNotEmpty() }
-                            return if (useCustomModeOrder) {
-                                val order = customModeOrder[category].orEmpty()
-                                nonEmpty.sortedBy { section -> order.indexOf(section.key).let { if (it < 0) Int.MAX_VALUE else it } }
-                            } else {
-                                sortedSections(nonEmpty, modeSortMode, modeSortDirection, groupedSessions)
-                            }
-                        }
-
-                        val sessionsByCategory = categoryOrder.associateWith { category -> sectionsFor(category).flatMap { groupedSessions[it.key] ?: emptyList() } }
-                        // "Use custom order for categories" overrides categorySortMode/categorySortDirection
-                        // here, but not groupByCategory - whether categories get their own header at all
-                        // is decided independently, further down.
-                        val categoriesToShow = (
-                            if (useCustomCategoryOrder) customCategoryOrder.filter { it in categoryOrder }
-                            else sortedCategories(categoryOrder, categorySortMode, categorySortDirection, sessionsByCategory, context)
-                        ).filter { (sessionsByCategory[it] ?: emptyList()).isNotEmpty() }
-
-                        val firstVisibleSessionId = categoriesToShow
-                            .firstNotNullOfOrNull { cat -> sessionsByCategory[cat]?.firstOrNull()?.id }
-
                         fun LazyListScope.carouselItem(sessions: List<ActiveSession>, showModeLabel: Boolean, showCategoryIcon: Boolean, animatedVisible: Boolean? = null) {
                             item {
                                 if (animatedVisible != null) {
                                     AnimatedVisibility(visible = animatedVisible) {
-                                        SessionTileCarousel(sessions, deck, sessionTileDeckName, sessionTileSetName, showModeLabel, showCategoryIcon, onResumeSession, onCopySession, onRestartSession, onDeleteSession, onPinSession, onUnpinSession, onRenameSession, selection, coachTipController = studyHubCoachTipController, anchorSessionId = firstVisibleSessionId)
+                                        SessionTileCarousel(
+                                            sessions = sessions,
+                                            deck = deck,
+                                            deckName = sessionTileDeckName,
+                                            setName = sessionTileSetName,
+                                            showModeName = showModeLabel,
+                                            showCategoryNameIcon = showCategoryIcon,
+                                            onResume = onResumeSession,
+                                            onCopy = onCopySession,
+                                            onRestart = onRestartSession,
+                                            onDelete = onDeleteSession,
+                                            onPin = onPinSession,
+                                            onUnpin = onUnpinSession,
+                                            onRename = onRenameSession,
+                                            selection = selection,
+                                            focusedSessionId = focusedSessionId,
+                                            openMenuSessionId = openMenuSessionId,
+                                            onSessionMenuExpandedChange = { id, open -> openMenuSessionId = if (open) id else null },
+                                            onShowSessionInfoRequest = { sessionForInfo = it },
+                                            onRenameSessionRequest = { sessionToRename = it },
+                                            onPinSessionRequest = triggerPinSession,
+                                            coachTipController = studyHubCoachTipController,
+                                            anchorSessionId = firstVisibleSessionId
+                                        )
                                     }
                                 } else {
-                                    SessionTileCarousel(sessions, deck, sessionTileDeckName, sessionTileSetName, showModeLabel, showCategoryIcon, onResumeSession, onCopySession, onRestartSession, onDeleteSession, onPinSession, onUnpinSession, onRenameSession, selection, coachTipController = studyHubCoachTipController, anchorSessionId = firstVisibleSessionId)
+                                    SessionTileCarousel(
+                                        sessions = sessions,
+                                        deck = deck,
+                                        deckName = sessionTileDeckName,
+                                        setName = sessionTileSetName,
+                                        showModeName = showModeLabel,
+                                        showCategoryNameIcon = showCategoryIcon,
+                                        onResume = onResumeSession,
+                                        onCopy = onCopySession,
+                                        onRestart = onRestartSession,
+                                        onDelete = onDeleteSession,
+                                        onPin = onPinSession,
+                                        onUnpin = onUnpinSession,
+                                        onRename = onRenameSession,
+                                        selection = selection,
+                                        focusedSessionId = focusedSessionId,
+                                        openMenuSessionId = openMenuSessionId,
+                                        onSessionMenuExpandedChange = { id, open -> openMenuSessionId = if (open) id else null },
+                                        onShowSessionInfoRequest = { sessionForInfo = it },
+                                        onRenameSessionRequest = { sessionToRename = it },
+                                        onPinSessionRequest = triggerPinSession,
+                                        coachTipController = studyHubCoachTipController,
+                                        anchorSessionId = firstVisibleSessionId
+                                    )
                                 }
                             }
                         }
 
                         fun LazyListScope.gridItem(sessions: List<ActiveSession>, showModeLabel: Boolean, showCategoryIcon: Boolean) {
                             item {
-                                SessionTileGrid(sessions, deck, sessionTileDeckName, sessionTileSetName, showModeLabel, showCategoryIcon, onResumeSession, onCopySession, onRestartSession, onDeleteSession, onPinSession, onUnpinSession, onRenameSession, selection, coachTipController = studyHubCoachTipController, anchorSessionId = firstVisibleSessionId)
+                                SessionTileGrid(
+                                    sessions = sessions,
+                                    deck = deck,
+                                    deckName = sessionTileDeckName,
+                                    setName = sessionTileSetName,
+                                    showModeName = showModeLabel,
+                                    showCategoryNameIcon = showCategoryIcon,
+                                    onResume = onResumeSession,
+                                    onCopy = onCopySession,
+                                    onRestart = onRestartSession,
+                                    onDelete = onDeleteSession,
+                                    onPin = onPinSession,
+                                    onUnpin = onUnpinSession,
+                                    onRename = onRenameSession,
+                                    selection = selection,
+                                    focusedSessionId = focusedSessionId,
+                                    openMenuSessionId = openMenuSessionId,
+                                    onSessionMenuExpandedChange = { id, open -> openMenuSessionId = if (open) id else null },
+                                    onShowSessionInfoRequest = { sessionForInfo = it },
+                                    onRenameSessionRequest = { sessionToRename = it },
+                                    onPinSessionRequest = triggerPinSession,
+                                    onColumnsChanged = { cols -> if (flatGridColumns != cols) flatGridColumns = cols },
+                                    coachTipController = studyHubCoachTipController,
+                                    anchorSessionId = firstVisibleSessionId
+                                )
                             }
                         }
 
@@ -718,12 +1194,6 @@ fun StudyModeSelectionScreen(
                                         deckName = sessionTileDeckName,
                                         setName = sessionTileSetName,
                                         decks = allDecksState,
-                                        // setStudyState is already called (synchronously, on Main)
-                                        // before onSessionCreated fires, unlike onResumeSession's
-                                        // pendingSessionId/LaunchedEffect dance a few lines below
-                                        // (that one's for loading an *existing* session back in) —
-                                        // same direct-navigate pattern CreateStudySessionScreen's
-                                        // own "Start Session" already uses.
                                         onCreateSession = { preset -> viewModel.startSessionFromPreset(preset, deck) { navController.navigate(studyRouteFor(preset.sessionMode)) } },
                                         onEditSettings = { preset -> viewModel.requestCreateSession(deck, preset.displayCategory(), preset.id) },
                                         onUnpin = { preset -> showUnpinPresetDialog = preset },
@@ -736,6 +1206,11 @@ fun StudyModeSelectionScreen(
                                         onChangeDeckSave = { preset, newDeckId -> viewModel.updatePresetDeck(preset, newDeckId) },
                                         onChangeDeckPinAsNew = { preset, newDeckId, name -> viewModel.pinPresetWithNewDeck(preset, newDeckId, name) },
                                         selection = selection,
+                                        focusedPresetId = focusedPresetId,
+                                        openMenuPresetId = openMenuPresetId,
+                                        onPresetMenuExpandedChange = { id, open -> openMenuPresetId = if (open) id else null },
+                                        onRenamePresetRequest = { presetToRename = it },
+                                        onChangeDeckPresetRequest = { presetForChangeDeck = it },
                                         coachTipController = studyHubCoachTipController
                                     )
                                 }
@@ -743,6 +1218,7 @@ fun StudyModeSelectionScreen(
                         }
 
                         LazyColumn(
+                            state = lazyListState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
                                 start = dimensions.paddingMedium,
@@ -938,6 +1414,11 @@ fun StudyModeSelectionScreen(
             ) {
                 ExtendedFloatingActionButton(
                     onClick = { navigateToCreateSession(viewModel.lastStudyCategory.value) },
+                    modifier = Modifier.let { m ->
+                        if (isKeyboardPaneActive) {
+                            m.withShortcut(Key.N, "N") { navigateToCreateSession(viewModel.lastStudyCategory.value) }
+                        } else m
+                    },
                     shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,

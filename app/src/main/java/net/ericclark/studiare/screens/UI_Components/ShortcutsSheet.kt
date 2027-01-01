@@ -8,6 +8,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -16,12 +21,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.KeyboardShortcutsContent
 import net.ericclark.studiare.LocalIsDesktopWidth
 import net.ericclark.studiare.R
 import net.ericclark.studiare.ShortcutScreen
+import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.hintBadge
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 
@@ -46,23 +55,60 @@ fun ShortcutsSheetHost(
 ) {
     val isWideLayout = LocalIsDesktopWidth.current
     val sheetOnLeft = net.ericclark.studiare.LocalSideSheetOnLeft.current
+    val outerFocusSuppressed = net.ericclark.studiare.LocalDockedSheetHasFocus.current
+    val focusState = rememberDockedSideSheetFocusState(
+        isWideLayout = isWideLayout,
+        isOpen = isOpen,
+        sheetOnLeft = sheetOnLeft
+    )
 
     if (isWideLayout && isOpen) {
         Row(modifier = Modifier.padding(padding).fillMaxSize()) {
             if (sheetOnLeft) {
-                ShortcutsSheetPanel(viewModel, screenId, onDismiss)
+                ShortcutsSheetPanel(
+                    viewModel = viewModel,
+                    screenId = screenId,
+                    onDismiss = onDismiss,
+                    autoFocusOnMount = focusState.autoFocusOnMount,
+                    focusRequestTrigger = focusState.focusRequestTrigger,
+                    onHasFocusChange = focusState.onPanelHasFocusChange,
+                    focusHintLabel = focusState.focusSheetHintLabel,
+                    showFocusHint = focusState.showFocusSheetHint
+                )
                 VerticalDivider()
             }
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                content(PaddingValues(0.dp))
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .hintBadge(
+                        label = focusState.focusMainHintLabel,
+                        showBadge = focusState.showFocusMainHint,
+                        centerOnTarget = true
+                    )
+            ) {
+                CompositionLocalProvider(net.ericclark.studiare.LocalDockedSheetHasFocus provides (outerFocusSuppressed || focusState.panelHasFocus)) {
+                    content(PaddingValues(0.dp))
+                }
             }
             if (!sheetOnLeft) {
                 VerticalDivider()
-                ShortcutsSheetPanel(viewModel, screenId, onDismiss)
+                ShortcutsSheetPanel(
+                    viewModel = viewModel,
+                    screenId = screenId,
+                    onDismiss = onDismiss,
+                    autoFocusOnMount = focusState.autoFocusOnMount,
+                    focusRequestTrigger = focusState.focusRequestTrigger,
+                    onHasFocusChange = focusState.onPanelHasFocusChange,
+                    focusHintLabel = focusState.focusSheetHintLabel,
+                    showFocusHint = focusState.showFocusSheetHint
+                )
             }
         }
     } else {
-        content(padding)
+        CompositionLocalProvider(net.ericclark.studiare.LocalDockedSheetHasFocus provides (outerFocusSuppressed || isOpen)) {
+            content(padding)
+        }
         if (isOpen) {
             ShortcutsSheetModal(viewModel, screenId, onDismiss, sheetOnLeft)
         }
@@ -109,16 +155,36 @@ private fun ShortcutsSheetModal(viewModel: FlashcardViewModel, screenId: Shortcu
 
 /** Desktop-sized width: a persistent, docked panel (no scrim) meant to sit as the trailing item of a [Row]. */
 @Composable
-private fun ShortcutsSheetPanel(viewModel: FlashcardViewModel, screenId: ShortcutScreen, onDismiss: () -> Unit) {
+private fun ShortcutsSheetPanel(
+    viewModel: FlashcardViewModel,
+    screenId: ShortcutScreen,
+    onDismiss: () -> Unit,
+    autoFocusOnMount: Boolean,
+    focusRequestTrigger: Int,
+    onHasFocusChange: (Boolean) -> Unit,
+    focusHintLabel: String,
+    showFocusHint: Boolean
+) {
     val dimensions = LocalStudiareDimensions.current
+    var bodyHasFocus by remember { mutableStateOf(false) }
     Surface(
-        modifier = Modifier.fillMaxHeight().width(380.dp),
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(380.dp)
+            .hintBadge(label = focusHintLabel, showBadge = showFocusHint, centerOnTarget = true),
         color = MaterialTheme.colorScheme.surface
     ) {
         ShortcutsSheetBody(
             viewModel = viewModel,
             screenId = screenId,
             onClose = onDismiss,
+            autoFocusOnMount = autoFocusOnMount,
+            showSheetHints = bodyHasFocus,
+            focusRequestTrigger = focusRequestTrigger,
+            onHasFocusChange = { focused ->
+                bodyHasFocus = focused
+                onHasFocusChange(focused)
+            },
             modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
         )
     }
@@ -126,12 +192,36 @@ private fun ShortcutsSheetPanel(viewModel: FlashcardViewModel, screenId: Shortcu
 
 /** The header/content shared by both [ShortcutsSheetModal] and [ShortcutsSheetPanel]. */
 @Composable
-private fun ShortcutsSheetBody(viewModel: FlashcardViewModel, screenId: ShortcutScreen, onClose: () -> Unit, modifier: Modifier = Modifier) {
+private fun ShortcutsSheetBody(
+    viewModel: FlashcardViewModel,
+    screenId: ShortcutScreen,
+    onClose: () -> Unit,
+    autoFocusOnMount: Boolean = true,
+    showSheetHints: Boolean = true,
+    focusRequestTrigger: Int = 0,
+    onHasFocusChange: ((Boolean) -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
     val dimensions = LocalStudiareDimensions.current
-    Column(modifier = modifier) {
+    KeyboardFocusRingScope {
+    Column(
+        modifier = modifier.sideSheetKeyboardNav(
+            tabCount = 1,
+            selectedTabIndex = 0,
+            onSelectTabIndex = {},
+            onClose = onClose,
+            autoFocusOnMount = autoFocusOnMount,
+            focusRequestTrigger = focusRequestTrigger,
+            onHasFocusChange = onHasFocusChange
+        )
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(getText(R.string.keyboard_shortcuts), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            IconButton(onClick = onClose) {
+            TooltipIconButton(
+                description = getText(R.string.close_capitalized),
+                onClick = onClose,
+                modifier = if (showSheetHints) Modifier.withShortcut(Key.Escape, "Esc") { onClose() } else Modifier
+            ) {
                 Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized))
             }
         }
@@ -139,5 +229,6 @@ private fun ShortcutsSheetBody(viewModel: FlashcardViewModel, screenId: Shortcut
         Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             KeyboardShortcutsContent(viewModel = viewModel, currentScreen = screenId, listMaxHeight = 2000.dp)
         }
+    }
     }
 }

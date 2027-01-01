@@ -4,8 +4,25 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,7 +47,9 @@ import net.ericclark.studiare.data.*
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import net.ericclark.studiare.components.getText
+import androidx.compose.foundation.gestures.animateScrollBy
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -56,6 +75,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.ui.text.font.FontStyle
+import net.ericclark.studiare.screens.UI_Components.ConfirmationFocusTarget
+import net.ericclark.studiare.screens.UI_Components.KeyboardFocusRingScope
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.clearKeyboardFocusOnPointerDown
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.directionalFormKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.stepConfirmationFocus
 import com.mohamedrejeb.richeditor.model.rememberRichTextState
 import com.mohamedrejeb.richeditor.ui.material3.RichText
 
@@ -144,6 +170,7 @@ fun CollectionPickerDialog(
             modifier = Modifier
                 .widthIn(min = 280.dp, max = 560.dp)
                 .heightIn(max = 500.dp)
+                .dialogKeyboardNav(onDismiss = onDismiss)
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
                 Text(
@@ -177,13 +204,18 @@ fun CollectionPickerDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) {
                         Text(getText(R.string.cancel))
                     }
                     Spacer(Modifier.width(8.dp))
                     FilledTonalButton(
                         onClick = onEditCollections,
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.M, "M") { onEditCollections() }
                     ) {
                         Text(getText(R.string.manage_collections))
                     }
@@ -330,16 +362,45 @@ fun AnimatedDialog(
             }
         }
 
-        // A Compose Dialog opens its own Android Window, drawn above the activity's — so the
-        // debug WindowSizeOverlay (normally placed once at the activity's top level) is invisible
-        // behind any open dialog unless it's also drawn inside this window. Wrapping content in a
-        // fillMaxSize Box lets it share this dialog's window instead of needing its own —
-        // contentAlignment = Center keeps real dialog content centered within that now-full-size
-        // Box instead of defaulting to Box's own TopStart (see the wrapContentSize() note below
-        // for why the Box needs to be full-size at all). This same full-size Box is also what a
-        // scrim click needs to land on - see dismissOnScrimClick above.
+        // Each Dialog owns its own Android Window above MainActivity, so host a dialog-scoped
+        // Alt-hint overlay and ShortcutRegistry here — holding an enabled Alt key inside any modal
+        // side sheet or dialog shows that dialog's live shortcut badges and dispatches Alt+<key>
+        // cleanly (intercepted pre-IME so on-screen keyboards like Gboard don't open their emoji
+        // picker when Alt is pressed inside a text field).
+        val altHintKeyConfig = LocalAltHintKeyConfig.current
+        var isDialogHintMode by remember { mutableStateOf(false) }
+        val dialogShortcutRegistry = remember { ShortcutRegistry() }
+        val dialogHintOverlay = remember { HintOverlayState() }
+
+        LaunchedEffect(altHintKeyConfig) {
+            if (!altHintKeyConfig.useLeftAlt && !altHintKeyConfig.useRightAlt) {
+                isDialogHintMode = false
+            }
+        }
+
+        val handleDialogAltKeyEvent: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->
+            if (altHintKeyConfig.matches(event.key)) {
+                if (event.type == KeyEventType.KeyDown) isDialogHintMode = true
+                if (event.type == KeyEventType.KeyUp) isDialogHintMode = false
+                true
+            } else if (event.type == KeyEventType.KeyDown && isDialogHintMode) {
+                dialogShortcutRegistry.trigger(event.key)
+            } else {
+                false
+            }
+        }
+
+        CompositionLocalProvider(
+            LocalHintMode provides isDialogHintMode,
+            LocalShortcutRegistry provides dialogShortcutRegistry,
+            LocalHintOverlay provides dialogHintOverlay
+        ) {
+        KeyboardFocusRingScope(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = (if (scrimColor != null) Modifier.fillMaxSize().background(scrimColor) else Modifier.fillMaxSize())
+                .onFocusChanged { if (!it.hasFocus) isDialogHintMode = false }
+                .onPreInterceptKeyBeforeSoftKeyboard(handleDialogAltKeyEvent)
+                .onPreviewKeyEvent(handleDialogAltKeyEvent)
                 .then(
                     if (dismissOnScrimClick) {
                         Modifier.clickable(
@@ -409,9 +470,12 @@ fun AnimatedDialog(
                     content()
                 }
             }
+            ShortcutHintOverlay(state = dialogHintOverlay, visible = isDialogHintMode)
             if (LocalShowSizeOverlay.current) {
                 WindowSizeOverlay(Modifier.align(Alignment.TopEnd))
             }
+        }
+        }
         }
     }
 }
@@ -443,13 +507,75 @@ fun ConfirmationDialog(
     confirmButtonColors: ButtonColors? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
+    val buttonShape = RoundedCornerShape(dimensions.cornerRadiusButton)
+    val isDestructive = onBackupData != null || confirmButtonColors != null
+    val hasBackupData = onBackupData != null
+    // Safe default: destructive confirmations activate Cancel when Enter is pressed without arrow
+    // navigation; non-destructive confirmations activate Confirm. Any arrow key reveals the 3.dp
+    // primary outline starting on the safe default button.
+    var focusedTarget by remember { mutableStateOf<ConfirmationFocusTarget?>(null) }
+    val dialogFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { dialogFocusRequester.requestFocus() } }
+    val onBackupClick: (() -> Unit)? = onBackupData?.let { backup -> { onDismiss(); backup() } }
+
     // A confirmation/warning dialog needs an explicit button tap, not an easy-to-trigger-by-accident
     // scrim click, since its two choices usually aren't equally safe to land on by accident.
     AnimatedDialog(onDismissRequest = onDismiss, dismissOnScrimClick = false) {
         Surface(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .focusRequester(dialogFocusRequester)
+                .focusable()
+                .clearKeyboardFocusOnPointerDown { focusedTarget = null }
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Escape -> {
+                            EscapeKeyGuard.suppressNextKeyUp = true
+                            onDismiss()
+                            true
+                        }
+                        Key.DirectionLeft -> {
+                            focusedTarget = stepConfirmationFocus(focusedTarget, TileNavDirection.LEFT, hasBackupData, isDestructive)
+                            true
+                        }
+                        Key.DirectionRight -> {
+                            focusedTarget = stepConfirmationFocus(focusedTarget, TileNavDirection.RIGHT, hasBackupData, isDestructive)
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            focusedTarget = stepConfirmationFocus(focusedTarget, TileNavDirection.UP, hasBackupData, isDestructive)
+                            true
+                        }
+                        Key.DirectionDown -> {
+                            focusedTarget = stepConfirmationFocus(focusedTarget, TileNavDirection.DOWN, hasBackupData, isDestructive)
+                            true
+                        }
+                        Key.Tab -> {
+                            val order = buildList {
+                                if (hasBackupData) add(ConfirmationFocusTarget.BACKUP_DATA)
+                                add(ConfirmationFocusTarget.CANCEL)
+                                add(ConfirmationFocusTarget.CONFIRM)
+                            }
+                            val curIdx = focusedTarget?.let { order.indexOf(it) } ?: -1
+                            focusedTarget = order[(curIdx + 1) % order.size]
+                            true
+                        }
+                        Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                            val target = focusedTarget ?: if (isDestructive) ConfirmationFocusTarget.CANCEL else ConfirmationFocusTarget.CONFIRM
+                            when (target) {
+                                ConfirmationFocusTarget.BACKUP_DATA -> onBackupClick?.invoke()
+                                ConfirmationFocusTarget.CANCEL -> onDismiss()
+                                ConfirmationFocusTarget.CONFIRM -> onConfirm()
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                }
         ) {
             Column(
                 modifier = Modifier
@@ -463,11 +589,18 @@ fun ConfirmationDialog(
                 Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 Spacer(modifier = Modifier.height(dimensions.spacingSmall))
                 Text(text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-                if (onBackupData != null) {
+                if (onBackupClick != null) {
                     Spacer(modifier = Modifier.height(dimensions.spacingLarge))
                     FilledTonalButton(
-                        onClick = { onDismiss(); onBackupData() },
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                        onClick = onBackupClick,
+                        shape = buttonShape,
+                        modifier = Modifier
+                            .then(
+                                if (focusedTarget == ConfirmationFocusTarget.BACKUP_DATA) {
+                                    Modifier.border(3.dp, MaterialTheme.colorScheme.primary, buttonShape)
+                                } else Modifier
+                            )
+                            .withShortcut(Key.B, "B") { onBackupClick() }
                     ) {
                         Text(getText(R.string.backup_data))
                         Spacer(modifier = Modifier.width(dimensions.spacingSmall))
@@ -480,14 +613,31 @@ fun ConfirmationDialog(
                 }
                 Spacer(modifier = Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = buttonShape,
+                        modifier = Modifier
+                            .then(
+                                if (focusedTarget == ConfirmationFocusTarget.CANCEL) {
+                                    Modifier.border(3.dp, MaterialTheme.colorScheme.primary, buttonShape)
+                                } else Modifier
+                            )
+                            .withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) {
                         Text(dismissButtonText ?: getText(R.string.cancel))
                     }
                     Spacer(modifier = Modifier.width(dimensions.spacingSmall))
                     Button(
                         onClick = onConfirm,
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                        colors = confirmButtonColors ?: ButtonDefaults.buttonColors()
+                        shape = buttonShape,
+                        colors = confirmButtonColors ?: ButtonDefaults.buttonColors(),
+                        modifier = Modifier
+                            .then(
+                                if (focusedTarget == ConfirmationFocusTarget.CONFIRM) {
+                                    Modifier.border(3.dp, MaterialTheme.colorScheme.primary, buttonShape)
+                                } else Modifier
+                            )
+                            .withShortcut(Key.Enter, "↵") { onConfirm() }
                     ) {
                         Text(confirmButtonText ?: getText(R.string.confirm))
                     }
@@ -537,6 +687,7 @@ fun MediaFileConflictDialog(
     val dimensions = LocalStudiareDimensions.current
     AnimatedDialog(onDismissRequest = onDismiss, dismissOnScrimClick = false) {
         Surface(
+            modifier = Modifier.dialogKeyboardNav(onDismiss = onDismiss),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp
@@ -570,17 +721,17 @@ fun MediaFileConflictDialog(
                 Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
                     Button(
                         onClick = onRename,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().withShortcut(Key.R, "R") { onRename() },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) { Text(getText(R.string.media_file_conflict_rename)) }
                     OutlinedButton(
                         onClick = onOverwrite,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().withShortcut(Key.O, "O") { onOverwrite() },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) { Text(getText(R.string.media_file_conflict_overwrite)) }
                     TextButton(
                         onClick = onSkip,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().withShortcut(Key.S, "S") { onSkip() },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) { Text(getText(R.string.media_file_conflict_skip)) }
                 }
@@ -610,6 +761,7 @@ fun AnkiMediaConflictDialog(
     val dimensions = LocalStudiareDimensions.current
     AnimatedDialog(onDismissRequest = onCancel, dismissOnScrimClick = false) {
         Surface(
+            modifier = Modifier.dialogKeyboardNav(onDismiss = onCancel),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp
@@ -651,22 +803,22 @@ fun AnkiMediaConflictDialog(
                 Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
                     Button(
                         onClick = onRename,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().withShortcut(Key.R, "R") { onRename() },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) { Text(getText(R.string.media_file_conflict_rename)) }
                     OutlinedButton(
                         onClick = onOverwrite,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().withShortcut(Key.O, "O") { onOverwrite() },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) { Text(getText(R.string.media_file_conflict_overwrite)) }
                     TextButton(
                         onClick = onSkip,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().withShortcut(Key.K, "K") { onSkip() },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) { Text(getText(R.string.media_file_conflict_keep_existing)) }
                     TextButton(
                         onClick = onCancel,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().withShortcut(Key.Escape, "Esc") { onCancel() },
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) { Text(getText(R.string.cancel_import)) }
@@ -740,12 +892,18 @@ fun FullScreenCardViewerDialog(
     }
 
     val scrollState = rememberScrollState()
+    val viewerCoroutineScope = rememberCoroutineScope()
     LaunchedEffect(visualShowingBack) {
         scrollState.scrollTo(0)
     }
 
+    DisposableEffect(Unit) {
+        DialogTracker.openCount.intValue++
+        onDispose { DialogTracker.openCount.intValue-- }
+    }
+
     // Bypasses AnimatedDialog (the card itself provides its own 3D flip & scrim), so it needs its
-    // own copy of the "debug overlay shares this dialog's window" fix.
+    // own copy of the "debug overlay shares this dialog's window" fix and dialog-scoped Alt hints.
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -771,17 +929,104 @@ fun FullScreenCardViewerDialog(
             }
         }
 
+        val altHintKeyConfig = LocalAltHintKeyConfig.current
+        var isViewerHintMode by remember { mutableStateOf(false) }
+        val viewerShortcutRegistry = remember { ShortcutRegistry() }
+        val viewerHintOverlay = remember { HintOverlayState() }
+
+        LaunchedEffect(altHintKeyConfig) {
+            if (!altHintKeyConfig.useLeftAlt && !altHintKeyConfig.useRightAlt) {
+                isViewerHintMode = false
+            }
+        }
+
+        val handleViewerAltKey: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = { event ->
+            if (altHintKeyConfig.matches(event.key)) {
+                if (event.type == KeyEventType.KeyDown) isViewerHintMode = true
+                if (event.type == KeyEventType.KeyUp) isViewerHintMode = false
+                true
+            } else if (event.type == KeyEventType.KeyDown && isViewerHintMode) {
+                viewerShortcutRegistry.trigger(event.key)
+            } else {
+                false
+            }
+        }
+
+        CompositionLocalProvider(
+            LocalHintMode provides isViewerHintMode,
+            LocalShortcutRegistry provides viewerShortcutRegistry,
+            LocalHintOverlay provides viewerHintOverlay
+        ) {
+        KeyboardFocusRingScope(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onFocusChanged { if (!it.hasFocus) isViewerHintMode = false }
+                .onPreInterceptKeyBeforeSoftKeyboard(handleViewerAltKey)
+                .onKeyEvent { event ->
+                    // Bare Space flips Front/Back when no header button consumed it (e.g., before
+                    // arrow-navigating into the header row); focused buttons handle Enter/Space themselves.
+                    if (event.type == KeyEventType.KeyDown &&
+                        !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed &&
+                        event.key == Key.Spacebar && hasBackSide
+                    ) {
+                        showingBack = !showingBack
+                        true
+                    } else false
+                }
+                .directionalFormKeyboardNav(
+                    autoFocusOnMount = true,
+                    onPreviewKey = { event ->
+                        if (handleViewerAltKey(event)) return@directionalFormKeyboardNav true
+                        if (event.type != KeyEventType.KeyDown) return@directionalFormKeyboardNav false
+                        if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@directionalFormKeyboardNav false
+                        when (event.key) {
+                            Key.Escape -> {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                onDismiss()
+                                true
+                            }
+                            Key.F -> {
+                                if (!isCompactWidth) {
+                                    isExpandedFullScreen = !isExpandedFullScreen
+                                    true
+                                } else false
+                            }
+                            Key.PageDown -> {
+                                viewerCoroutineScope.launch { scrollState.animateScrollBy(360f) }
+                                true
+                            }
+                            Key.PageUp -> {
+                                viewerCoroutineScope.launch { scrollState.animateScrollBy(-360f) }
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+                    onUnhandledArrow = { key ->
+                        when (key) {
+                            Key.DirectionDown -> {
+                                viewerCoroutineScope.launch { scrollState.animateScrollBy(180f) }
+                                true
+                            }
+                            Key.DirectionUp -> {
+                                viewerCoroutineScope.launch { scrollState.animateScrollBy(-180f) }
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                )
+        ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(if (useFullScreen) containerColor else Color.Black.copy(alpha = 0.55f))
                 .then(
                     if (!useFullScreen) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onDismiss
-                        )
+                        Modifier.pointerInput(Unit) {
+                            detectTapGestures { onDismiss() }
+                        }
                     } else {
                         Modifier
                     }
@@ -812,11 +1057,9 @@ fun FullScreenCardViewerDialog(
                     .widthIn(min = 320.dp, max = maxCardWidth)
                     .fillMaxWidth()
                     .heightIn(min = minCardHeight, max = maxCardHeight)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {}
-                    )
+                    .pointerInput(Unit) {
+                        detectTapGestures {}
+                    }
             }
 
             Surface(
@@ -856,7 +1099,11 @@ fun FullScreenCardViewerDialog(
                             .defaultMinSize(minHeight = 48.dp)
                     ) {
                         if (hasBackSide) {
-                            Box(modifier = Modifier.align(Alignment.Center)) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .withShortcut(Key.Spacebar, "Space") { showingBack = !showingBack }
+                            ) {
                                 net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup(
                                     items = listOf(false, true),
                                     selected = showingBack,
@@ -878,7 +1125,8 @@ fun FullScreenCardViewerDialog(
                                 )
                                 TooltipIconButton(
                                     description = toggleDesc,
-                                    onClick = { isExpandedFullScreen = !isExpandedFullScreen }
+                                    onClick = { isExpandedFullScreen = !isExpandedFullScreen },
+                                    modifier = Modifier.withShortcut(Key.F, "F") { isExpandedFullScreen = !isExpandedFullScreen }
                                 ) {
                                     Icon(
                                         imageVector = if (isExpandedFullScreen) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
@@ -889,7 +1137,8 @@ fun FullScreenCardViewerDialog(
                             }
                             TooltipIconButton(
                                 description = getText(R.string.close_capitalized),
-                                onClick = onDismiss
+                                onClick = onDismiss,
+                                modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
                             ) {
                                 Icon(
                                     Icons.Default.Close,
@@ -1190,6 +1439,10 @@ fun FullScreenCardViewerDialog(
             if (LocalShowSizeOverlay.current) {
                 WindowSizeOverlay(Modifier.align(Alignment.TopStart))
             }
+        }
+        ShortcutHintOverlay(state = viewerHintOverlay, visible = isViewerHintMode)
+        }
+        }
         }
     }
 }

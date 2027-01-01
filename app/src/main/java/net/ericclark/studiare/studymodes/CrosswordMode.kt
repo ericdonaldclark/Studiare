@@ -1,5 +1,11 @@
 package net.ericclark.studiare.studymodes
 
+import net.ericclark.studiare.EscapeKeyGuard
+import net.ericclark.studiare.autoFocusable
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.directionalFormKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -135,6 +141,7 @@ fun CrosswordScreen(
     var showJumpDialog by remember { mutableStateOf(false) }
     var jumpText by remember { mutableStateOf("") }
     val jumpFocusRequester = remember { FocusRequester() }
+    val rootFocusRequester = remember { FocusRequester() }
 
     var isListFocused by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(0) }
@@ -173,7 +180,11 @@ fun CrosswordScreen(
                     TooltipIconButton(description = getText(R.string.edit_card), onClick = {}, enabled = false) {
                         Icon(Icons.Default.Edit, contentDescription = getText(R.string.edit_card))
                     }
-                    TooltipIconButton(description = getText(R.string.reset_view), onClick = { resetViewTrigger++ }) {
+                    TooltipIconButton(
+                        description = getText(R.string.reset_view),
+                        onClick = { resetViewTrigger++ },
+                        modifier = Modifier.withShortcut(Key.R, "R") { resetViewTrigger++ }
+                    ) {
                         Icon(Icons.Default.Explore, contentDescription = getText(R.string.reset_view))
                     }
                 }
@@ -199,6 +210,7 @@ fun CrosswordScreen(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
+                .autoFocusable(rootFocusRequester, enabled = !showJumpDialog)
                 .onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown) {
                         val currentList = if (selectedTab == 0) acrossWords else downWords
@@ -248,6 +260,7 @@ fun CrosswordScreen(
                                     return@onPreviewKeyEvent true
                                 }
                                 Key.Enter, Key.NumPadEnter, Key.Escape -> {
+                                    if (event.key == Key.Escape) net.ericclark.studiare.EscapeKeyGuard.suppressNextKeyUp = true
                                     isListFocused = false
                                     return@onPreviewKeyEvent true
                                 }
@@ -530,26 +543,38 @@ fun CrosswordScreen(
                 androidx.compose.material3.Surface(
                     shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 6.dp
+                    tonalElevation = 6.dp,
+                    modifier = Modifier.directionalFormKeyboardNav(
+                        autoFocusOnMount = false,
+                        onPreviewKey = { event ->
+                            if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                showJumpDialog = false
+                                jumpText = ""
+                                true
+                            } else false
+                        }
+                    )
                 ) {
                     Column(modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp)) {
                         Text(getText(R.string.jump_to_clue_title), style = MaterialTheme.typography.headlineSmall)
                         Spacer(Modifier.height(dimensions.spacingMedium))
+                        val jumpShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                         OutlinedTextField(
                             value = jumpText,
                             onValueChange = { jumpText = it },
                             placeholder = { Text(getText(R.string.crossword_goto_placeholder)) },
                             singleLine = true,
+                            shape = jumpShape,
                             modifier = Modifier
+                                .fillMaxWidth()
                                 .focusRequester(jumpFocusRequester)
+                                .singleLineKeyboardField(jumpShape)
                                 .onPreviewKeyEvent { event ->
-                                    if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
-                                        showJumpDialog = false
-                                        jumpText = ""
+                                    if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
+                                        executeJump()
                                         true
-                                    } else {
-                                        false
-                                    }
+                                    } else false
                                 },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(onGo = { executeJump() })

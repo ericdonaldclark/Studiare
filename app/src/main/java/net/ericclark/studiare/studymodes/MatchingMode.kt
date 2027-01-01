@@ -1,5 +1,8 @@
 package net.ericclark.studiare.studymodes
 
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -324,6 +327,7 @@ fun MatchingScreen(
             correctPairDialog?.let { pair ->
                 AnimatedDialog(onDismissRequest = { correctPairDialog = null }) {
                     androidx.compose.material3.Card(
+                        modifier = Modifier.dialogKeyboardNav(onDismiss = { correctPairDialog = null }),
                         shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                         colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
                     ) {
@@ -334,7 +338,10 @@ fun MatchingScreen(
                             androidx.compose.foundation.layout.Spacer(Modifier.height(dimensions.spacingLarge))
                             Button(
                                 onClick = { correctPairDialog = null },
-                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 56.dp)
+                                    .withShortcut(Key.Escape, "Esc") { correctPairDialog = null },
                                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                             ) { Text(getText(R.string.done)) }
                         }

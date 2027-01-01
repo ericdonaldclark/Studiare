@@ -250,9 +250,11 @@ fun MemoryScreen(
 
                         if (event.key == Key.Escape || event.key == Key.Backspace) {
                             if (state.memorySelected2 != null) {
+                                if (event.key == Key.Escape) net.ericclark.studiare.EscapeKeyGuard.suppressNextKeyUp = true
                                 viewModel.selectMemoryTile(state.memorySelected2!!.first, state.memorySelected2!!.second)
                                 return@onPreviewKeyEvent true
                             } else if (state.memorySelected1 != null) {
+                                if (event.key == Key.Escape) net.ericclark.studiare.EscapeKeyGuard.suppressNextKeyUp = true
                                 viewModel.selectMemoryTile(state.memorySelected1!!.first, state.memorySelected1!!.second)
                                 return@onPreviewKeyEvent true
                             }

@@ -1,4 +1,5 @@
 package net.ericclark.studiare.screens.UI_Components
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.*
 import net.ericclark.studiare.R
 
@@ -185,7 +186,10 @@ internal fun PinnedSectionOrderDialog(
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = 600.dp)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .heightIn(max = 600.dp)
+                .dialogKeyboardNav(onDismiss = onDismiss)
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
                 Text(
@@ -200,7 +204,10 @@ internal fun PinnedSectionOrderDialog(
                 }
                 Spacer(Modifier.height(dimensions.spacingMedium))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text(getText(R.string.done)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.done)) }
                 }
             }
         }

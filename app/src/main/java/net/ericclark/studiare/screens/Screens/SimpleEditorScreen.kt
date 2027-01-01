@@ -1,6 +1,8 @@
 package net.ericclark.studiare.screens.Screens
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
+import net.ericclark.studiare.withShortcut
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,6 +39,22 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import net.ericclark.studiare.EscapeKeyGuard
+import net.ericclark.studiare.autoFocusable
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.clearKeyboardFocusOnPointerDown
+import net.ericclark.studiare.screens.UI_Components.stepSimpleGridIndex
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -577,6 +595,171 @@ fun SimpleEditorScreen(
         )
     } else null
 
+    val screenFocusRequester = remember { FocusRequester() }
+    var containerDirectlyFocused by remember { mutableStateOf(false) }
+    var focusedCardIndex by remember { mutableStateOf<Int?>(null) }
+    var editorSwitcherOpenCount by remember { mutableStateOf(0) }
+    var gridColumns by remember { mutableStateOf(1) }
+    val reducedMotion = net.ericclark.studiare.ui.theme.LocalReducedMotion.current
+    val anyOverlayOpen = editingCard != null ||
+        viewingCard != null ||
+        createCardState != null ||
+        showTagDialogForSelection != null ||
+        showMoveDialogForSelection != null ||
+        showUseTemplateDialogForSelection != null ||
+        showClearDataConfirmForSelection != null ||
+        showTemplateEditor ||
+        showExportDialog ||
+        showLinkageDialog ||
+        showFilterOverlay ||
+        showBackupExport ||
+        (!isDesktopWideSimple && deckEditorSheetTab != null)
+
+    LaunchedEffect(displayedCards.size) {
+        val idx = focusedCardIndex ?: return@LaunchedEffect
+        focusedCardIndex = if (displayedCards.isEmpty()) null else idx.coerceIn(0, displayedCards.lastIndex)
+    }
+
+    LaunchedEffect(focusedCardIndex, displayedCards.size) {
+        val idx = focusedCardIndex ?: return@LaunchedEffect
+        if (idx in displayedCards.indices) {
+            val isVisible = lazyGridState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+            if (!isVisible) {
+                if (reducedMotion) lazyGridState.scrollToItem(idx) else lazyGridState.animateScrollToItem(idx)
+            }
+        }
+    }
+
+    val digitKeys = remember {
+        listOf(
+            Key.One, Key.Two, Key.Three, Key.Four, Key.Five,
+            Key.Six, Key.Seven, Key.Eight, Key.Nine
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clearKeyboardFocusOnPointerDown { focusedCardIndex = null }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                val isMod = event.isCtrlPressed || event.isMetaPressed
+                if (isMod && event.key == Key.F) {
+                    showFilterOverlay = !showFilterOverlay
+                    return@onPreviewKeyEvent true
+                }
+                if (anyOverlayOpen) {
+                    if (event.key == Key.Escape && showFilterOverlay) {
+                        EscapeKeyGuard.suppressNextKeyUp = true
+                        showFilterOverlay = false
+                        return@onPreviewKeyEvent true
+                    }
+                    return@onPreviewKeyEvent false
+                }
+                // When focus is inside a docked side sheet (or any child control), yield keys to it.
+                if (!containerDirectlyFocused) return@onPreviewKeyEvent false
+                if (isMod || event.isAltPressed) return@onPreviewKeyEvent false
+
+                val focusedCard = focusedCardIndex?.let { displayedCards.getOrNull(it) }
+                when (event.key) {
+                    Key.DirectionRight -> {
+                        focusedCardIndex = stepSimpleGridIndex(focusedCardIndex, TileNavDirection.RIGHT, displayedCards.size, gridColumns, lazyGridState.firstVisibleItemIndex)
+                        focusedCardIndex != null
+                    }
+                    Key.DirectionLeft -> {
+                        focusedCardIndex = stepSimpleGridIndex(focusedCardIndex, TileNavDirection.LEFT, displayedCards.size, gridColumns, lazyGridState.firstVisibleItemIndex)
+                        focusedCardIndex != null
+                    }
+                    Key.DirectionDown -> {
+                        focusedCardIndex = stepSimpleGridIndex(focusedCardIndex, TileNavDirection.DOWN, displayedCards.size, gridColumns, lazyGridState.firstVisibleItemIndex)
+                        focusedCardIndex != null
+                    }
+                    Key.DirectionUp -> {
+                        focusedCardIndex = stepSimpleGridIndex(focusedCardIndex, TileNavDirection.UP, displayedCards.size, gridColumns, lazyGridState.firstVisibleItemIndex)
+                        focusedCardIndex != null
+                    }
+                    Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                        if (focusedCard != null) {
+                            if (selection.inSelectionMode) selection.toggle(focusedCard.id) else viewingCard = focusedCard
+                            true
+                        } else false
+                    }
+                    Key.E -> {
+                        if (focusedCard != null) { editingCard = focusedCard; true } else false
+                    }
+                    Key.P -> {
+                        if (focusedCard != null) {
+                            setPinnedForSelection(setOf(focusedCard.id), !focusedCard.isPinned)
+                            true
+                        } else false
+                    }
+                    Key.K -> {
+                        if (focusedCard != null) {
+                            setKnownForSelection(setOf(focusedCard.id), !focusedCard.isKnown)
+                            true
+                        } else false
+                    }
+                    Key.D, Key.Delete -> {
+                        if (focusedCard != null) {
+                            deleteCard(focusedCard)
+                            true
+                        } else false
+                    }
+                    Key.X -> {
+                        if (focusedCard != null) {
+                            if (selection.inSelectionMode) selection.toggle(focusedCard.id)
+                            else selection.enterWith(focusedCard.id)
+                            true
+                        } else false
+                    }
+                    Key.N -> {
+                        if (!selection.inSelectionMode) {
+                            createCardState = blankEditorState()
+                            true
+                        } else false
+                    }
+                    Key.F -> {
+                        showFilterOverlay = !showFilterOverlay
+                        true
+                    }
+                    Key.B -> {
+                        if (!selection.inSelectionMode && deckWithCards != null) {
+                            editorSwitcherOpenCount++
+                            true
+                        } else false
+                    }
+                    Key.Escape -> {
+                        when {
+                            selection.inSelectionMode -> {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                selection.exit()
+                                true
+                            }
+                            focusedCardIndex != null -> {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                focusedCardIndex = null
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                    else -> {
+                        val digitIdx = digitKeys.indexOf(event.key)
+                        if (digitIdx in displayedCards.indices) {
+                            if (focusedCardIndex == digitIdx) {
+                                val card = displayedCards[digitIdx]
+                                if (selection.inSelectionMode) selection.toggle(card.id) else viewingCard = card
+                            } else {
+                                focusedCardIndex = digitIdx
+                            }
+                            true
+                        } else false
+                    }
+                }
+            }
+            .onFocusChanged { containerDirectlyFocused = it.isFocused }
+            .autoFocusable(focusRequester = screenFocusRequester, enabled = !anyOverlayOpen)
+    ) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButtonPosition = FabPosition.Center,
@@ -593,7 +776,8 @@ fun SimpleEditorScreen(
                             if (selectedBulk) goToBulkEditor()
                         },
                         onSetAlwaysOpenBulkEditor = { viewModel.setAlwaysOpenBulkEditor(it) },
-                        canSwitchMode = deckWithCards != null
+                        canSwitchMode = deckWithCards != null,
+                        externalOpenCount = editorSwitcherOpenCount
                     )
                 },
                 navigationIcon = {
@@ -832,7 +1016,9 @@ fun SimpleEditorScreen(
                 exit = ExitTransition.None,
                 modifier = Modifier.fillMaxSize()
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val computedCols = ((maxWidth - dimensions.paddingMedium * 2 + dimensions.spacingSmall) / (260.dp + dimensions.spacingSmall)).toInt().coerceAtLeast(1)
+                LaunchedEffect(computedCols) { gridColumns = computedCols }
                 LazyVerticalGrid(
                     state = lazyGridState,
                     columns = GridCells.Adaptive(minSize = 260.dp),
@@ -858,6 +1044,7 @@ fun SimpleEditorScreen(
                             selected = selection.isSelected(card.id),
                             onLongClick = { selection.enterWith(card.id) },
                             highlighted = highlightedCardId == card.id,
+                            isKeyboardFocused = !net.ericclark.studiare.LocalDockedSheetHasFocus.current && focusedCardIndex == index,
                             coachTipController = if (index == 0) simpleEditorTipController else null
                         )
                     }
@@ -892,30 +1079,44 @@ fun SimpleEditorScreen(
                 colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dimensions.paddingMedium),
                 floatingActionButton = {
-                    FloatingActionButton(onClick = { createCardState = blankEditorState() }) {
+                    FloatingActionButton(
+                        onClick = { createCardState = blankEditorState() },
+                        modifier = Modifier.withShortcut(Key.N, "N") { createCardState = blankEditorState() }
+                    ) {
                         Icon(Icons.Default.Add, contentDescription = getText(R.string.card_add))
                     }
                 }
             ) {
                 TooltipIconButton(
                     description = getText(R.string.scroll_to_bottom),
-                    onClick = { coroutineScope.launch { lazyGridState.jumpThenAnimateTo((displayedCards.size - 1).coerceAtLeast(0), scrollOffset = Int.MAX_VALUE) } }
+                    onClick = { coroutineScope.launch { lazyGridState.jumpThenAnimateTo((displayedCards.size - 1).coerceAtLeast(0), scrollOffset = Int.MAX_VALUE) } },
+                    modifier = Modifier.withShortcut(Key.DirectionDown, "↓") {
+                        coroutineScope.launch { lazyGridState.jumpThenAnimateTo((displayedCards.size - 1).coerceAtLeast(0), scrollOffset = Int.MAX_VALUE) }
+                    }
                 ) {
                     Icon(Icons.Default.ArrowDownward, contentDescription = getText(R.string.scroll_to_bottom))
                 }
                 TooltipIconButton(
                     description = getText(R.string.scroll_to_top),
-                    onClick = { coroutineScope.launch { lazyGridState.jumpThenAnimateTo(0) } }
+                    onClick = { coroutineScope.launch { lazyGridState.jumpThenAnimateTo(0) } },
+                    modifier = Modifier.withShortcut(Key.DirectionUp, "↑") {
+                        coroutineScope.launch { lazyGridState.jumpThenAnimateTo(0) }
+                    }
                 ) {
                     Icon(Icons.Default.ArrowUpward, contentDescription = getText(R.string.scroll_to_top))
                 }
-                TooltipIconButton(description = getText(R.string.cards_filter_), onClick = { showFilterOverlay = !showFilterOverlay }) {
+                TooltipIconButton(
+                    description = getText(R.string.cards_filter_),
+                    onClick = { showFilterOverlay = !showFilterOverlay },
+                    modifier = Modifier.withShortcut(Key.F, "F") { showFilterOverlay = !showFilterOverlay }
+                ) {
                     Icon(Icons.Default.Search, contentDescription = getText(R.string.cards_filter_))
                 }
             }
         }
         }
         }
+    }
     }
 
     showTagDialogForSelection?.let { ids ->
@@ -1213,19 +1414,31 @@ internal fun CardTile(
     selected: Boolean = false,
     onLongClick: () -> Unit = {},
     highlighted: Boolean = false,
+    isKeyboardFocused: Boolean = false,
     coachTipController: net.ericclark.studiare.screens.UI_Components.CoachTipController? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     var showInfo by remember { mutableStateOf(false) }
+    val cardShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
     net.ericclark.studiare.screens.UI_Components.CoachTooltipAnchor(
         stepId = "simple_editor_card_preview",
         controller = coachTipController,
         positioning = androidx.compose.material3.TooltipAnchorPosition.Below,
-        highlightShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+        highlightShape = cardShape
     ) {
     SelectableTileOverlay(selected = selected, modifier = Modifier.fillMaxWidth()) {
     Card(
-        modifier = Modifier.fillMaxWidth().highlightFlash(highlighted, dimensions.cornerRadiusMedium).combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        modifier = Modifier
+            .fillMaxWidth()
+            .let { m ->
+                if (isKeyboardFocused) {
+                    m.border(3.dp, MaterialTheme.colorScheme.primary, cardShape)
+                        .withShortcut(androidx.compose.ui.input.key.Key.Enter, "↵") { onClick() }
+                } else m
+            }
+            .highlightFlash(highlighted, dimensions.cornerRadiusMedium)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = cardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         FlippableCardShell(
@@ -1253,7 +1466,13 @@ internal fun CardTile(
                     TooltipIconButton(
                         description = getText(R.string.edit),
                         onClick = onEdit,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier
+                            .size(28.dp)
+                            .let { m ->
+                                if (isKeyboardFocused) {
+                                    m.withShortcut(androidx.compose.ui.input.key.Key.E, "E") { onEdit() }
+                                } else m
+                            }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,

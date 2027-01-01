@@ -37,8 +37,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.R
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.DeckWithCards
 import net.ericclark.studiare.data.naturalOrderComparator
@@ -98,7 +102,10 @@ fun MoveCardsDialog(
     AnimatedDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.9f).dp
         Card(
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = maxDialogHeight),
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .heightIn(max = maxDialogHeight)
+                .dialogKeyboardNav(onDismiss = onDismiss),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             elevation = CardDefaults.cardElevation(defaultElevation = dimensions.cardElevation)
@@ -140,7 +147,10 @@ fun MoveCardsDialog(
                         onValueChange = { newDeckName = it },
                         singleLine = true,
                         label = { Text(getText(R.string.new_deck_name_hint)) },
-                        modifier = Modifier.fillMaxWidth().padding(start = 40.dp, bottom = dimensions.spacingSmall)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 40.dp, bottom = dimensions.spacingSmall)
+                            .singleLineKeyboardField(OutlinedTextFieldDefaults.shape)
                     )
                 }
 
@@ -210,7 +220,11 @@ fun MoveCardsDialog(
                 Spacer(Modifier.height(dimensions.spacingMedium))
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) {
                         Text(getText(R.string.cancel))
                     }
                     Spacer(Modifier.width(dimensions.spacingSmall))
@@ -219,7 +233,15 @@ fun MoveCardsDialog(
                         onClick = { if (creatingNewDeck) onMoveToNewDeck(newDeckName.trim()) else selectedDeckId?.let(onMoveToExisting) },
                         enabled = canMove,
                         interactionSource = moveInteractionSource,
-                        modifier = Modifier.pressSquish(moveInteractionSource, 0.95f),
+                        modifier = Modifier
+                            .pressSquish(moveInteractionSource, 0.95f)
+                            .let { m ->
+                                if (canMove) {
+                                    m.withShortcut(Key.M, "M") {
+                                        if (creatingNewDeck) onMoveToNewDeck(newDeckName.trim()) else selectedDeckId?.let(onMoveToExisting)
+                                    }
+                                } else m
+                            },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) {
                         Text(getText(R.string.move))

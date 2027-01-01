@@ -1,6 +1,10 @@
 package net.ericclark.studiare.screens.Dialogs
 
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
 import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import net.ericclark.studiare.DialogSection
 import net.ericclark.studiare.StudiareSwitch
@@ -128,6 +132,7 @@ fun TutorialDialog(
                     .widthIn(min = 280.dp, max = 600.dp)
                     .fillMaxWidth()
                     .fillMaxHeight(0.9f)
+                    .dialogKeyboardNav(onDismiss = onDismiss)
             ) {
                 StudiareGuideContent(
                     modifier = Modifier
@@ -136,7 +141,10 @@ fun TutorialDialog(
                     startTopicId = startTopicId,
                     scrollableBody = true,
                     headerEndContent = {
-                        IconButton(onClick = onDismiss) {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                        ) {
                             Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized))
                         }
                     },
@@ -151,7 +159,8 @@ fun TutorialDialog(
                         ) {
                             Button(
                                 onClick = onDismiss,
-                                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                                shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                modifier = Modifier.withShortcut(Key.D, "D") { onDismiss() }
                             ) {
                                 Text(getText(R.string.done))
                             }
@@ -408,7 +417,8 @@ fun StudiareGuideContent(
                     onValueChange = { searchQuery = it },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(searchFocusRequester),
+                        .focusRequester(searchFocusRequester)
+                        .singleLineKeyboardField(RoundedCornerShape(dimensions.cornerRadiusMedium)),
                     singleLine = true,
                     placeholder = { Text(getText(R.string.guide_search_placeholder)) },
                     leadingIcon = {

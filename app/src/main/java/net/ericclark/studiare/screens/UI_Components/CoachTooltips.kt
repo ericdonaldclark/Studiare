@@ -44,7 +44,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.R
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
@@ -296,6 +298,7 @@ fun CoachCenteredTipDialog(
                 modifier = Modifier
                     .widthIn(min = 260.dp, max = 380.dp)
                     .fillMaxWidth()
+                    .dialogKeyboardNav(onDismiss = onDismissRequest)
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
@@ -332,14 +335,16 @@ fun CoachCenteredTipDialog(
                     ) {
                         TextButton(
                             onClick = onDismissAll,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.withShortcut(Key.D, "D") { onDismissAll() }
                         ) {
                             Text(getText(R.string.tip_dismiss_all))
                         }
                         Spacer(Modifier.weight(1f))
                         TextButton(
                             onClick = onGotIt,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.withShortcut(Key.Escape, "Esc") { onGotIt() }
                         ) {
                             Text(getText(R.string.tip_got_it))
                         }

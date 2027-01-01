@@ -3,6 +3,15 @@ package net.ericclark.studiare.screens.Dialogs
 import androidx.activity.compose.BackHandler
 import net.ericclark.studiare.TooltipFilledTonalIconButton
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.EscapeKeyGuard
+import net.ericclark.studiare.withShortcut
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import net.ericclark.studiare.TooltipIconButton
 import androidx.compose.foundation.background
@@ -323,7 +332,40 @@ fun RichTextEditorDialog(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.9f)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .fillMaxHeight(0.9f)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val isMod = event.isCtrlPressed || event.isMetaPressed
+                    when {
+                        event.key == Key.Escape -> {
+                            EscapeKeyGuard.suppressNextKeyUp = true
+                            requestDismiss()
+                            true
+                        }
+                        isMod && event.key == Key.B -> {
+                            state.toggleSpanStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                            nudgeRedraw()
+                            true
+                        }
+                        isMod && event.key == Key.I -> {
+                            state.toggleSpanStyle(SpanStyle(fontStyle = FontStyle.Italic))
+                            nudgeRedraw()
+                            true
+                        }
+                        isMod && event.key == Key.U -> {
+                            toggleDecoration(TextDecoration.Underline)
+                            nudgeRedraw()
+                            true
+                        }
+                        isMod && (event.key == Key.S || event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
+                            onSave(state.toHtml())
+                            true
+                        }
+                        else -> false
+                    }
+                }
         ) {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
@@ -332,14 +374,20 @@ fun RichTextEditorDialog(
                     TopAppBar(
                         title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         navigationIcon = {
-                            TooltipIconButton(description = getText(R.string.cancel), onClick = requestDismiss) {
+                            TooltipIconButton(
+                                description = getText(R.string.cancel),
+                                onClick = requestDismiss,
+                                modifier = Modifier.withShortcut(Key.Escape, "Esc") { requestDismiss() }
+                            ) {
                                 Icon(Icons.Default.Close, getText(R.string.cancel))
                             }
                         },
                         actions = {
                             Button(
                                 onClick = { onSave(state.toHtml()) },
-                                modifier = Modifier.padding(end = dimensions.paddingSmall),
+                                modifier = Modifier
+                                    .padding(end = dimensions.paddingSmall)
+                                    .withShortcut(Key.S, "S") { onSave(state.toHtml()) },
                                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                             ) {
                                 Text(getText(R.string.save))

@@ -3,6 +3,7 @@ package net.ericclark.studiare
 import net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup
 import net.ericclark.studiare.screens.UI_Components.ExpressiveDropdownMenuField
 import net.ericclark.studiare.screens.UI_Components.SessionOptionsAction
+import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -10,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.material.icons.Icons
@@ -488,10 +491,42 @@ fun DifficultySlider(
     label: String,
     difficulty: DifficultySetting,
     onDifficultyChange: (DifficultySetting) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showShortcutHint: Boolean = true
 ) {
     val dimensions = LocalStudiareDimensions.current
     val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val registry = LocalShortcutRegistry.current
+    val dockedSheetHasFocus = LocalDockedSheetHasFocus.current
+    val shortcutsActive = showShortcutHint && !dockedSheetHasFocus
+    val latestOnChange by rememberUpdatedState(onDifficultyChange)
+
+    DisposableEffect(shortcutsActive, registry) {
+        if (shortcutsActive && registry != null) {
+            val bindings = listOf(
+                androidx.compose.ui.input.key.Key.One to DifficultySetting.ONE,
+                androidx.compose.ui.input.key.Key.NumPad1 to DifficultySetting.ONE,
+                androidx.compose.ui.input.key.Key.Two to DifficultySetting.TWO,
+                androidx.compose.ui.input.key.Key.NumPad2 to DifficultySetting.TWO,
+                androidx.compose.ui.input.key.Key.Three to DifficultySetting.THREE,
+                androidx.compose.ui.input.key.Key.NumPad3 to DifficultySetting.THREE,
+                androidx.compose.ui.input.key.Key.Four to DifficultySetting.FOUR,
+                androidx.compose.ui.input.key.Key.NumPad4 to DifficultySetting.FOUR,
+                androidx.compose.ui.input.key.Key.Five to DifficultySetting.FIVE,
+                androidx.compose.ui.input.key.Key.NumPad5 to DifficultySetting.FIVE
+            ).map { (key, setting) ->
+                val action: () -> Unit = { latestOnChange(setting) }
+                registry.register(key, action)
+                key to action
+            }
+            onDispose {
+                bindings.forEach { (key, action) -> registry.unregister(key, action) }
+            }
+        } else {
+            onDispose {}
+        }
+    }
+
     Column(modifier = modifier.padding(vertical = dimensions.paddingSmall)) {
         Text(
             text = "$label: ${difficulty.value}",
@@ -504,6 +539,7 @@ fun DifficultySlider(
             valueRange = 1f..5f,
             steps = 3,
             interactionSource = interactionSource,
+            modifier = Modifier.hintBadge("1-5", showBadge = shortcutsActive, centerOnTarget = true),
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.tertiary,
                 activeTrackColor = MaterialTheme.colorScheme.tertiary,
@@ -540,8 +576,18 @@ internal fun <T> StableWrapChipRows(
     val dimensions = LocalStudiareDimensions.current
     SubcomposeLayout(modifier = Modifier.fillMaxWidth()) { constraints ->
         val naturalWidths = items.mapIndexed { index, item ->
-            subcompose("measure-$index") { chip(item, false) }
-                .first().measure(Constraints()).width
+            subcompose("measure-$index") {
+                Box(
+                    modifier = Modifier
+                        .focusGroup()
+                        .focusProperties {
+                            canFocus = false
+                            onEnter = { cancelFocusChange() }
+                        }
+                ) {
+                    chip(item, false)
+                }
+            }.first().measure(Constraints()).width
         }
         val spacingPx = dimensions.spacingSmall.roundToPx()
 
@@ -1135,13 +1181,14 @@ fun SelectionModeDialogSection(
                         horizontalArrangement = Arrangement.spacedBy(dimensions.spacingMedium),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val fieldShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                         OutlinedTextField(
                             value = state.alphabetStart,
                             onValueChange = { if (it.length <= 1) actions.onAlphabetStartChange(it.uppercase()) },
                             label = { Text(getText(R.string.from)) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).singleLineKeyboardField(fieldShape),
                             singleLine = true,
-                            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+                            shape = fieldShape,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
                         )
                         Text("-", fontWeight = FontWeight.Bold)
@@ -1149,9 +1196,9 @@ fun SelectionModeDialogSection(
                             value = state.alphabetEnd,
                             onValueChange = { if (it.length <= 1) actions.onAlphabetEndChange(it.uppercase()) },
                             label = { Text(getText(R.string.to)) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).singleLineKeyboardField(fieldShape),
                             singleLine = true,
-                            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+                            shape = fieldShape,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters)
                         )
                     }
@@ -1189,12 +1236,13 @@ fun SelectionModeDialogSection(
                                 steps = 0
                             )
                         }
+                        val orderFieldShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                         OutlinedTextField(
                             value = state.cardOrderStart.toString(),
                             onValueChange = { actions.onCardOrderStartChange(it.toIntOrNull() ?: 1) },
-                            modifier = Modifier.width(80.dp),
+                            modifier = Modifier.width(80.dp).singleLineKeyboardField(orderFieldShape),
                             singleLine = true,
-                            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+                            shape = orderFieldShape,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                         )
                     }
@@ -1212,12 +1260,13 @@ fun SelectionModeDialogSection(
                                 steps = 0
                             )
                         }
+                        val endFieldShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                         OutlinedTextField(
                             value = state.cardOrderEnd.toString(),
                             onValueChange = { actions.onCardOrderEndChange(it.toIntOrNull() ?: state.totalCards) },
-                            modifier = Modifier.width(80.dp),
+                            modifier = Modifier.width(80.dp).singleLineKeyboardField(endFieldShape),
                             singleLine = true,
-                            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+                            shape = endFieldShape,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                         )
                     }
@@ -1235,13 +1284,14 @@ fun SelectionModeDialogSection(
                                 modifier = Modifier.size(40.dp)
                             ) { Text("-", fontWeight = FontWeight.Bold, fontSize = 18.sp) }
 
+                            val amountFieldShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                             OutlinedTextField(
                                 value = state.timeValue.toString(),
                                 onValueChange = { actions.onTimeValueChange(it.toIntOrNull() ?: 1) },
                                 label = { Text(getText(R.string.amount)) },
-                                modifier = Modifier.width(60.dp),
+                                modifier = Modifier.width(60.dp).singleLineKeyboardField(amountFieldShape),
                                 singleLine = true,
-                                shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+                                shape = amountFieldShape,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedTextColor = MaterialTheme.colorScheme.onSurface,

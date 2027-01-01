@@ -1,5 +1,7 @@
 package net.ericclark.studiare.studymodes
 
+import net.ericclark.studiare.withShortcut
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -121,7 +123,11 @@ fun WordSearchMode(
                     TooltipIconButton(description = getText(R.string.edit_card), onClick = {}, enabled = false) {
                         Icon(Icons.Default.Edit, contentDescription = getText(R.string.edit_card))
                     }
-                    TooltipIconButton(description = getText(R.string.reset_view), onClick = { resetViewTrigger++ }) {
+                    TooltipIconButton(
+                        description = getText(R.string.reset_view),
+                        onClick = { resetViewTrigger++ },
+                        modifier = Modifier.withShortcut(androidx.compose.ui.input.key.Key.R, "R") { resetViewTrigger++ }
+                    ) {
                         Icon(Icons.Default.Explore, contentDescription = getText(R.string.reset_view))
                     }
                 }
@@ -178,6 +184,7 @@ fun WordSearchMode(
                                     return@onPreviewKeyEvent true
                                 }
                                 androidx.compose.ui.input.key.Key.Escape -> {
+                                    net.ericclark.studiare.EscapeKeyGuard.suppressNextKeyUp = true
                                     isListFocused = false
                                     if (keyboardCursor == null) keyboardCursor = 0 to 0
                                     return@onPreviewKeyEvent true
@@ -194,11 +201,15 @@ fun WordSearchMode(
                                 androidx.compose.ui.input.key.Key.DirectionRight -> { keyboardCursor = minOf(state.wordSearchGridWidth - 1, x + 1) to y; return@onPreviewKeyEvent true }
                                 androidx.compose.ui.input.key.Key.Escape -> {
                                     if (keyboardSelectionStart != null) {
+                                        net.ericclark.studiare.EscapeKeyGuard.suppressNextKeyUp = true
                                         keyboardSelectionStart = null
-                                    } else {
+                                        return@onPreviewKeyEvent true
+                                    } else if (keyboardCursor != null) {
+                                        net.ericclark.studiare.EscapeKeyGuard.suppressNextKeyUp = true
                                         keyboardCursor = null // Hide cursor
+                                        return@onPreviewKeyEvent true
                                     }
-                                    return@onPreviewKeyEvent true
+                                    return@onPreviewKeyEvent false
                                 }
                                 androidx.compose.ui.input.key.Key.Enter, androidx.compose.ui.input.key.Key.NumPadEnter, androidx.compose.ui.input.key.Key.Spacebar -> {
                                     keyboardCursor = currentCursor // ensure it stays visible

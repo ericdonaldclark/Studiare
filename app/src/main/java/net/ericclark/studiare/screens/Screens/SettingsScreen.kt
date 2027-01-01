@@ -33,10 +33,13 @@ import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,7 +50,26 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import net.ericclark.studiare.screens.UI_Components.KeyboardFocusRingScope
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.clearKeyboardFocusOnPointerDown
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.directionalFormKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
+import net.ericclark.studiare.screens.UI_Components.stepVerticalListIndex
 import androidx.compose.runtime.*
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -141,6 +163,7 @@ fun SettingsScreen(
     val windowHeightSizeClass = LocalWindowHeightSizeClass.current
     val hasHardwareKeyboard = androidx.compose.ui.platform.LocalConfiguration.current.keyboard ==
         android.content.res.Configuration.KEYBOARD_QWERTY
+    val forceShowKeyboardSettings by viewModel.forceShowKeyboardSettings.collectAsState()
 
     // --- State Collection ---
     val isUserAnonymous by viewModel.isUserAnonymous.collectAsState()
@@ -278,6 +301,7 @@ fun SettingsScreen(
     if (showConflictDialog) {
         AnimatedDialog(onDismissRequest = { /* Prevent dismissing without choice */ }, dismissOnScrimClick = false) {
             Surface(
+                modifier = Modifier.dialogKeyboardNav(onDismiss = null),
                 shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 tonalElevation = 6.dp
@@ -730,7 +754,7 @@ fun SettingsScreen(
                 ) { showCustomThemeDialog = true }
             }
         ),
-        if (hasHardwareKeyboard) {
+        if (hasHardwareKeyboard || forceShowKeyboardSettings) {
             SettingCategoryData(
                 id = "keyboard",
                 title = getText(R.string.keyboard_settings_title),
@@ -938,10 +962,192 @@ fun SettingsScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
+        val settingsRootFocusRequester = remember { FocusRequester() }
+        val rightPaneFocusRequester = remember { FocusRequester() }
+        val focusManager = LocalFocusManager.current
+        val compactCategoryListState = rememberLazyListState()
+        val settingsReducedMotion = LocalReducedMotion.current
+        var focusedCategoryIndex by remember { mutableStateOf<Int?>(null) }
+        var detailPaneHasFocus by remember { mutableStateOf(false) }
+
+        LaunchedEffect(focusedCategoryIndex, isWideLayout, openCategoryId, categories.size) {
+            if (!isWideLayout && openCategoryId == null) {
+                val idx = focusedCategoryIndex ?: return@LaunchedEffect
+                if (idx in categories.indices) {
+                    val isVisible = compactCategoryListState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+                    if (!isVisible) {
+                        if (settingsReducedMotion) compactCategoryListState.scrollToItem(idx)
+                        else compactCategoryListState.animateScrollToItem(idx)
+                    }
+                }
+            }
+        }
+
+        KeyboardFocusRingScope(modifier = Modifier.padding(padding).fillMaxSize()) {
         Box(
             modifier = Modifier
-                .padding(padding)
                 .fillMaxSize()
+                .clearKeyboardFocusOnPointerDown { focusedCategoryIndex = null }
+                .autoFocusable(
+                    focusRequester = settingsRootFocusRequester,
+                    enabled = !showSettingsSearch && !detailPaneHasFocus && (isWideLayout || openCategoryId == null),
+                    reclaimKey = listOf(isWideLayout, openCategoryId, openAppToolsSubCategoryId)
+                )
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (showSettingsSearch || DialogTracker.openCount.intValue > 0) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+
+                    if (isWideLayout) {
+                        if (detailPaneHasFocus) {
+                            if (event.key == Key.Escape) {
+                                if (openAppToolsSubCategoryId != null) {
+                                    viewModel.setSettingsOpenAppToolsSubCategoryId(null)
+                                } else {
+                                    focusedCategoryIndex = selectedWideCategoryIndex.coerceIn(0, (categories.size - 1).coerceAtLeast(0))
+                                    runCatching { settingsRootFocusRequester.requestFocus() }
+                                }
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                return@onPreviewKeyEvent true
+                            }
+                            return@onPreviewKeyEvent false
+                        }
+
+                        if (event.key == Key.Escape) {
+                            if (openAppToolsSubCategoryId != null) {
+                                viewModel.setSettingsOpenAppToolsSubCategoryId(null)
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                return@onPreviewKeyEvent true
+                            }
+                            if (focusedCategoryIndex != null) {
+                                focusedCategoryIndex = null
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                return@onPreviewKeyEvent true
+                            }
+                            return@onPreviewKeyEvent false
+                        }
+
+                        val navDir = when (event.key) {
+                            Key.DirectionUp -> TileNavDirection.UP
+                            Key.DirectionDown -> TileNavDirection.DOWN
+                            else -> null
+                        }
+                        if (navDir != null) {
+                            val current = focusedCategoryIndex ?: selectedWideCategoryIndex
+                            val nextIdx = stepVerticalListIndex(
+                                currentIndex = if (focusedCategoryIndex != null) current else null,
+                                direction = navDir,
+                                itemCount = categories.size,
+                                firstVisibleIndex = selectedWideCategoryIndex
+                            )
+                            if (nextIdx != null) {
+                                focusedCategoryIndex = nextIdx
+                                viewModel.setSettingsSelectedWideCategoryIndex(nextIdx)
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+
+                        if (event.key == Key.DirectionRight || event.key == Key.Enter || event.key == Key.NumPadEnter) {
+                            val idx = focusedCategoryIndex ?: selectedWideCategoryIndex
+                            if (idx in categories.indices) {
+                                viewModel.setSettingsSelectedWideCategoryIndex(idx)
+                                runCatching {
+                                    rightPaneFocusRequester.requestFocus()
+                                    focusManager.moveFocus(FocusDirection.Next)
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                        }
+
+                        val digitIndex = when (event.key) {
+                            Key.One, Key.NumPad1 -> 0
+                            Key.Two, Key.NumPad2 -> 1
+                            Key.Three, Key.NumPad3 -> 2
+                            Key.Four, Key.NumPad4 -> 3
+                            Key.Five, Key.NumPad5 -> 4
+                            Key.Six, Key.NumPad6 -> 5
+                            Key.Seven, Key.NumPad7 -> 6
+                            Key.Eight, Key.NumPad8 -> 7
+                            Key.Nine, Key.NumPad9 -> 8
+                            else -> -1
+                        }
+                        if (digitIndex in categories.indices) {
+                            focusedCategoryIndex = digitIndex
+                            viewModel.setSettingsSelectedWideCategoryIndex(digitIndex)
+                            return@onPreviewKeyEvent true
+                        }
+                        false
+                    } else {
+                        // Compact layout: category list <-> open category page
+                        if (openCategoryId != null) {
+                            if (event.key == Key.Escape) {
+                                if (openAppToolsSubCategoryId != null) {
+                                    viewModel.setSettingsOpenAppToolsSubCategoryId(null)
+                                } else {
+                                    val idx = categories.indexOfFirst { it.id == openCategoryId }
+                                    if (idx >= 0) focusedCategoryIndex = idx
+                                    viewModel.setSettingsOpenCategoryId(null)
+                                }
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                return@onPreviewKeyEvent true
+                            }
+                            return@onPreviewKeyEvent false
+                        }
+
+                        if (event.key == Key.Escape) {
+                            if (focusedCategoryIndex != null) {
+                                focusedCategoryIndex = null
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                return@onPreviewKeyEvent true
+                            }
+                            return@onPreviewKeyEvent false
+                        }
+
+                        val navDir = when (event.key) {
+                            Key.DirectionUp -> TileNavDirection.UP
+                            Key.DirectionDown -> TileNavDirection.DOWN
+                            else -> null
+                        }
+                        if (navDir != null) {
+                            val nextIdx = stepVerticalListIndex(
+                                currentIndex = focusedCategoryIndex,
+                                direction = navDir,
+                                itemCount = categories.size,
+                                firstVisibleIndex = compactCategoryListState.firstVisibleItemIndex
+                            )
+                            if (nextIdx != null) focusedCategoryIndex = nextIdx
+                            return@onPreviewKeyEvent true
+                        }
+
+                        val digitIndex = when (event.key) {
+                            Key.One, Key.NumPad1 -> 0
+                            Key.Two, Key.NumPad2 -> 1
+                            Key.Three, Key.NumPad3 -> 2
+                            Key.Four, Key.NumPad4 -> 3
+                            Key.Five, Key.NumPad5 -> 4
+                            Key.Six, Key.NumPad6 -> 5
+                            Key.Seven, Key.NumPad7 -> 6
+                            Key.Eight, Key.NumPad8 -> 7
+                            Key.Nine, Key.NumPad9 -> 8
+                            else -> -1
+                        }
+                        if (digitIndex in categories.indices) {
+                            if (focusedCategoryIndex == digitIndex) {
+                                viewModel.setSettingsOpenCategoryId(categories[digitIndex].id)
+                            } else {
+                                focusedCategoryIndex = digitIndex
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+
+                        val activeIdx = focusedCategoryIndex ?: return@onPreviewKeyEvent false
+                        if (event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.Spacebar || event.key == Key.DirectionRight) {
+                            categories.getOrNull(activeIdx)?.let { viewModel.setSettingsOpenCategoryId(it.id) }
+                            return@onPreviewKeyEvent true
+                        }
+                        false
+                    }
+                }
         ) {
             val categoryKeyMap = listOf(
                 Key.One, Key.Two, Key.Three, Key.Four, Key.Five,
@@ -1045,16 +1251,19 @@ fun SettingsScreen(
                     ) {
                         categories.forEachIndexed { index, category ->
                             val isSelected = selectedWideCategoryIndex == index
+                            val isKeyboardFocused = !net.ericclark.studiare.LocalDockedSheetHasFocus.current && !detailPaneHasFocus && focusedCategoryIndex == index
                             val selectCategory = { viewModel.setSettingsSelectedWideCategoryIndex(index) }
+                            val itemShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
 
                             // M3 Expressive Side Menu Item
                             Surface(
-                                shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+                                shape = itemShape,
                                 color = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
                                 contentColor = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
+                                    .let { m -> if (isKeyboardFocused) m.border(3.dp, MaterialTheme.colorScheme.primary, itemShape) else m }
+                                    .clip(itemShape)
                                     .clickable { selectCategory() }
                                     .let {
                                         if (index in 0..8) it.withShortcut(categoryKeyMap[index], "${index + 1}") { selectCategory() } else it
@@ -1080,7 +1289,11 @@ fun SettingsScreen(
                     // ambiguous with RowScope.AnimatedVisibility while still lexically inside Row.
                     if (selectedWideCategoryIndex in categories.indices) {
                         SettingsWideRightPane(
-                            modifier = Modifier.weight(2.5f),
+                            modifier = Modifier
+                                .weight(2.5f)
+                                .focusRequester(rightPaneFocusRequester)
+                                .focusGroup()
+                                .onFocusChanged { detailPaneHasFocus = it.hasFocus },
                             visible = mainContentReady,
                             motionScheme = motionScheme,
                             dimensions = dimensions,
@@ -1130,6 +1343,7 @@ fun SettingsScreen(
                     if (category == null) {
                         // --- PHONE LAYOUT: one row per category, no dividers; a row opens that category's page ---
                         LazyColumn(
+                            state = compactCategoryListState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 100.dp)
                         ) {
@@ -1139,6 +1353,7 @@ fun SettingsScreen(
                                     title = c.title,
                                     subtitle = c.subtitle,
                                     dimensions = dimensions,
+                                    isKeyboardFocused = !net.ericclark.studiare.LocalDockedSheetHasFocus.current && focusedCategoryIndex == index,
                                     onClick = { viewModel.setSettingsOpenCategoryId(c.id) }
                                 )
                             }
@@ -1204,6 +1419,7 @@ fun SettingsScreen(
             } else {
                 SettingsWideOrCompactLayout(isWideLayout)
             }
+        }
         }
     }
 }
@@ -1593,6 +1809,7 @@ private fun TroubleshootingCategoryContent(viewModel: FlashcardViewModel, navCon
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val isWideSettingsLayout = windowWidthSizeClass >= WindowWidthSizeClass.Expanded
     val showSizeOverlay by viewModel.showSizeOverlay.collectAsState()
+    val forceShowKeyboardSettings by viewModel.forceShowKeyboardSettings.collectAsState()
     var showFieldMapper by showFieldMapperState
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1600,6 +1817,10 @@ private fun TroubleshootingCategoryContent(viewModel: FlashcardViewModel, navCon
             getText(R.string.show_size_overlay), getText(R.string.show_size_overlay_desc), showSizeOverlay,
             rememberSettingsRowHighlight(viewModel, "app_tools_info", "debug", R.string.show_size_overlay, dimensions.cornerRadiusMedium)
         ) { viewModel.setShowSizeOverlay(it) }
+        SettingSwitchItem(
+            getText(R.string.force_show_keyboard_settings), getText(R.string.force_show_keyboard_settings_desc), forceShowKeyboardSettings,
+            rememberSettingsRowHighlight(viewModel, "app_tools_info", "debug", R.string.force_show_keyboard_settings, dimensions.cornerRadiusMedium)
+        ) { viewModel.setForceShowKeyboardSettings(it) }
         var showSavedPreferences by remember { mutableStateOf(false) }
         val savedPrefsInteractionSource = remember { MutableInteractionSource() }
         Button(
@@ -1613,6 +1834,19 @@ private fun TroubleshootingCategoryContent(viewModel: FlashcardViewModel, navCon
         }
         if (showSavedPreferences) {
             SavedPreferencesDialog(viewModel = viewModel, onDismiss = { showSavedPreferences = false }, onBackupData = onBackupData)
+        }
+
+        Spacer(Modifier.height(dimensions.spacingSmall))
+
+        val quickSetupInteractionSource = remember { MutableInteractionSource() }
+        Button(
+            onClick = { viewModel.requestShowFirstTimeSetup() },
+            interactionSource = quickSetupInteractionSource,
+            modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(if (isWideSettingsLayout) 0.5f else 1f).defaultMinSize(minHeight = 56.dp).pressSquish(quickSetupInteractionSource)
+                .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "debug", R.string.open_quick_setup, dimensions.cornerRadiusButton)),
+            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+        ) {
+            Text(getText(R.string.open_quick_setup))
         }
 
         Spacer(Modifier.height(dimensions.spacingSmall))
@@ -1637,7 +1871,6 @@ private fun TroubleshootingCategoryContent(viewModel: FlashcardViewModel, navCon
             interactionSource = fieldMapperInteractionSource,
             modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(if (isWideSettingsLayout) 0.5f else 1f).defaultMinSize(minHeight = 56.dp).pressSquish(fieldMapperInteractionSource)
                 .then(rememberSettingsRowHighlight(viewModel, "app_tools_info", "debug", R.string.field_mapper, dimensions.cornerRadiusButton)),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) {
             Text(getText(R.string.field_mapper))
@@ -2919,6 +3152,7 @@ private fun BackupSyncCategoryContent(
             if (showBackendInfo) {
                 AnimatedDialog(onDismissRequest = { showBackendInfo = false }) {
                     Surface(
+                        modifier = Modifier.dialogKeyboardNav(onDismiss = { showBackendInfo = false }),
                         shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         tonalElevation = 6.dp
@@ -2929,7 +3163,11 @@ private fun BackupSyncCategoryContent(
                             Text(stringResource(R.string.project_id_format, backendProjectId ?: getText(R.string.unknown)), style = MaterialTheme.typography.bodyMedium)
                             Spacer(Modifier.height(dimensions.spacingLarge))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                TextButton(onClick = { showBackendInfo = false }, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.close_capitalized)) }
+                                TextButton(
+                                    onClick = { showBackendInfo = false },
+                                    shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                    modifier = Modifier.withShortcut(Key.Escape, "Esc") { showBackendInfo = false }
+                                ) { Text(getText(R.string.close_capitalized)) }
                             }
                         }
                     }
@@ -2953,11 +3191,23 @@ private fun BackupSyncCategoryContent(
                                 shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 tonalElevation = 6.dp,
-                                modifier = Modifier.widthIn(min = 280.dp, max = 560.dp)
+                                modifier = Modifier
+                                    .widthIn(min = 280.dp, max = 560.dp)
+                                    .directionalFormKeyboardNav(
+                                        autoFocusOnMount = true,
+                                        onPreviewKey = { event ->
+                                            if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                                                EscapeKeyGuard.suppressNextKeyUp = true
+                                                showAuthDialog = false
+                                                true
+                                            } else false
+                                        }
+                                    )
                             ) {
                                 Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
                                     Text(getText(R.string.sync_account), style = MaterialTheme.typography.headlineSmall)
                                     Spacer(Modifier.height(dimensions.spacingMedium))
+                                    val authFieldShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text(getText(R.string.sync_account_desc))
                                         OutlinedTextField(
@@ -2965,14 +3215,16 @@ private fun BackupSyncCategoryContent(
                                             onValueChange = { emailInput = it },
                                             label = { Text(getText(R.string.email)) },
                                             singleLine = true,
-                                            modifier = Modifier.fillMaxWidth()
+                                            shape = authFieldShape,
+                                            modifier = Modifier.fillMaxWidth().singleLineKeyboardField(authFieldShape)
                                         )
                                         OutlinedTextField(
                                             value = passwordInput,
                                             onValueChange = { passwordInput = it },
                                             label = { Text(getText(R.string.password)) },
                                             singleLine = true,
-                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = authFieldShape,
+                                            modifier = Modifier.fillMaxWidth().singleLineKeyboardField(authFieldShape),
                                             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
                                         )
                                     }

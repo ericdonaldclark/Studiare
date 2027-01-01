@@ -24,9 +24,76 @@ import net.ericclark.studiare.screens.Dialogs.PendingShortcutRemap
 import net.ericclark.studiare.screens.Dialogs.ShortcutCaptureDialog
 
 @Composable
+internal fun AltHintKeySettingsSection(
+    useLeftAlt: Boolean,
+    useRightAlt: Boolean,
+    onUseLeftAltChange: (Boolean) -> Unit,
+    onUseRightAltChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    compactDescription: Boolean = false
+) {
+    val dimensions = LocalStudiareDimensions.current
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
+    ) {
+        Text(
+            text = getText(R.string.keyboard_hint_keys_title),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold
+        )
+        Text(
+            text = getText(R.string.keyboard_hint_keys_desc),
+            style = if (compactDescription) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
+        ) {
+            ToggleButton(
+                checked = useLeftAlt,
+                onCheckedChange = onUseLeftAltChange,
+                modifier = Modifier.weight(1f),
+                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes()
+            ) {
+                if (useLeftAlt) {
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(ToggleButtonDefaults.IconSize)
+                    )
+                    Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                }
+                Text(getText(R.string.left_alt), maxLines = 1)
+            }
+            ToggleButton(
+                checked = useRightAlt,
+                onCheckedChange = onUseRightAltChange,
+                modifier = Modifier.weight(1f),
+                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes()
+            ) {
+                if (useRightAlt) {
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(ToggleButtonDefaults.IconSize)
+                    )
+                    Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
+                }
+                Text(getText(R.string.right_alt), maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun KeyboardShortcutSettingsContent(viewModel: FlashcardViewModel, initialCategory: String? = null) {
     val dimensions = LocalStudiareDimensions.current
     val remaps by viewModel.shortcutRemaps.collectAsState()
+    val useLeftAlt by viewModel.altHintUseLeft.collectAsState()
+    val useRightAlt by viewModel.altHintUseRight.collectAsState()
 
     val remappableShortcuts = remember { allShortcuts.filter { it.remappable != null } }
     val categories = remember { remappableShortcuts.map { it.category }.distinct() }
@@ -72,6 +139,17 @@ internal fun KeyboardShortcutSettingsContent(viewModel: FlashcardViewModel, init
     }
 
     Column {
+        AltHintKeySettingsSection(
+            useLeftAlt = useLeftAlt,
+            useRightAlt = useRightAlt,
+            onUseLeftAltChange = { viewModel.setAltHintUseLeft(it) },
+            onUseRightAltChange = { viewModel.setAltHintUseRight(it) }
+        )
+
+        Spacer(Modifier.height(dimensions.spacingMedium))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(Modifier.height(dimensions.spacingMedium))
+
         Text(
             getText(R.string.remap_shortcuts_title),
             style = MaterialTheme.typography.titleSmall,

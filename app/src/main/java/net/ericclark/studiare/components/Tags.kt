@@ -1,5 +1,10 @@
 package net.ericclark.studiare.components
 
+import androidx.compose.ui.input.key.Key
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
+
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -187,7 +192,9 @@ fun TagEditorDialog(
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .dialogKeyboardNav(onDismiss = onDismiss)
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
                 Text(
@@ -205,7 +212,9 @@ fun TagEditorDialog(
                     label = { Text(getText(R.string.tag_name)) },
                     singleLine = true,
                     isError = errorText != null,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .singleLineKeyboardField(RoundedCornerShape(dimensions.cornerRadiusMedium)),
                     shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                 )
                 AnimatedVisibility(
@@ -229,7 +238,9 @@ fun TagEditorDialog(
                         value = color,
                         onValueChange = { color = it },
                         label = { Text(getText(R.string.hex_color)) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .singleLineKeyboardField(RoundedCornerShape(dimensions.cornerRadiusMedium)),
                         singleLine = true,
                         shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                         trailingIcon = {
@@ -251,17 +262,21 @@ fun TagEditorDialog(
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     val cancelInteractionSource = remember { MutableInteractionSource() }
-                    TextButton(onClick = onDismiss, interactionSource = cancelInteractionSource, modifier = Modifier.pressSquish(cancelInteractionSource, 0.95f), shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        interactionSource = cancelInteractionSource,
+                        modifier = Modifier
+                            .pressSquish(cancelInteractionSource, 0.95f)
+                            .withShortcut(Key.Escape, "Esc") { onDismiss() },
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    ) { Text(getText(R.string.cancel)) }
 
                     Spacer(Modifier.width(dimensions.spacingSmall))
 
                     val saveInteractionSource = remember { MutableInteractionSource() }
-                    Button(
-                        interactionSource = saveInteractionSource,
-                        modifier = Modifier.pressSquish(saveInteractionSource, 0.95f),
-                        onClick = {
-                            val trimmedName = name.trim()
-                            val isValidHex = try {
+                    val saveTagAction = {
+                        val trimmedName = name.trim()
+                        val isValidHex = try {
                             AndroidColor.parseColor(color)
                             true
                         } catch (e: Exception) { false }
@@ -277,7 +292,13 @@ fun TagEditorDialog(
                         } else {
                             onSave(trimmedName, color)
                         }
-                    },
+                    }
+                    Button(
+                        interactionSource = saveInteractionSource,
+                        modifier = Modifier
+                            .pressSquish(saveInteractionSource, 0.95f)
+                            .withShortcut(Key.S, "S") { saveTagAction() },
+                        onClick = saveTagAction,
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
                         Text(getText(R.string.save))
                     }
@@ -306,7 +327,8 @@ fun TagCleanupDialog(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             modifier = Modifier
                 .widthIn(min = 280.dp, max = 560.dp)
-                .heightIn(max = 600.dp),
+                .heightIn(max = 600.dp)
+                .dialogKeyboardNav(onDismiss = onDismiss),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
@@ -424,7 +446,14 @@ fun TagCleanupDialog(
                 Spacer(Modifier.height(dimensions.spacingMedium))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     val closeInteractionSource = remember { MutableInteractionSource() }
-                    TextButton(onClick = onDismiss, interactionSource = closeInteractionSource, modifier = Modifier.pressSquish(closeInteractionSource, 0.95f), shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.close)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        interactionSource = closeInteractionSource,
+                        modifier = Modifier
+                            .pressSquish(closeInteractionSource, 0.95f)
+                            .withShortcut(Key.Escape, "Esc") { onDismiss() },
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    ) { Text(getText(R.string.close)) }
 
                     Spacer(Modifier.width(dimensions.spacingSmall))
 
@@ -435,7 +464,16 @@ fun TagCleanupDialog(
                             onDismiss()
                         },
                         interactionSource = removeInteractionSource,
-                        modifier = Modifier.pressSquish(removeInteractionSource, 0.95f),
+                        modifier = Modifier
+                            .pressSquish(removeInteractionSource, 0.95f)
+                            .let { m ->
+                                if (selectedIdsToRemove.isNotEmpty()) {
+                                    m.withShortcut(Key.R, "R") {
+                                        viewModel.removeTagFromCards(tagName, selectedIdsToRemove.toList())
+                                        onDismiss()
+                                    }
+                                } else m
+                            },
                         enabled = selectedIdsToRemove.isNotEmpty(),
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
@@ -565,7 +603,8 @@ fun CardTagRow(
     onCreateTag: (String, String) -> Unit,
     onRenameTag: (TagDefinition, String) -> Unit,
     onDeleteTag: (TagDefinition) -> Unit,
-    onSetTagNormalization: (TagNormalizationSettings) -> Unit
+    onSetTagNormalization: (TagNormalizationSettings) -> Unit,
+    enableTagShortcut: Boolean = false
 ) {
     val dimensions = LocalStudiareDimensions.current
     var showAddDialog by remember { mutableStateOf(false) }
@@ -614,7 +653,14 @@ fun CardTagRow(
             color = MaterialTheme.colorScheme.surfaceVariant,
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.pressSquish(addInteractionSource, 0.85f).clickable(interactionSource = addInteractionSource, indication = LocalIndication.current) { showAddDialog = true }
+            modifier = Modifier
+                .pressSquish(addInteractionSource, 0.85f)
+                .then(
+                    if (enableTagShortcut) {
+                        Modifier.withShortcut(androidx.compose.ui.input.key.Key.T, "T") { showAddDialog = true }
+                    } else Modifier
+                )
+                .clickable(interactionSource = addInteractionSource, indication = LocalIndication.current) { showAddDialog = true }
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -649,7 +695,8 @@ fun TagSelectionDialog(
     onCreateTag: (String, String) -> Unit,
     onRenameTag: (TagDefinition, String) -> Unit,
     onDeleteTag: (TagDefinition) -> Unit,
-    onSetTagNormalization: (TagNormalizationSettings) -> Unit
+    onSetTagNormalization: (TagNormalizationSettings) -> Unit,
+    enableTagShortcut: Boolean = false
 ) {
     val context = LocalContext.current
     val dimensions = LocalStudiareDimensions.current
@@ -701,7 +748,8 @@ fun TagSelectionDialog(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             modifier = Modifier
                 .widthIn(min = 280.dp, max = 560.dp)
-                .heightIn(max = 700.dp),
+                .heightIn(max = 700.dp)
+                .dialogKeyboardNav(onDismiss = onDismiss),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
         ) {
             Box {
@@ -866,7 +914,9 @@ fun TagSelectionDialog(
                             label = { Text(getText(R.string.tag_name)) },
                             singleLine = true,
                             isError = editNameError != null,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .singleLineKeyboardField(RoundedCornerShape(dimensions.cornerRadiusMedium)),
                             shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                         )
                         AnimatedVisibility(
@@ -889,7 +939,9 @@ fun TagSelectionDialog(
                                 value = editDraftColor,
                                 onValueChange = { editDraftColor = it },
                                 label = { Text(getText(R.string.hex_color)) },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .singleLineKeyboardField(RoundedCornerShape(dimensions.cornerRadiusMedium)),
                                 singleLine = true,
                                 shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                                 trailingIcon = {
@@ -1036,7 +1088,9 @@ fun TagSelectionDialog(
                         onValueChange = { newTagName = it },
                         label = { Text(getText(R.string.tag_name)) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .singleLineKeyboardField(RoundedCornerShape(dimensions.cornerRadiusMedium)),
                         shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                     )
 
@@ -1047,7 +1101,9 @@ fun TagSelectionDialog(
                             value = newTagColor,
                             onValueChange = { newTagColor = it },
                             label = { Text(getText(R.string.hex_color)) },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .singleLineKeyboardField(RoundedCornerShape(dimensions.cornerRadiusMedium)),
                             singleLine = true,
                             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                             trailingIcon = {
@@ -1076,7 +1132,14 @@ fun TagSelectionDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val cancelSelInteractionSource = remember { MutableInteractionSource() }
-                        TextButton(onClick = onDismiss, interactionSource = cancelSelInteractionSource, modifier = Modifier.pressSquish(cancelSelInteractionSource, 0.95f), shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                        TextButton(
+                            onClick = onDismiss,
+                            interactionSource = cancelSelInteractionSource,
+                            modifier = Modifier
+                                .pressSquish(cancelSelInteractionSource, 0.95f)
+                                .withShortcut(Key.Escape, "Esc") { onDismiss() },
+                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                        ) { Text(getText(R.string.cancel)) }
                         Spacer(Modifier.width(dimensions.spacingSmall))
 
                         Row {
@@ -1111,7 +1174,13 @@ fun TagSelectionDialog(
                             Button(
                                 onClick = { onSave(selectedTags.toSet()) },
                                 interactionSource = saveSelInteractionSource,
-                                modifier = Modifier.pressSquish(saveSelInteractionSource, 0.95f),
+                                modifier = Modifier
+                                    .pressSquish(saveSelInteractionSource, 0.95f)
+                                    .let { m ->
+                                        if (isSaveEnabled || selectedTags.isNotEmpty()) {
+                                            m.withShortcut(Key.S, "S") { onSave(selectedTags.toSet()) }
+                                        } else m
+                                    },
                                 enabled = isSaveEnabled || selectedTags.isNotEmpty(),
                                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                             ) {
@@ -1260,7 +1329,8 @@ fun MultiCardTagSelectionDialog(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             modifier = Modifier
                 .widthIn(min = 280.dp, max = 560.dp)
-                .heightIn(max = 700.dp),
+                .heightIn(max = 700.dp)
+                .dialogKeyboardNav(onDismiss = onDismiss),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
@@ -1350,7 +1420,9 @@ fun MultiCardTagSelectionDialog(
                     onValueChange = { newTagName = it },
                     label = { Text(getText(R.string.tag_name)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .singleLineKeyboardField(RoundedCornerShape(dimensions.cornerRadiusMedium)),
                     shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                 )
 
@@ -1361,7 +1433,9 @@ fun MultiCardTagSelectionDialog(
                         value = newTagColor,
                         onValueChange = { newTagColor = it },
                         label = { Text(getText(R.string.hex_color)) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .singleLineKeyboardField(RoundedCornerShape(dimensions.cornerRadiusMedium)),
                         singleLine = true,
                         shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                         trailingIcon = {
@@ -1412,7 +1486,14 @@ fun MultiCardTagSelectionDialog(
 
                     Row {
                         val cancelSelInteractionSource = remember { MutableInteractionSource() }
-                        TextButton(onClick = onDismiss, interactionSource = cancelSelInteractionSource, modifier = Modifier.pressSquish(cancelSelInteractionSource, 0.95f), shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                        TextButton(
+                            onClick = onDismiss,
+                            interactionSource = cancelSelInteractionSource,
+                            modifier = Modifier
+                                .pressSquish(cancelSelInteractionSource, 0.95f)
+                                .withShortcut(Key.Escape, "Esc") { onDismiss() },
+                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                        ) { Text(getText(R.string.cancel)) }
 
                         Spacer(Modifier.width(dimensions.spacingSmall))
 
@@ -1425,7 +1506,18 @@ fun MultiCardTagSelectionDialog(
                                 )
                             },
                             interactionSource = saveSelInteractionSource,
-                            modifier = Modifier.pressSquish(saveSelInteractionSource, 0.95f),
+                            modifier = Modifier
+                                .pressSquish(saveSelInteractionSource, 0.95f)
+                                .let { m ->
+                                    if (isSaveEnabled) {
+                                        m.withShortcut(Key.S, "S") {
+                                            onSave(
+                                                overrides.filterValues { it }.keys.toSet(),
+                                                overrides.filterValues { !it }.keys.toSet()
+                                            )
+                                        }
+                                    } else m
+                                },
                             enabled = isSaveEnabled,
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                         ) {
