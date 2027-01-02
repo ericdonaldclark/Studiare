@@ -693,6 +693,8 @@ fun AppNavigation(
 
     val goHomeKey = resolveShortcutKey(LocalShortcutRemaps.current, "global.go_home", Key.H)
     var showUniversalSearch by remember { mutableStateOf(false) }
+    var showExportDialogFromSearch by remember { mutableStateOf(false) }
+    var showShortcutsDialogFromSearch by remember { mutableStateOf(false) }
     var tutorialTopicToShow by remember { mutableStateOf<String?>(null) }
     var focusedDockDestination by remember { mutableStateOf<DockDestination?>(null) }
     val showCompactBottomBar = currentRoute in listOf("deckList", "recents", "settings", "pinned", null) ||
@@ -742,9 +744,11 @@ fun AppNavigation(
 
     if (showUniversalSearch) {
         val searchCandidates = net.ericclark.studiare.screens.UI_Components.rememberSearchCandidates(viewModel) +
+            net.ericclark.studiare.screens.UI_Components.rememberCommandSearchCandidates(viewModel) +
             net.ericclark.studiare.screens.UI_Components.rememberStaticSearchCandidates()
         val recentSearches by viewModel.recentSearches.collectAsState()
         val recentSearchItems by viewModel.recentSearchItems.collectAsState()
+        val systemIsDark = isSystemInDarkTheme()
         net.ericclark.studiare.screens.UI_Components.UniversalSearchOverlay(
             candidates = searchCandidates,
             recentItems = recentSearchItems,
@@ -759,10 +763,41 @@ fun AppNavigation(
                     viewModel = viewModel,
                     navController = navController,
                     allDecks = decks.map { it.deck },
-                    onOpenTutorialTopic = { topicId -> tutorialTopicToShow = topicId }
+                    onOpenTutorialTopic = { topicId -> tutorialTopicToShow = topicId },
+                    allDecksWithCards = decks,
+                    onOpenExportDecks = { showExportDialogFromSearch = true },
+                    onOpenKeyboardShortcuts = { showShortcutsDialogFromSearch = true },
+                    onGoHome = goHome,
+                    onOpenPinned = { openDockRoute("pinned") },
+                    onOpenRecents = { openDockRoute("recents") },
+                    onOpenSettings = openSettings,
+                    systemIsDark = systemIsDark
+                )
+            },
+            onQuickAction = { result, actionId ->
+                net.ericclark.studiare.screens.UI_Components.executeSearchQuickAction(
+                    result = result,
+                    actionId = actionId,
+                    viewModel = viewModel,
+                    navController = navController,
+                    allDecksWithCards = decks
                 )
             },
             onDismiss = { showUniversalSearch = false }
+        )
+    }
+
+    net.ericclark.studiare.screens.Dialogs.ExportDecksLauncher(
+        show = showExportDialogFromSearch,
+        onDismiss = { showExportDialogFromSearch = false },
+        viewModel = viewModel
+    )
+
+    if (showShortcutsDialogFromSearch) {
+        KeyboardShortcutsDialog(
+            onDismiss = { showShortcutsDialogFromSearch = false },
+            viewModel = viewModel,
+            currentScreen = ShortcutScreen.OTHER
         )
     }
 

@@ -372,11 +372,14 @@ fun DeckListScreen(
         viewModel = viewModel
     )
 
+    var showShortcutsDialogFromSearch by remember { mutableStateOf(false) }
     if (showUniversalSearch) {
         val searchCandidates = net.ericclark.studiare.screens.UI_Components.rememberSearchCandidates(viewModel) +
+            net.ericclark.studiare.screens.UI_Components.rememberCommandSearchCandidates(viewModel) +
             net.ericclark.studiare.screens.UI_Components.rememberStaticSearchCandidates()
         val recentSearches by viewModel.recentSearches.collectAsState()
         val recentSearchItems by viewModel.recentSearchItems.collectAsState()
+        val systemIsDark = androidx.compose.foundation.isSystemInDarkTheme()
         net.ericclark.studiare.screens.UI_Components.UniversalSearchOverlay(
             candidates = searchCandidates,
             recentItems = recentSearchItems,
@@ -391,10 +394,31 @@ fun DeckListScreen(
                     viewModel = viewModel,
                     navController = navController,
                     allDecks = allDecksWithCards.map { it.deck },
-                    onOpenTutorialTopic = { topicId -> tutorialTopicToShow = topicId }
+                    onOpenTutorialTopic = { topicId -> tutorialTopicToShow = topicId },
+                    allDecksWithCards = allDecksWithCards,
+                    onOpenExportDecks = { showExportDialog = true },
+                    onOpenKeyboardShortcuts = { showShortcutsDialogFromSearch = true },
+                    systemIsDark = systemIsDark
+                )
+            },
+            onQuickAction = { result, actionId ->
+                net.ericclark.studiare.screens.UI_Components.executeSearchQuickAction(
+                    result = result,
+                    actionId = actionId,
+                    viewModel = viewModel,
+                    navController = navController,
+                    allDecksWithCards = allDecksWithCards
                 )
             },
             onDismiss = { showUniversalSearch = false }
+        )
+    }
+
+    if (showShortcutsDialogFromSearch) {
+        KeyboardShortcutsDialog(
+            onDismiss = { showShortcutsDialogFromSearch = false },
+            viewModel = viewModel,
+            currentScreen = ShortcutScreen.DECKS
         )
     }
 

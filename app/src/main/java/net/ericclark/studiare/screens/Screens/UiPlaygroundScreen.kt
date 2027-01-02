@@ -106,7 +106,8 @@ private enum class PlaygroundExperiment(val label: String) {
     HORIZONTAL_TREE("Horizontal Tree"),
     RICH_TOOLTIPS("Rich Tooltips"),
     TREE_SESSION_CHIPS("Tree Session Chips"),
-    KEYBOARD_NAV("Keyboard Nav")
+    KEYBOARD_NAV("Keyboard Nav"),
+    COMMAND_PALETTE("Command Palette")
 }
 
 @Composable
@@ -154,6 +155,7 @@ fun UiPlaygroundScreen(navController: NavController, viewModel: FlashcardViewMod
                 PlaygroundExperiment.RICH_TOOLTIPS -> RichTooltipsPlayground()
                 PlaygroundExperiment.TREE_SESSION_CHIPS -> TreeSessionChipsPlayground()
                 PlaygroundExperiment.KEYBOARD_NAV -> KeyboardNavPlayground()
+                PlaygroundExperiment.COMMAND_PALETTE -> CommandPalettePlayground()
             }
         }
     }

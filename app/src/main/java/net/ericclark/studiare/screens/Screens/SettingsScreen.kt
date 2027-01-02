@@ -911,6 +911,7 @@ fun SettingsScreen(
                 }
             },
             onDismiss = { showSettingsSearch = false },
+            showFilterChips = false,
             scopeSubtitle = getText(R.string.settings_search_scope)
         )
     }
