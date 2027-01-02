@@ -3,11 +3,14 @@ package net.ericclark.studiare.studymodes
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -31,7 +34,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -40,15 +52,20 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.launch
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.R
+import net.ericclark.studiare.data.DifficultySetting
+import net.ericclark.studiare.data.SchedulingMode
 import net.ericclark.studiare.data.resolvePromptSide
 import net.ericclark.studiare.ShortcutScreen
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.autoFocusable
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.components.SoundEffect
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.components.rememberSoundEffectPlayer
 import net.ericclark.studiare.components.speech.AnswerMatcher
 import net.ericclark.studiare.components.speech.RecognitionFailureReason
 import net.ericclark.studiare.components.speech.WhisperModelSize
+import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 
 /**
@@ -177,6 +194,70 @@ fun SpokenListenScreen(navController: NavController, viewModel: FlashcardViewMod
             if (correct) playAnswerAudio()
         }
 
+        val screenFocusRequester = remember { FocusRequester() }
+        val isTypedFallbackActive = isGraded && !state.correctAnswerFound && showTypedFallback
+        val canStartMic = !state.correctAnswerFound && micPermissionGranted && !isListening &&
+            (!isGraded || (!showTypedFallback && attempts < 3)) && (isGraded || revealed)
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .autoFocusable(screenFocusRequester, enabled = !isTypedFallbackActive)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+                    if (isTypedFallbackActive) return@onPreviewKeyEvent false
+                    if (state.correctAnswerFound) {
+                        val isFsrsDue = state.schedulingMode == SchedulingMode.FSRS && !state.incorrectCardIds.contains(card.id)
+                        when (event.key) {
+                            Key.Spacebar, Key.Enter, Key.NumPadEnter, Key.DirectionRight -> {
+                                if (!isFsrsDue) { viewModel.nextCard(); true } else false
+                            }
+                            Key.DirectionLeft -> { viewModel.previousCard(); true }
+                            Key.R -> { playAnswerAudio(); true }
+                            Key.K, Key.U -> { viewModel.toggleCardKnownStatus(card); true }
+                            Key.One, Key.NumPad1 -> if (!isFsrsDue) { viewModel.updateCardDifficulty(card, DifficultySetting.ONE); true } else false
+                            Key.Two, Key.NumPad2 -> {
+                                if (isFsrsDue) viewModel.submitFsrsGrade(2) else viewModel.updateCardDifficulty(card, DifficultySetting.TWO)
+                                true
+                            }
+                            Key.Three, Key.NumPad3 -> {
+                                if (isFsrsDue) viewModel.submitFsrsGrade(3) else viewModel.updateCardDifficulty(card, DifficultySetting.THREE)
+                                true
+                            }
+                            Key.Four, Key.NumPad4 -> {
+                                if (isFsrsDue) viewModel.submitFsrsGrade(4) else viewModel.updateCardDifficulty(card, DifficultySetting.FOUR)
+                                true
+                            }
+                            Key.Five, Key.NumPad5 -> if (!isFsrsDue) { viewModel.updateCardDifficulty(card, DifficultySetting.FIVE); true } else false
+                            else -> false
+                        }
+                    } else {
+                        when (event.key) {
+                            Key.Spacebar, Key.M -> {
+                                if (canStartMic) { listenOnce(); true } else false
+                            }
+                            Key.R -> {
+                                audioController.speechRate = state.speakingFrontSpeed
+                                audioController.play(card.textForSide(promptSide), card.notesForSide(promptSide), deck.languageForSide(promptSide))
+                                true
+                            }
+                            Key.Enter, Key.NumPadEnter -> {
+                                if (isGraded) {
+                                    viewModel.revealAnswer()
+                                    playAnswerAudio()
+                                    true
+                                } else if (revealed) {
+                                    viewModel.submitTypingCorrect()
+                                    true
+                                } else false
+                            }
+                            Key.DirectionLeft -> { viewModel.previousCard(); true }
+                            else -> false
+                        }
+                    }
+                }
+        ) {
         ListenModeLayout(
             state = state,
             viewModel = viewModel,
@@ -187,6 +268,7 @@ fun SpokenListenScreen(navController: NavController, viewModel: FlashcardViewMod
                 if (!state.correctAnswerFound) {
                     when {
                         showTypedFallback -> {
+                            val fallbackShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                             OutlinedTextField(
                                 value = typedFallbackInput,
                                 onValueChange = { typedFallbackInput = it },
@@ -195,12 +277,23 @@ fun SpokenListenScreen(navController: NavController, viewModel: FlashcardViewMod
                                 isError = state.lastIncorrectAnswer != null,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                 keyboardActions = KeyboardActions(onDone = { submitTyped() }),
-                                modifier = Modifier.fillMaxWidth(0.8f)
+                                shape = fallbackShape,
+                                modifier = Modifier
+                                    .fillMaxWidth(0.8f)
+                                    .singleLineKeyboardField(fallbackShape)
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
+                                            submitTyped()
+                                            true
+                                        } else false
+                                    }
                             )
                             Spacer(Modifier.height(dimensions.spacingSmall))
                             Button(
                                 onClick = { submitTyped() },
-                                modifier = Modifier.fillMaxWidth(0.8f)
+                                modifier = Modifier
+                                    .fillMaxWidth(0.8f)
+                                    .withShortcut(Key.Enter, "↵") { submitTyped() }
                             ) { Text(getText(R.string.submit)) }
                         }
                         !micPermissionGranted -> {
@@ -222,7 +315,9 @@ fun SpokenListenScreen(navController: NavController, viewModel: FlashcardViewMod
                             FilledIconButton(
                                 onClick = { listenOnce() },
                                 enabled = !isListening,
-                                modifier = Modifier.size(64.dp),
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .withShortcut(Key.Spacebar, "Space") { if (!isListening) listenOnce() },
                                 shape = CircleShape,
                                 colors = if (isListening) {
                                     IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.error)
@@ -257,9 +352,14 @@ fun SpokenListenScreen(navController: NavController, viewModel: FlashcardViewMod
                 )
                 Spacer(Modifier.height(dimensions.spacingMedium))
 
+                val replayPrompt = {
+                    audioController.speechRate = state.speakingFrontSpeed
+                    audioController.play(card.textForSide(promptSide), card.notesForSide(promptSide), deck.languageForSide(promptSide))
+                }
                 TooltipIconButton(
                     description = getText(R.string.replay),
-                    onClick = { audioController.play(card.textForSide(promptSide), card.notesForSide(promptSide), deck.languageForSide(promptSide)) }
+                    onClick = replayPrompt,
+                    modifier = Modifier.withShortcut(Key.R, "R") { replayPrompt() }
                 ) { Icon(Icons.Default.Replay, contentDescription = getText(R.string.replay)) }
 
                 Spacer(Modifier.height(dimensions.spacingMedium))
@@ -275,7 +375,9 @@ fun SpokenListenScreen(navController: NavController, viewModel: FlashcardViewMod
                         FilledIconButton(
                             onClick = { listenOnce() },
                             enabled = !isListening,
-                            modifier = Modifier.size(64.dp),
+                            modifier = Modifier
+                                .size(64.dp)
+                                .withShortcut(Key.Spacebar, "Space") { if (!isListening) listenOnce() },
                             shape = CircleShape,
                             colors = if (isListening) {
                                 IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.error)
@@ -297,9 +399,12 @@ fun SpokenListenScreen(navController: NavController, viewModel: FlashcardViewMod
                     state = state,
                     viewModel = viewModel,
                     primaryLabel = getText(R.string.i_said_it),
-                    onPrimaryAction = { viewModel.submitTypingCorrect() }
+                    onPrimaryAction = { viewModel.submitTypingCorrect() },
+                    primaryShortcutKey = Key.Enter,
+                    primaryShortcutLabel = "↵"
                 )
             }
+        }
         }
     }
 }

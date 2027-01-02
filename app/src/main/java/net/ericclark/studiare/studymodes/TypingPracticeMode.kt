@@ -1,5 +1,8 @@
 package net.ericclark.studiare.studymodes
 
+import net.ericclark.studiare.hintBadge
+import net.ericclark.studiare.withShortcut
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -142,7 +145,11 @@ fun TypingScreen(
                 actions = {
                     // Learn-exclusive mode (SessionMode.TYPING never appears outside Learn) —
                     // always enabled, unlike the gated pencil in non-Learn modes.
-                    TooltipIconButton(description = getText(R.string.edit_card), onClick = { showEditDialog = true }) {
+                    TooltipIconButton(
+                        description = getText(R.string.edit_card),
+                        onClick = { showEditDialog = true },
+                        modifier = Modifier.withShortcut(Key.E, "E") { showEditDialog = true }
+                    ) {
                         Icon(Icons.Default.Edit, contentDescription = getText(R.string.edit_card))
                     }
                 }
@@ -282,7 +289,7 @@ fun PortraitTypingLayout(
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(dimensions.spacingSmall))
-                    Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall)) {
+                    Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall).hintBadge("K")) {
                         MarkKnownButton(
                             isKnown = card.isKnown,
                             onClick = { viewModel.toggleCardKnownStatus(card) }
@@ -306,6 +313,7 @@ fun PortraitTypingLayout(
                 modifier = Modifier
                     .fillMaxWidth(0.8f)
                     .defaultMinSize(minHeight = 56.dp)
+                    .hintBadge("↵", showBadge = state.correctAnswerFound)
                     .pressSquish(nextInteractionSource, 0.95f),
                 enabled = state.correctAnswerFound,
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton),
@@ -410,6 +418,7 @@ fun LandscapeTypingLayout(
                 modifier = Modifier
                     .fillMaxWidth(0.8f)
                     .defaultMinSize(minHeight = 56.dp)
+                    .hintBadge("↵", showBadge = state.correctAnswerFound)
                     .pressSquish(nextInteractionSource, 0.95f),
                 enabled = state.correctAnswerFound,
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton),

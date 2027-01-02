@@ -1,5 +1,7 @@
 package net.ericclark.studiare.studymodes
 
+import net.ericclark.studiare.withShortcut
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -40,6 +42,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -125,12 +130,18 @@ fun FreeformScreen(
                 },
                 actions = {
                     // Learn-exclusive mode — always enabled, unlike the gated pencil in non-Learn modes.
-                    TooltipIconButton(description = getText(R.string.edit_card), onClick = { showEditDialog = true }) {
+                    TooltipIconButton(
+                        description = getText(R.string.edit_card),
+                        onClick = { showEditDialog = true },
+                        modifier = Modifier.withShortcut(Key.E, "E") { showEditDialog = true }
+                    ) {
                         Icon(Icons.Default.Edit, contentDescription = getText(R.string.edit_card))
                     }
-                    TooltipIconButton(description = getText(R.string.complete_session), onClick = {
-                        viewModel.completeFreeformSession()
-                    }) {
+                    TooltipIconButton(
+                        description = getText(R.string.complete_session),
+                        onClick = { viewModel.completeFreeformSession() },
+                        modifier = Modifier.withShortcut(Key.C, "C") { viewModel.completeFreeformSession() }
+                    ) {
                         Icon(Icons.Default.Check, contentDescription = getText(R.string.complete_session))
                     }
                 }
@@ -162,6 +173,7 @@ fun FreeformScreen(
                 .padding(padding)
                 .autoFocusable(focusRequester)
                 .onPreviewKeyEvent { event ->
+                    if (event.isAltPressed || event.isCtrlPressed || event.isMetaPressed) return@onPreviewKeyEvent false
                     val isRevealKey = event.key == revealKey
                     val isHandledKey = isRevealKey || event.key in listOf(
                         Key.DirectionLeft, Key.DirectionRight,
@@ -171,8 +183,13 @@ fun FreeformScreen(
                     if (!isHandledKey) return@onPreviewKeyEvent false
 
                     if (event.type == KeyEventType.KeyUp) {
-                        if (isRevealKey) {
-                            // One-side view: Space flips the current card, same as tapping it
+                        val isVerticalLayout = state.freeformLayoutVertical
+                        val flipOnAxis = !state.freeformShowBothSides && (
+                            (!isVerticalLayout && (event.key == Key.DirectionUp || event.key == Key.DirectionDown)) ||
+                                (isVerticalLayout && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight))
+                            )
+                        if (isRevealKey || flipOnAxis) {
+                            // One-side view: Space or perpendicular arrows flip the current card, same as tapping it
                             val page = pagerState.currentPage
                             if (!state.freeformShowBothSides) revealed[page] = revealed[page] != true
                         } else when (event.key) {

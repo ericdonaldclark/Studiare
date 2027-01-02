@@ -17,7 +17,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.withCtrlShortcut
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.R
 import net.ericclark.studiare.components.getText
@@ -300,7 +303,9 @@ private fun DeckOptionsConfirmDialog(
 
     AnimatedDialog(onDismissRequest = onDismiss, dismissOnScrimClick = false) {
         Surface(
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp),
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .dialogKeyboardNav(onDismiss = onDismiss),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
@@ -331,11 +336,18 @@ private fun DeckOptionsConfirmDialog(
 
                 Spacer(Modifier.height(dimensions.spacingMedium))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
+                    val applyEnabled = !isSelecting || targets.isNotEmpty()
                     Button(
                         onClick = { onConfirm(if (isSelecting) targets.map { it.deck.id }.toSet() else null) },
-                        enabled = !isSelecting || targets.isNotEmpty()
+                        enabled = applyEnabled,
+                        modifier = if (applyEnabled) {
+                            Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onConfirm(if (isSelecting) targets.map { it.deck.id }.toSet() else null) }
+                        } else Modifier
                     ) { Text(getText(R.string.deck_options_apply_button)) }
                 }
             }

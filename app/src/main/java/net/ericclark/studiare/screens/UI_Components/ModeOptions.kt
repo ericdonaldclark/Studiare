@@ -42,6 +42,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.CountPicker
@@ -336,7 +337,8 @@ object GridDensity : ModeOption(R.string.grid_density, sessionEdit = SessionEdit
                 value = density.toFloat(),
                 onValueChange = { onChange(values.copy(gridDensity = it.roundToInt())) },
                 valueRange = 1f..3f,
-                steps = 1
+                steps = 1,
+                modifier = Modifier.keyboardFocusRing(RoundedCornerShape(LocalStudiareDimensions.current.cornerRadiusMedium))
             )
         }
     }
@@ -745,7 +747,8 @@ private fun <T : SteppedTimeUnit> UnitValueEditor(
                 onValueChange(selectedUnit.toSeconds(snapped))
             },
             valueRange = selectedUnit.minValue.toFloat()..selectedUnit.maxValue.toFloat(),
-            steps = 0
+            steps = 0,
+            modifier = Modifier.keyboardFocusRing(RoundedCornerShape(dimensions.cornerRadiusMedium))
         )
     }
 }
@@ -788,7 +791,10 @@ private fun TimedSessionDisplayFrequencyDialog(
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.85f).dp)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.85f).dp)
+                .dialogKeyboardNav(onDismiss = onDismiss)
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
                 Text(getText(R.string.timed_session_display_frequency), style = MaterialTheme.typography.headlineSmall)
@@ -827,19 +833,27 @@ private fun TimedSessionDisplayFrequencyDialog(
                 }
                 Spacer(Modifier.height(dimensions.spacingMedium))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
 
                     val saveInteractionSource = remember { MutableInteractionSource() }
+                    val saveDisplayFreq = {
+                        onConfirm(
+                            localUnder60.coerceIn(ModeOptionDefaults.TIMED_SESSION_DISPLAY_UPDATE_SECONDS_UNDER60_MIN, ModeOptionDefaults.TIMED_SESSION_DISPLAY_UPDATE_SECONDS_UNDER60_MAX),
+                            localOver60.coerceIn(ModeOptionDefaults.TIMED_SESSION_DISPLAY_UPDATE_SECONDS_OVER60_MIN, ModeOptionDefaults.TIMED_SESSION_DISPLAY_UPDATE_SECONDS_OVER60_MAX)
+                        )
+                    }
                     Button(
-                        onClick = {
-                            onConfirm(
-                                localUnder60.coerceIn(ModeOptionDefaults.TIMED_SESSION_DISPLAY_UPDATE_SECONDS_UNDER60_MIN, ModeOptionDefaults.TIMED_SESSION_DISPLAY_UPDATE_SECONDS_UNDER60_MAX),
-                                localOver60.coerceIn(ModeOptionDefaults.TIMED_SESSION_DISPLAY_UPDATE_SECONDS_OVER60_MIN, ModeOptionDefaults.TIMED_SESSION_DISPLAY_UPDATE_SECONDS_OVER60_MAX)
-                            )
-                        },
+                        onClick = saveDisplayFreq,
                         interactionSource = saveInteractionSource,
-                        modifier = Modifier.defaultMinSize(minHeight = 56.dp).pressSquish(saveInteractionSource, 0.95f),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 56.dp)
+                            .pressSquish(saveInteractionSource, 0.95f)
+                            .withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { saveDisplayFreq() },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) { Text(getText(R.string.save)) }
                 }
@@ -885,7 +899,9 @@ fun StopwatchDisplayFrequencyDialog(
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .dialogKeyboardNav(onDismiss = onDismiss)
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
                 Text(getText(R.string.stopwatch_display_frequency), style = MaterialTheme.typography.headlineSmall)
@@ -917,14 +933,21 @@ fun StopwatchDisplayFrequencyDialog(
                 )
                 Spacer(Modifier.height(dimensions.spacingMedium))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
 
                     val saveInteractionSource = remember { MutableInteractionSource() }
                     Button(
                         onClick = { onConfirm(localSeconds.coerceIn(1, 900)) },
                         interactionSource = saveInteractionSource,
-                        modifier = Modifier.defaultMinSize(minHeight = 56.dp).pressSquish(saveInteractionSource, 0.95f),
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 56.dp)
+                            .pressSquish(saveInteractionSource, 0.95f)
+                            .withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onConfirm(localSeconds.coerceIn(1, 900)) },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) { Text(getText(R.string.save)) }
                 }
@@ -1970,7 +1993,12 @@ fun SessionOptionsAction(
         TooltipIconButton(
             description = getText(R.string.session_options),
             onClick = onClick,
-            modifier = Modifier.withShortcut(Key.O, "O", id = "session.options") { onClick() }
+            modifier = Modifier.withCtrlShortcut(
+                Key.O,
+                "Ctrl+O",
+                aliasKeys = listOf(Key.Backslash),
+                id = "session.options"
+            ) { onClick() }
         ) {
             net.ericclark.studiare.components.MaterialSymbol(
                 codepoint = net.ericclark.studiare.components.MaterialSymbols.SIDE_NAVIGATION,
@@ -2066,7 +2094,10 @@ fun SessionOptionsDialog(
             contentAlignment = Alignment.Center
         ) {
         Card(
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.9f),
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .fillMaxHeight(0.9f)
+                .dialogKeyboardNav(onDismiss = onDismiss),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
         ) {
@@ -2083,7 +2114,10 @@ fun SessionOptionsDialog(
                     Spacer(Modifier.height(dimensions.spacingLarge))
                     Button(
                         onClick = onDismiss,
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 56.dp)
+                            .withShortcut(Key.Escape, "Esc") { onDismiss() },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) { Text(getText(R.string.done)) }
                 }

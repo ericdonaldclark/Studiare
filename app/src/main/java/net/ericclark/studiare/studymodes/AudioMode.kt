@@ -1,5 +1,8 @@
 package net.ericclark.studiare.studymodes
 
+import net.ericclark.studiare.hintBadge
+import net.ericclark.studiare.withShortcut
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -86,6 +89,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -172,7 +178,11 @@ fun AudioStudyScreen(
                 },
                 actions = {
                     // Learn-exclusive mode — always enabled, unlike the gated pencil in non-Learn modes.
-                    TooltipIconButton(description = getText(R.string.edit_card), onClick = { showEditDialog = true }) {
+                    TooltipIconButton(
+                        description = getText(R.string.edit_card),
+                        onClick = { showEditDialog = true },
+                        modifier = Modifier.withShortcut(Key.E, "E") { showEditDialog = true }
+                    ) {
                         Icon(Icons.Default.Edit, contentDescription = getText(R.string.edit_card))
                     }
                 }
@@ -208,9 +218,11 @@ fun AudioStudyScreen(
                 .fillMaxSize()
                 .autoFocusable(focusRequester)
                 .onPreviewKeyEvent { event ->
+                    if (event.isAltPressed || event.isCtrlPressed || event.isMetaPressed) return@onPreviewKeyEvent false
                     val isHandledKey = event.key in listOf(
                         Key.Spacebar, Key.Enter, Key.NumPadEnter,
                         Key.DirectionLeft, Key.DirectionRight,
+                        Key.DirectionUp, Key.DirectionDown,
                         playShownKey, flipShownKey
                     )
 
@@ -221,8 +233,8 @@ fun AudioStudyScreen(
                             Key.Spacebar, Key.Enter, Key.NumPadEnter -> viewModel.toggleAudioPlayPause()
                             Key.DirectionLeft -> viewModel.skipAudioPrevious()
                             Key.DirectionRight -> viewModel.skipAudioNext()
+                            Key.DirectionUp, Key.DirectionDown, flipShownKey -> viewModel.flipAudioShownSide()
                             playShownKey -> viewModel.playAudioShownSide()
-                            flipShownKey -> viewModel.flipAudioShownSide()
                         }
                     }
                     true // Consume handled keys so Spacebar doesn't scroll the screen
@@ -449,7 +461,15 @@ fun AudioControls(isPlaying: Boolean, onTogglePlay: () -> Unit, onNext: () -> Un
         horizontalArrangement = Arrangement.spacedBy(dimensions.spacingLarge),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        TooltipIconButton(description = getText(R.string.previous_card), onClick = onPrev, modifier = Modifier.size(48.dp).pressSquish(prevInteraction, 0.85f), interactionSource = prevInteraction) {
+        TooltipIconButton(
+            description = getText(R.string.previous_card),
+            onClick = onPrev,
+            modifier = Modifier
+                .size(48.dp)
+                .pressSquish(prevInteraction, 0.85f)
+                .hintBadge("←"),
+            interactionSource = prevInteraction
+        ) {
             Icon(Icons.Default.FastRewind, contentDescription = getText(R.string.previous_card), modifier = Modifier.size(32.dp))
         }
 
@@ -462,7 +482,10 @@ fun AudioControls(isPlaying: Boolean, onTogglePlay: () -> Unit, onNext: () -> Un
         ) {
         androidx.compose.material3.FilledIconButton(
             onClick = onTogglePlay,
-            modifier = Modifier.size(80.dp).pressSquish(playInteraction, 0.85f),
+            modifier = Modifier
+                .size(80.dp)
+                .pressSquish(playInteraction, 0.85f)
+                .withShortcut(Key.Spacebar, "Space") { onTogglePlay() },
             shape = if (!isPlaying) CircleShape else RoundedCornerShape(dimensions.cornerRadiusLarge),
             colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -478,7 +501,15 @@ fun AudioControls(isPlaying: Boolean, onTogglePlay: () -> Unit, onNext: () -> Un
         }
         }
 
-        TooltipIconButton(description = getText(R.string.next_card), onClick = onNext, modifier = Modifier.size(48.dp).pressSquish(nextInteraction, 0.85f), interactionSource = nextInteraction) {
+        TooltipIconButton(
+            description = getText(R.string.next_card),
+            onClick = onNext,
+            modifier = Modifier
+                .size(48.dp)
+                .pressSquish(nextInteraction, 0.85f)
+                .hintBadge("→"),
+            interactionSource = nextInteraction
+        ) {
             Icon(Icons.Default.FastForward, contentDescription = getText(R.string.next_card), modifier = Modifier.size(32.dp))
         }
     }

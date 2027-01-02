@@ -1,6 +1,8 @@
 package net.ericclark.studiare.screens.UI_Components
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,7 +38,23 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import kotlinx.coroutines.delay
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.DialogTracker
+import net.ericclark.studiare.EscapeKeyGuard
+import net.ericclark.studiare.hintBadge
+import net.ericclark.studiare.withCtrlShortcut
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.KeyboardShortcutsContent
 import net.ericclark.studiare.LocalIsDesktopWidth
@@ -49,10 +67,10 @@ import net.ericclark.studiare.components.MaterialSymbols
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 
-/** Which tab of the Simple Editor's side sheet is showing — Sort (the deck's card-order settings,
- *  moved out of Deck Settings into their own tab) first, then Settings, then Statistics, then
- *  (hardware-keyboard-gated, same as every other side sheet) Shortcuts, per the user's request. */
-enum class DeckEditorSheetTab { SORT, SETTINGS, STATISTICS, SHORTCUTS }
+/** Which tab of the Simple/Bulk Editor's side sheet is showing — Statistics first (the default tab
+ *  opened by the sheet button), then Sort, Settings, and (hardware-keyboard-gated, same as every
+ *  other side sheet) Shortcuts. */
+enum class DeckEditorSheetTab { STATISTICS, SORT, SETTINGS, SHORTCUTS }
 
 /**
  * The Simple Editor's single entry point into its [DeckEditorSheetHost] — one side-navigation
@@ -63,7 +81,11 @@ enum class DeckEditorSheetTab { SORT, SETTINGS, STATISTICS, SHORTCUTS }
  */
 @Composable
 fun DeckEditorSheetButton(onClick: () -> Unit) {
-    TooltipIconButton(description = getText(R.string.deck_settings), onClick = onClick) {
+    TooltipIconButton(
+        description = getText(R.string.deck_settings),
+        onClick = onClick,
+        modifier = Modifier.withCtrlShortcut(Key.O, "Ctrl+O", aliasKeys = listOf(Key.Backslash)) { onClick() }
+    ) {
         MaterialSymbol(codepoint = MaterialSymbols.SIDE_NAVIGATION, contentDescription = getText(R.string.deck_settings))
     }
 }
@@ -85,6 +107,8 @@ fun EditorModeTitleDropdown(
     onSelectBulkEditor: (Boolean) -> Unit,
     onSetAlwaysOpenBulkEditor: (Boolean) -> Unit,
     canSwitchMode: Boolean = true,
+    /** Increment from a screen-level key handler (e.g. bare `B`) to open the switcher menu. */
+    externalOpenCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     if (!canSwitchMode) {
@@ -100,12 +124,42 @@ fun EditorModeTitleDropdown(
     val dimensions = LocalStudiareDimensions.current
     val density = LocalDensity.current
     var expanded by remember { mutableStateOf(false) }
+    var lastExternalOpenCount by remember { mutableIntStateOf(externalOpenCount) }
     var anchorWidthPx by remember { mutableIntStateOf(0) }
+    var focusedTarget by remember { mutableStateOf<EditorSwitcherFocus?>(null) }
+    val menuFocusRequester = remember { FocusRequester() }
     val menuWidth = 280.dp
     val centeredOffsetX = with(density) { (anchorWidthPx.toDp() - menuWidth) / 2 }
+    val focusRingColor = MaterialTheme.colorScheme.primary
+    val itemFocusShape = RoundedCornerShape(dimensions.cornerRadiusSmall)
+
+    LaunchedEffect(externalOpenCount) {
+        if (externalOpenCount != lastExternalOpenCount) {
+            lastExternalOpenCount = externalOpenCount
+            expanded = !expanded
+        }
+    }
+
+    DisposableEffect(expanded) {
+        if (expanded) {
+            DialogTracker.openCount.intValue++
+            onDispose { DialogTracker.openCount.intValue-- }
+        } else {
+            onDispose {}
+        }
+    }
+
+    LaunchedEffect(expanded) {
+        focusedTarget = null
+        if (expanded) {
+            runCatching { menuFocusRequester.requestFocus() }
+            delay(40)
+            if (expanded) runCatching { menuFocusRequester.requestFocus() }
+        }
+    }
 
     Box(
-        modifier = modifier,
+        modifier = modifier.withShortcut(Key.V, "V") { expanded = !expanded },
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -145,9 +199,69 @@ fun EditorModeTitleDropdown(
             onDismissRequest = { expanded = false },
             offset = DpOffset(x = centeredOffsetX, y = 4.dp),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-            modifier = Modifier.width(menuWidth)
+            modifier = Modifier
+                .width(menuWidth)
+                .clearKeyboardFocusOnPointerDown { focusedTarget = null }
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Escape -> {
+                            EscapeKeyGuard.suppressNextKeyUp = true
+                            expanded = false
+                            true
+                        }
+                        Key.DirectionDown -> {
+                            focusedTarget = stepEditorSwitcherFocus(focusedTarget, TileNavDirection.DOWN, isBulkEditor, alwaysOpenBulkEditor)
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            focusedTarget = stepEditorSwitcherFocus(focusedTarget, TileNavDirection.UP, isBulkEditor, alwaysOpenBulkEditor)
+                            true
+                        }
+                        Key.DirectionLeft -> {
+                            focusedTarget = stepEditorSwitcherFocus(focusedTarget, TileNavDirection.LEFT, isBulkEditor, alwaysOpenBulkEditor)
+                            true
+                        }
+                        Key.DirectionRight -> {
+                            focusedTarget = stepEditorSwitcherFocus(focusedTarget, TileNavDirection.RIGHT, isBulkEditor, alwaysOpenBulkEditor)
+                            true
+                        }
+                        Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                            when (focusedTarget) {
+                                EditorSwitcherFocus.SIMPLE_MODE -> {
+                                    expanded = false
+                                    if (isBulkEditor) onSelectBulkEditor(false)
+                                    true
+                                }
+                                EditorSwitcherFocus.BULK_MODE -> {
+                                    expanded = false
+                                    if (!isBulkEditor) onSelectBulkEditor(true)
+                                    true
+                                }
+                                EditorSwitcherFocus.DEFAULT_SIMPLE -> {
+                                    onSetAlwaysOpenBulkEditor(false)
+                                    true
+                                }
+                                EditorSwitcherFocus.DEFAULT_BULK -> {
+                                    onSetAlwaysOpenBulkEditor(true)
+                                    true
+                                }
+                                null -> false
+                            }
+                        }
+                        else -> false
+                    }
+                }
+                .focusRequester(menuFocusRequester)
+                .focusable()
         ) {
             DropdownMenuItem(
+                modifier = if (focusedTarget == EditorSwitcherFocus.SIMPLE_MODE) {
+                    Modifier
+                        .padding(horizontal = 4.dp)
+                        .border(3.dp, focusRingColor, itemFocusShape)
+                } else Modifier.padding(horizontal = 4.dp),
                 leadingIcon = {
                     if (!isBulkEditor) {
                         Icon(
@@ -180,6 +294,11 @@ fun EditorModeTitleDropdown(
                 }
             )
             DropdownMenuItem(
+                modifier = if (focusedTarget == EditorSwitcherFocus.BULK_MODE) {
+                    Modifier
+                        .padding(horizontal = 4.dp)
+                        .border(3.dp, focusRingColor, itemFocusShape)
+                } else Modifier.padding(horizontal = 4.dp),
                 leadingIcon = {
                     if (isBulkEditor) {
                         Icon(
@@ -232,6 +351,11 @@ fun EditorModeTitleDropdown(
                     colors = ToggleButtonDefaults.colors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
                     ),
+                    externalFocusedItem = when (focusedTarget) {
+                        EditorSwitcherFocus.DEFAULT_SIMPLE -> false
+                        EditorSwitcherFocus.DEFAULT_BULK -> true
+                        else -> null
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -269,9 +393,28 @@ fun DeckEditorSheetHost(
     // The sheet's headline - "Simple Editor"/"Bulk Editor", each caller's own screen name,
     // rather than one generic title shared by both.
     title: String,
+    onSheetHasFocusChange: ((Boolean) -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
     val sheetOnLeft = net.ericclark.studiare.LocalSideSheetOnLeft.current
+    val outerFocusSuppressed = net.ericclark.studiare.LocalDockedSheetHasFocus.current
+    val focusState = rememberDockedSideSheetFocusState(
+        isWideLayout = isWideLayout,
+        isOpen = sheetTab != null,
+        sheetOnLeft = sheetOnLeft
+    )
+    LaunchedEffect(focusState.panelHasFocus, isWideLayout, sheetTab) {
+        onSheetHasFocusChange?.invoke(if (isWideLayout) focusState.panelHasFocus else sheetTab != null)
+    }
+
+    net.ericclark.studiare.RegisterGlobalShortcutsKey {
+        if (sheetTab == DeckEditorSheetTab.SHORTCUTS) {
+            onDismiss()
+        } else {
+            onTabChange(DeckEditorSheetTab.SHORTCUTS)
+            if (isWideLayout) focusState.requestFocus()
+        }
+    }
     // Persist docked open/closed toggles across both Simple Editor and Bulk Editor; modal overlays
     // on narrower widths stay ephemeral and never overwrite the docked preference.
     var previousSheetOpen by remember { mutableStateOf(sheetTab != null) }
@@ -313,20 +456,49 @@ fun DeckEditorSheetHost(
             ) {
                 Row {
                     if (!sheetOnLeft) VerticalDivider()
-                    DeckEditorSheetPanel(viewModel, screenId, lastSheetTab, onTabChange, onDismiss, statisticsContent, sortContent, settingsContent, title, mainContentReady)
+                    DeckEditorSheetPanel(
+                        viewModel = viewModel,
+                        screenId = screenId,
+                        sheetTab = lastSheetTab,
+                        onTabChange = onTabChange,
+                        onDismiss = onDismiss,
+                        statisticsContent = statisticsContent,
+                        sortContent = sortContent,
+                        settingsContent = settingsContent,
+                        title = title,
+                        mainContentReady = mainContentReady,
+                        autoFocusOnMount = focusState.autoFocusOnMount,
+                        focusRequestTrigger = focusState.focusRequestTrigger,
+                        onHasFocusChange = focusState.onPanelHasFocusChange,
+                        focusHintLabel = focusState.focusSheetHintLabel,
+                        showFocusHint = focusState.showFocusSheetHint
+                    )
                     if (sheetOnLeft) VerticalDivider()
                 }
             }
         }
         Row(modifier = Modifier.padding(padding).fillMaxSize()) {
             if (sheetOnLeft) panel()
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                content(PaddingValues(0.dp))
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .hintBadge(
+                        label = focusState.focusMainHintLabel,
+                        showBadge = focusState.showFocusMainHint,
+                        centerOnTarget = true
+                    )
+            ) {
+                CompositionLocalProvider(net.ericclark.studiare.LocalDockedSheetHasFocus provides (outerFocusSuppressed || focusState.panelHasFocus)) {
+                    content(PaddingValues(0.dp))
+                }
             }
             if (!sheetOnLeft) panel()
         }
     } else {
-        content(padding)
+        CompositionLocalProvider(net.ericclark.studiare.LocalDockedSheetHasFocus provides (outerFocusSuppressed || sheetTab != null)) {
+            content(padding)
+        }
         if (sheetTab != null) {
             DeckEditorSheetModal(viewModel, screenId, sheetTab, onTabChange, onDismiss, statisticsContent, sortContent, settingsContent, title, sheetOnLeft)
         }
@@ -375,6 +547,8 @@ private fun DeckEditorSheetModal(
                 sortContent = sortContent,
                 settingsContent = settingsContent,
                 title = title,
+                autoFocusOnMount = true,
+                showSheetHints = true,
                 // Same fix as ModalOptionsSheet/SessionSheetModal/UniversalSearch: AnimatedDialog's
                 // own decorFitsSystemWindows(false) fix makes the real inset available, but some
                 // desktop/emulator environments still report captionBar as 0dp even then, so this
@@ -400,11 +574,20 @@ private fun DeckEditorSheetPanel(
     sortContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
     title: String,
-    mainContentReady: Boolean
+    mainContentReady: Boolean,
+    autoFocusOnMount: Boolean,
+    focusRequestTrigger: Int,
+    onHasFocusChange: (Boolean) -> Unit,
+    focusHintLabel: String,
+    showFocusHint: Boolean
 ) {
     val dimensions = LocalStudiareDimensions.current
+    var bodyHasFocus by remember { mutableStateOf(false) }
     Surface(
-        modifier = Modifier.fillMaxHeight().width(380.dp),
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(380.dp)
+            .hintBadge(label = focusHintLabel, showBadge = showFocusHint, centerOnTarget = true),
         color = MaterialTheme.colorScheme.surface
     ) {
         // Keeps the 380.dp docked Surface bounds stable from frame 1 while deferring the heavy
@@ -425,6 +608,13 @@ private fun DeckEditorSheetPanel(
                 sortContent = sortContent,
                 settingsContent = settingsContent,
                 title = title,
+                autoFocusOnMount = autoFocusOnMount,
+                showSheetHints = bodyHasFocus,
+                focusRequestTrigger = focusRequestTrigger,
+                onHasFocusChange = { focused ->
+                    bodyHasFocus = focused
+                    onHasFocusChange(focused)
+                },
                 modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
             )
         }
@@ -443,6 +633,10 @@ private fun DeckEditorSheetBody(
     sortContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
     title: String,
+    autoFocusOnMount: Boolean,
+    showSheetHints: Boolean,
+    focusRequestTrigger: Int = 0,
+    onHasFocusChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val dimensions = LocalStudiareDimensions.current
@@ -459,10 +653,26 @@ private fun DeckEditorSheetBody(
         if (!hasHardwareKeyboard && sheetTab == DeckEditorSheetTab.SHORTCUTS) onTabChange(DeckEditorSheetTab.STATISTICS)
     }
 
-    Column(modifier = modifier) {
+    val selectedTabIndex = visibleTabs.indexOf(sheetTab).coerceAtLeast(0)
+    KeyboardFocusRingScope {
+    Column(
+        modifier = modifier.sideSheetKeyboardNav(
+            tabCount = visibleTabs.size,
+            selectedTabIndex = selectedTabIndex,
+            onSelectTabIndex = { idx -> visibleTabs.getOrNull(idx)?.let(onTabChange) },
+            onClose = onClose,
+            autoFocusOnMount = autoFocusOnMount,
+            focusRequestTrigger = focusRequestTrigger,
+            onHasFocusChange = onHasFocusChange
+        )
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            IconButton(onClick = onClose) {
+            TooltipIconButton(
+                description = getText(R.string.close_capitalized),
+                onClick = onClose,
+                modifier = if (showSheetHints) Modifier.withShortcut(Key.Escape, "Esc") { onClose() } else Modifier
+            ) {
                 Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized))
             }
         }
@@ -474,38 +684,36 @@ private fun DeckEditorSheetBody(
         // actually scrolls once a tab's content needs more room than that even split provides.
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val tabMinWidth = with(LocalDensity.current) { (constraints.maxWidth / visibleTabs.size).toDp() }
+            val tabKeyMap = listOf(Key.One, Key.Two, Key.Three, Key.Four)
+            val orderedTabs = buildList {
+                add(DeckEditorSheetTab.STATISTICS)
+                add(DeckEditorSheetTab.SORT)
+                add(DeckEditorSheetTab.SETTINGS)
+                if (hasHardwareKeyboard) add(DeckEditorSheetTab.SHORTCUTS)
+            }
             ScrollableTabRow(
-                selectedTabIndex = visibleTabs.indexOf(sheetTab).coerceAtLeast(0),
+                selectedTabIndex = orderedTabs.indexOf(sheetTab).coerceAtLeast(0),
                 edgePadding = 0.dp
             ) {
-                Tab(
-                    selected = sheetTab == DeckEditorSheetTab.SORT,
-                    onClick = { onTabChange(DeckEditorSheetTab.SORT) },
-                    modifier = Modifier.widthIn(min = tabMinWidth)
-                ) {
-                    SideSheetTabLabel(Icons.Default.Sort, getText(R.string.sort))
-                }
-                Tab(
-                    selected = sheetTab == DeckEditorSheetTab.SETTINGS,
-                    onClick = { onTabChange(DeckEditorSheetTab.SETTINGS) },
-                    modifier = Modifier.widthIn(min = tabMinWidth)
-                ) {
-                    SideSheetTabLabel(Icons.Default.Settings, getText(R.string.deck_settings))
-                }
-                Tab(
-                    selected = sheetTab == DeckEditorSheetTab.STATISTICS,
-                    onClick = { onTabChange(DeckEditorSheetTab.STATISTICS) },
-                    modifier = Modifier.widthIn(min = tabMinWidth)
-                ) {
-                    SideSheetTabLabel(Icons.Default.Info, getText(R.string.deck_statistics))
-                }
-                if (hasHardwareKeyboard) {
+                orderedTabs.forEachIndexed { tabIdx, tab ->
+                    val (icon, label) = when (tab) {
+                        DeckEditorSheetTab.SORT -> Icons.Default.Sort to getText(R.string.sort)
+                        DeckEditorSheetTab.SETTINGS -> Icons.Default.Settings to getText(R.string.deck_settings)
+                        DeckEditorSheetTab.STATISTICS -> Icons.Default.Info to getText(R.string.deck_statistics)
+                        DeckEditorSheetTab.SHORTCUTS -> Icons.Default.Keyboard to getText(R.string.session_sheet_tab_keyboard)
+                    }
                     Tab(
-                        selected = sheetTab == DeckEditorSheetTab.SHORTCUTS,
-                        onClick = { onTabChange(DeckEditorSheetTab.SHORTCUTS) },
-                        modifier = Modifier.widthIn(min = tabMinWidth)
+                        selected = sheetTab == tab,
+                        onClick = { onTabChange(tab) },
+                        modifier = Modifier
+                            .widthIn(min = tabMinWidth)
+                            .let { m ->
+                                if (showSheetHints && tabIdx in tabKeyMap.indices) {
+                                    m.withShortcut(tabKeyMap[tabIdx], "${tabIdx + 1}") { onTabChange(tab) }
+                                } else m
+                            }
                     ) {
-                        SideSheetTabLabel(Icons.Default.Keyboard, getText(R.string.session_sheet_tab_keyboard))
+                        SideSheetTabLabel(icon, label)
                     }
                 }
             }
@@ -550,5 +758,6 @@ private fun DeckEditorSheetBody(
                 )
             }
         }
+    }
     }
 }

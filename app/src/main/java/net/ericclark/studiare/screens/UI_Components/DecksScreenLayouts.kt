@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -29,7 +31,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import java.util.*
@@ -45,6 +53,8 @@ import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -193,7 +203,13 @@ fun DeckGridContent(
     // highlight under - "deckList" for the main Decks screen, "set:$parentId" for Set Manager,
     // matching whatever each screen already pushes a pending highlight under elsewhere.
     highlightScreenId: String = "deckList",
-    coachTipController: CoachTipController? = null
+    coachTipController: CoachTipController? = null,
+    keyDispatcher: TileGridKeyDispatcher? = null,
+    isKeyboardPaneActive: Boolean = true,
+    onMoveFocusLeftOut: (() -> Unit)? = null,
+    onMoveFocusRightOut: (() -> Unit)? = null,
+    onKeyboardOpenPane: (() -> Unit)? = null,
+    autoFocusOnMount: Boolean = false
 ) {
     val sessionActions = rememberDeckSessionActions(viewModel, navController)
 
@@ -215,7 +231,13 @@ fun DeckGridContent(
             onEditTopLevel = onEditTopLevel,
             onManageSetsTopLevel = onManageSetsTopLevel,
             highlightScreenId = highlightScreenId,
-            coachTipController = coachTipController
+            coachTipController = coachTipController,
+            keyDispatcher = keyDispatcher,
+            isKeyboardPaneActive = isKeyboardPaneActive,
+            onMoveFocusLeftOut = onMoveFocusLeftOut,
+            onMoveFocusRightOut = onMoveFocusRightOut,
+            onKeyboardOpenPane = onKeyboardOpenPane,
+            autoFocusOnMount = autoFocusOnMount
         )
     }
 
@@ -274,11 +296,18 @@ internal fun DeckSetGrid(
     onEditTopLevel: (DeckSummary) -> Unit,
     onManageSetsTopLevel: (DeckSummary) -> Unit,
     highlightScreenId: String = "deckList",
-    coachTipController: CoachTipController? = null
+    coachTipController: CoachTipController? = null,
+    keyDispatcher: TileGridKeyDispatcher? = null,
+    isKeyboardPaneActive: Boolean = true,
+    onMoveFocusLeftOut: (() -> Unit)? = null,
+    onMoveFocusRightOut: (() -> Unit)? = null,
+    onKeyboardOpenPane: (() -> Unit)? = null,
+    autoFocusOnMount: Boolean = false
 ) {
     val motionScheme = MaterialTheme.motionScheme
     val density = LocalDensity.current
     val scrollState = rememberScrollState()
+    val reducedMotion = LocalReducedMotion.current
 
     // Universal search's "jump to deck" hand-off — DeckListItem/the grid's outer scroll container
     // both use plain Modifier.verticalScroll, not a lazy list, so (unlike Set Manager's
@@ -287,8 +316,17 @@ internal fun DeckSetGrid(
     // position is known, the container scrolls to it directly.
     var scrollContainerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val deckTileOffsets = remember { mutableStateMapOf<String, Int>() }
+    val flowItemBounds = remember { mutableStateMapOf<TileFocusTarget, Rect>() }
+    val setRowStates = remember { mutableMapOf<String, LazyListState>() }
     var pendingHighlightDeckId by remember { mutableStateOf<String?>(null) }
     var highlightedDeckId by remember { mutableStateOf<String?>(null) }
+
+    // Card-level keyboard navigation state (:focus-visible — hidden until keyboard nav starts,
+    // cleared immediately on any touch/mouse pointer press).
+    var focusTarget by remember { mutableStateOf<TileFocusTarget?>(null) }
+    var openMenuTarget by remember { mutableStateOf<TileFocusTarget?>(null) }
+    val lastSetIndexByDeckId = remember { mutableMapOf<String, Int>() }
+    var didAutoFocusOnMount by remember { mutableStateOf(false) }
     // Keyed on the version counter, not Unit — this screen is very often already mounted (the
     // search icon that triggers a jump lives right in its own app bar), so a one-shot
     // LaunchedEffect(Unit) would only ever see whatever was pending *before* this composable was
@@ -311,7 +349,17 @@ internal fun DeckSetGrid(
     val onScrollContainerPositioned: (LayoutCoordinates) -> Unit = { scrollContainerCoordinates = it }
     val onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { id, coords ->
         scrollContainerCoordinates?.let { container ->
-            deckTileOffsets[id] = container.localPositionOf(coords, Offset.Zero).y.roundToInt()
+            if (container.isAttached && coords.isAttached) {
+                deckTileOffsets[id] = container.localPositionOf(coords, Offset.Zero).y.roundToInt()
+            }
+        }
+    }
+    val onFlowTilePositioned: (TileFocusTarget, LayoutCoordinates) -> Unit = { target, coords ->
+        scrollContainerCoordinates?.let { container ->
+            if (container.isAttached && coords.isAttached) {
+                val topLeft = container.localPositionOf(coords, Offset.Zero)
+                flowItemBounds[target] = Rect(topLeft, coords.size.toSize())
+            }
         }
     }
 
@@ -354,6 +402,289 @@ internal fun DeckSetGrid(
     val deckWidth = gridLayout.deckWidth
     val outerHorizontalPadding = gridLayout.outerHorizontalPadding
 
+    // Keep keyboard focus valid when the deck/set list mutates or pane focus leaves.
+    LaunchedEffect(isKeyboardPaneActive) {
+        if (!isKeyboardPaneActive) {
+            focusTarget = null
+            openMenuTarget = null
+        }
+    }
+    LaunchedEffect(autoFocusOnMount, isKeyboardPaneActive, deckGroups.size) {
+        if (autoFocusOnMount && !didAutoFocusOnMount && isKeyboardPaneActive && deckGroups.isNotEmpty()) {
+            didAutoFocusOnMount = true
+            focusTarget = TileFocusTarget(0, null)
+        }
+    }
+    LaunchedEffect(deckGroups, displaySetsUnderDecks) {
+        val current = focusTarget ?: return@LaunchedEffect
+        if (deckGroups.isEmpty()) {
+            focusTarget = null
+            openMenuTarget = null
+            return@LaunchedEffect
+        }
+        val clampedDeck = current.deckIndex.coerceIn(0, deckGroups.lastIndex)
+        val sets = deckGroups[clampedDeck].second
+        val clampedSet = if (!displaySetsUnderDecks || sets.isEmpty()) {
+            null
+        } else {
+            current.setIndex?.coerceIn(0, sets.lastIndex)
+        }
+        val normalized = TileFocusTarget(clampedDeck, clampedSet)
+        if (normalized != current) focusTarget = normalized
+    }
+
+    fun firstVisibleDeckIndex(): Int {
+        if (deckGroups.isEmpty()) return 0
+        val topThreshold = (scrollState.value - deckScrollMarginPx).coerceAtLeast(0)
+        val idx = deckGroups.indexOfFirst { (deck, _) ->
+            val y = deckTileOffsets[deck.deck.id]
+            y != null && y >= topThreshold
+        }
+        return if (idx >= 0) idx else 0
+    }
+
+    // Auto-scroll vertical scrollState (and horizontal set carousel in Grid mode) whenever the
+    // keyboard-focused tile changes.
+    LaunchedEffect(focusTarget, useFlowLayout) {
+        val target = focusTarget ?: return@LaunchedEffect
+        val group = deckGroups.getOrNull(target.deckIndex) ?: return@LaunchedEffect
+        val deckId = group.first.deck.id
+        if (!useFlowLayout && target.setIndex != null) {
+            setRowStates[deckId]?.animateScrollToItem(target.setIndex)
+        }
+        val viewportHeight = scrollContainerCoordinates?.size?.height ?: 0
+        val tileTop = if (useFlowLayout) {
+            flowItemBounds[target]?.top?.roundToInt() ?: deckTileOffsets[deckId]
+        } else {
+            deckTileOffsets[deckId]
+        }
+        val tileBottom = if (useFlowLayout) {
+            flowItemBounds[target]?.bottom?.roundToInt() ?: tileTop?.let { it + 240 }
+        } else {
+            tileTop?.let { it + (if (target.setIndex != null) 340 else 220) }
+        }
+        if (tileTop != null && viewportHeight > 0) {
+            val desiredScroll = when {
+                tileTop < scrollState.value + deckScrollMarginPx ->
+                    (tileTop - deckScrollMarginPx).coerceAtLeast(0)
+                tileBottom != null && tileBottom > scrollState.value + viewportHeight - deckScrollMarginPx ->
+                    (tileBottom - viewportHeight + deckScrollMarginPx).coerceAtLeast(0)
+                else -> null
+            }
+            if (desiredScroll != null) {
+                if (reducedMotion) scrollState.scrollTo(desiredScroll)
+                else scrollState.animateScrollTo(desiredScroll)
+            }
+        }
+    }
+
+    fun handleNumberShortcut(deckIdx: Int) {
+        if (deckIdx !in deckGroups.indices) return
+        val group = deckGroups[deckIdx]
+        val deck = group.first
+        if (focusTarget == TileFocusTarget(deckIdx, null)) {
+            onKeyboardOpenPane?.invoke()
+            if (deck.totalCards > 0) onStudyTopLevel(deck, null) else onManageSetsTopLevel(deck)
+        } else {
+            openMenuTarget = null
+            focusTarget = TileFocusTarget(deckIdx, null)
+        }
+    }
+
+    val latestState = rememberUpdatedState(
+        Triple(deckGroups, columns, useFlowLayout)
+    )
+    val latestPaneActive = rememberUpdatedState(isKeyboardPaneActive)
+    val latestDisplaySets = rememberUpdatedState(displaySetsUnderDecks)
+    val latestOnStudy = rememberUpdatedState(onStudyTopLevel)
+    val latestOnEdit = rememberUpdatedState(onEditTopLevel)
+    val latestOnManageSets = rememberUpdatedState(onManageSetsTopLevel)
+    val latestOnDelete = rememberUpdatedState(onDeleteRequested)
+    val latestMoveLeft = rememberUpdatedState(onMoveFocusLeftOut)
+    val latestMoveRight = rememberUpdatedState(onMoveFocusRightOut)
+    val latestOpenPane = rememberUpdatedState(onKeyboardOpenPane)
+
+    DisposableEffect(keyDispatcher) {
+        val owner = Any()
+        if (keyDispatcher != null) {
+            keyDispatcher.register(
+                owner = owner,
+                onActivateFocus = {
+                    val groups = latestState.value.first
+                    if (groups.isNotEmpty()) {
+                        openMenuTarget = null
+                        focusTarget = TileFocusTarget(firstVisibleDeckIndex(), null)
+                    }
+                },
+                onClearFocus = {
+                    focusTarget = null
+                    openMenuTarget = null
+                },
+                onKeyEvent = handler@{ event ->
+                if (!latestPaneActive.value) return@handler false
+                if (event.type != KeyEventType.KeyDown) return@handler false
+                if (DialogTracker.openCount.intValue > 0) return@handler false
+                if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@handler false
+
+                val (groups, cols, flowMode) = latestState.value
+                val showSets = latestDisplaySets.value
+                if (groups.isEmpty()) return@handler false
+
+                // Escape unwinds local state step-by-step before falling through to pane pop / exit.
+                if (event.key == Key.Escape) {
+                    return@handler when {
+                        openMenuTarget != null -> {
+                            openMenuTarget = null
+                            true
+                        }
+                        focusTarget?.setIndex != null -> {
+                            focusTarget = TileFocusTarget(focusTarget!!.deckIndex, null)
+                            true
+                        }
+                        focusTarget != null -> {
+                            focusTarget = null
+                            true
+                        }
+                        else -> false
+                    }
+                }
+
+                // While a dropdown menu is open, let Compose's menu popup handle arrows/Enter.
+                if (openMenuTarget != null) return@handler false
+
+                // Cardinal arrow navigation
+                val navDir = when (event.key) {
+                    Key.DirectionLeft -> TileNavDirection.LEFT
+                    Key.DirectionRight -> TileNavDirection.RIGHT
+                    Key.DirectionUp -> TileNavDirection.UP
+                    Key.DirectionDown -> TileNavDirection.DOWN
+                    else -> null
+                }
+                if (navDir != null) {
+                    val setCounts = groups.map { it.second.size }
+                    val result = if (flowMode) {
+                        stepFlowTileFocus(
+                            current = focusTarget,
+                            direction = navDir,
+                            deckCount = groups.size,
+                            setCounts = setCounts,
+                            displaySetsUnderDecks = showSets,
+                            itemBounds = flowItemBounds,
+                            firstVisibleDeckIndex = firstVisibleDeckIndex()
+                        )
+                    } else {
+                        stepGridTileFocus(
+                            current = focusTarget,
+                            direction = navDir,
+                            deckCount = groups.size,
+                            setCounts = setCounts,
+                            columns = cols,
+                            displaySetsUnderDecks = showSets,
+                            lastSetIndexForDeck = { idx ->
+                                val id = groups.getOrNull(idx)?.first?.deck?.id
+                                if (id != null) lastSetIndexByDeckId[id] ?: 0 else 0
+                            },
+                            firstVisibleDeckIndex = firstVisibleDeckIndex()
+                        )
+                    }
+                    when (result) {
+                        is TileNavResult.MoveTo -> {
+                            focusTarget = result.target
+                            val movedDeckId = groups.getOrNull(result.target.deckIndex)?.first?.deck?.id
+                            if (movedDeckId != null && result.target.setIndex != null) {
+                                lastSetIndexByDeckId[movedDeckId] = result.target.setIndex
+                            }
+                        }
+                        TileNavResult.BoundaryLeft -> latestMoveLeft.value?.invoke()
+                        TileNavResult.BoundaryRight -> latestMoveRight.value?.invoke()
+                        TileNavResult.Stay -> Unit
+                    }
+                    return@handler true
+                }
+
+                // 1–9 bare digit shortcut: focus Deck/Set #1–9; pressing the same digit again opens Study.
+                val digitIndex = when (event.key) {
+                    Key.One, Key.NumPad1 -> 0
+                    Key.Two, Key.NumPad2 -> 1
+                    Key.Three, Key.NumPad3 -> 2
+                    Key.Four, Key.NumPad4 -> 3
+                    Key.Five, Key.NumPad5 -> 4
+                    Key.Six, Key.NumPad6 -> 5
+                    Key.Seven, Key.NumPad7 -> 6
+                    Key.Eight, Key.NumPad8 -> 7
+                    Key.Nine, Key.NumPad9 -> 8
+                    else -> -1
+                }
+                if (digitIndex in groups.indices) {
+                    handleNumberShortcut(digitIndex)
+                    return@handler true
+                }
+
+                // Contextual action keys only fire while a tile is visibly keyboard-focused.
+                val activeTarget = focusTarget ?: return@handler false
+                val group = groups.getOrNull(activeTarget.deckIndex) ?: return@handler false
+                val activeSet = activeTarget.setIndex?.let { group.second.getOrNull(it) }
+                val activeDeck = activeSet ?: group.first
+                val isSubSet = activeSet != null
+
+                when (event.key) {
+                    Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                        if (selection.inSelectionMode) {
+                            selection.toggle(activeDeck.deck.id)
+                        } else if (isSubSet) {
+                            latestOpenPane.value?.invoke()
+                            viewModel.pushPaneAfter("deckList", PaneDestination.StudyModeSelection(activeDeck.deck.id, null))
+                        } else {
+                            latestOpenPane.value?.invoke()
+                            if (activeDeck.totalCards > 0) latestOnStudy.value(activeDeck, null)
+                            else latestOnManageSets.value(activeDeck)
+                        }
+                        true
+                    }
+                    Key.S -> {
+                        latestOpenPane.value?.invoke()
+                        if (isSubSet) {
+                            viewModel.setCurrentDeckId(activeDeck.deck.id)
+                            viewModel.setCurrentSetId(null)
+                        } else {
+                            latestOnManageSets.value(activeDeck)
+                        }
+                        true
+                    }
+                    Key.E -> {
+                        if (isSubSet) setToEdit = activeDeck
+                        else latestOnEdit.value(activeDeck)
+                        true
+                    }
+                    Key.P -> {
+                        viewModel.toggleDeckPinned(activeDeck.deck)
+                        true
+                    }
+                    Key.D, Key.Delete -> {
+                        latestOnDelete.value(activeDeck)
+                        true
+                    }
+                    Key.M -> {
+                        if (isSubSet || activeDeck.totalCards > 0) {
+                            openMenuTarget = activeTarget
+                        }
+                        true
+                    }
+                    Key.X -> {
+                        if (selection.inSelectionMode) selection.toggle(activeDeck.deck.id)
+                        else selection.enterWith(activeDeck.deck.id)
+                        true
+                    }
+                    else -> false
+                }
+            }
+            )
+        }
+        onDispose {
+            keyDispatcher?.unregister(owner)
+        }
+    }
+
     // A card moving many columns at once (e.g. 3 columns -> 1) would otherwise glide slowly
     // across unrelated cards; snap larger reflows to a faster spec instead of a slow diagonal
     // drift, while still keeping it a spatial animation rather than a separate fade path.
@@ -377,6 +708,16 @@ internal fun DeckSetGrid(
     // *first drawn frame* already uses plain, un-animated layout placement (correct immediately,
     // nothing to jump from) — animateBounds only starts covering genuine *later* reflows (column
     // count changing, etc.), which is the only case it was ever meant for.
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clearKeyboardFocusOnPointerDown {
+                if (focusTarget != null || openMenuTarget != null) {
+                    focusTarget = null
+                    openMenuTarget = null
+                }
+            }
+    ) {
     AnimatedContent(
         targetState = useFlowLayout,
         transitionSpec = {
@@ -424,9 +765,15 @@ internal fun DeckSetGrid(
                 highlightedDeckId = highlightedDeckId,
                 onScrollContainerPositioned = onScrollContainerPositioned,
                 onDeckTilePositioned = onDeckTilePositioned,
+                onFlowTilePositioned = onFlowTilePositioned,
                 onStudyTopLevel = onStudyTopLevel,
                 onEditTopLevel = onEditTopLevel,
                 onManageSetsTopLevel = onManageSetsTopLevel,
+                focusTarget = if (net.ericclark.studiare.LocalDockedSheetHasFocus.current) null else focusTarget,
+                openMenuTarget = openMenuTarget,
+                onOpenMenuTargetChange = { openMenuTarget = it },
+                isKeyboardPaneActive = isKeyboardPaneActive,
+                onNumberShortcut = ::handleNumberShortcut,
                 coachTipController = coachTipController
             )
         } else {
@@ -453,9 +800,16 @@ internal fun DeckSetGrid(
                 onStudyTopLevel = onStudyTopLevel,
                 onEditTopLevel = onEditTopLevel,
                 onManageSetsTopLevel = onManageSetsTopLevel,
+                focusTarget = if (net.ericclark.studiare.LocalDockedSheetHasFocus.current) null else focusTarget,
+                openMenuTarget = openMenuTarget,
+                onOpenMenuTargetChange = { openMenuTarget = it },
+                setRowStates = setRowStates,
+                isKeyboardPaneActive = isKeyboardPaneActive,
+                onNumberShortcut = ::handleNumberShortcut,
                 coachTipController = coachTipController
             )
         }
+    }
     }
 }
 
@@ -487,6 +841,12 @@ internal fun LegacyArrangement(
     onStudyTopLevel: (DeckSummary, String?) -> Unit,
     onEditTopLevel: (DeckSummary) -> Unit,
     onManageSetsTopLevel: (DeckSummary) -> Unit,
+    focusTarget: TileFocusTarget? = null,
+    openMenuTarget: TileFocusTarget? = null,
+    onOpenMenuTargetChange: (TileFocusTarget?) -> Unit = {},
+    setRowStates: MutableMap<String, LazyListState> = remember { mutableMapOf() },
+    isKeyboardPaneActive: Boolean = true,
+    onNumberShortcut: (Int) -> Unit = {},
     coachTipController: CoachTipController? = null
 ) {
     val reducedMotion = LocalReducedMotion.current
@@ -524,6 +884,7 @@ internal fun LegacyArrangement(
                                     .onGloballyPositioned { onDeckTilePositioned(mainDeck.deck.id, it) },
                                 verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)
                             ) {
+                                val deckTarget = TileFocusTarget(index, null)
                                 DeckListItem(
                                     deck = mainDeck,
                                     dimensions = dimensions,
@@ -543,6 +904,13 @@ internal fun LegacyArrangement(
                                     selectionMode = selection.inSelectionMode,
                                     onToggleSelect = { selection.toggle(mainDeck.deck.id) },
                                     onLongClick = { selection.enterWith(mainDeck.deck.id) },
+                                    isKeyboardFocused = focusTarget == deckTarget,
+                                    isKeyboardPaneActive = isKeyboardPaneActive,
+                                    onNumberShortcut = { onNumberShortcut(index) },
+                                    studyMenuExpanded = openMenuTarget == deckTarget,
+                                    onStudyMenuExpandedChange = { open ->
+                                        onOpenMenuTargetChange(if (open) deckTarget else if (openMenuTarget == deckTarget) null else openMenuTarget)
+                                    },
                                     coachTipController = if (index == 0) coachTipController else null
                                 )
 
@@ -558,6 +926,14 @@ internal fun LegacyArrangement(
                                             .padding(start = dimensions.paddingSmall)
                                     ) {
                                         val listState = rememberLazyListState()
+                                        DisposableEffect(mainDeck.deck.id, listState) {
+                                            setRowStates[mainDeck.deck.id] = listState
+                                            onDispose {
+                                                if (setRowStates[mainDeck.deck.id] === listState) {
+                                                    setRowStates.remove(mainDeck.deck.id)
+                                                }
+                                            }
+                                        }
 
                                         LazyRow(
                                             state = listState,
@@ -570,7 +946,8 @@ internal fun LegacyArrangement(
                                             // deactivated crashes the next forced full-subtree
                                             // remeasure (e.g. the one Activity.onPause triggers)
                                             // with "measure is called on a deactivated node".
-                                            items(sets, key = { it.deck.id }) { set ->
+                                            itemsIndexed(sets, key = { _, s -> s.deck.id }) { setIndex, set ->
+                                                val setTarget = TileFocusTarget(index, setIndex)
                                                 SetListItem(
                                                     deck = set,
                                                     dimensions = dimensions,
@@ -591,7 +968,12 @@ internal fun LegacyArrangement(
                                                     selected = selection.isSelected(set.deck.id),
                                                     selectionMode = selection.inSelectionMode,
                                                     onToggleSelect = { selection.toggle(set.deck.id) },
-                                                    onLongClick = { selection.enterWith(set.deck.id) }
+                                                    onLongClick = { selection.enterWith(set.deck.id) },
+                                                    isKeyboardFocused = focusTarget == setTarget,
+                                                    overflowExpanded = openMenuTarget == setTarget,
+                                                    onOverflowExpandedChange = { open ->
+                                                        onOpenMenuTargetChange(if (open) setTarget else if (openMenuTarget == setTarget) null else openMenuTarget)
+                                                    }
                                                 )
                                             }
                                         }
@@ -691,9 +1073,15 @@ internal fun FlowArrangement(
     highlightedDeckId: String? = null,
     onScrollContainerPositioned: (LayoutCoordinates) -> Unit = {},
     onDeckTilePositioned: (String, LayoutCoordinates) -> Unit = { _, _ -> },
+    onFlowTilePositioned: (TileFocusTarget, LayoutCoordinates) -> Unit = { _, _ -> },
     onStudyTopLevel: (DeckSummary, String?) -> Unit,
     onEditTopLevel: (DeckSummary) -> Unit,
     onManageSetsTopLevel: (DeckSummary) -> Unit,
+    focusTarget: TileFocusTarget? = null,
+    openMenuTarget: TileFocusTarget? = null,
+    onOpenMenuTargetChange: (TileFocusTarget?) -> Unit = {},
+    isKeyboardPaneActive: Boolean = true,
+    onNumberShortcut: (Int) -> Unit = {},
     coachTipController: CoachTipController? = null
 ) {
     LookaheadScope {
@@ -720,13 +1108,17 @@ internal fun FlowArrangement(
             ) {
                 deckGroups.forEachIndexed { deckIndex, (mainDeck, sets) ->
                     if (deckIndex > 0) Spacer(Modifier.width(dimensions.spacingLarge))
+                    val deckTarget = TileFocusTarget(deckIndex, null)
                     key(mainDeck.deck.id) {
                         Box(
                             modifier = Modifier
                                 .width(deckWidth)
                                 .align(Alignment.Top)
                                 .let { if (gridSettled) it.animateBounds(lookaheadScope, boundsTransform = boundsTransform) else it }
-                                .onGloballyPositioned { onDeckTilePositioned(mainDeck.deck.id, it) }
+                                .onGloballyPositioned { coords ->
+                                    onDeckTilePositioned(mainDeck.deck.id, coords)
+                                    onFlowTilePositioned(deckTarget, coords)
+                                }
                         ) {
                             DeckListItem(
                                 deck = mainDeck,
@@ -738,6 +1130,7 @@ internal fun FlowArrangement(
                                 onDelete = { onDeleteRequested(mainDeck) },
                                 onTogglePin = { viewModel.toggleDeckPinned(mainDeck.deck) },
                                 onManageSets = { onManageSetsTopLevel(mainDeck) },
+                                index = deckIndex,
                                 activeSession = sessionActions.latestFor(mainDeck.deck.id),
                                 onResumeSession = { sessionActions.resume(it) },
                                 onRestartSession = { sessionActions.restart(it) },
@@ -746,6 +1139,13 @@ internal fun FlowArrangement(
                                 selectionMode = selection.inSelectionMode,
                                 onToggleSelect = { selection.toggle(mainDeck.deck.id) },
                                 onLongClick = { selection.enterWith(mainDeck.deck.id) },
+                                isKeyboardFocused = focusTarget == deckTarget,
+                                isKeyboardPaneActive = isKeyboardPaneActive,
+                                onNumberShortcut = { onNumberShortcut(deckIndex) },
+                                studyMenuExpanded = openMenuTarget == deckTarget,
+                                onStudyMenuExpandedChange = { open ->
+                                    onOpenMenuTargetChange(if (open) deckTarget else if (openMenuTarget == deckTarget) null else openMenuTarget)
+                                },
                                 coachTipController = if (deckIndex == 0) coachTipController else null
                             )
                         }
@@ -753,11 +1153,13 @@ internal fun FlowArrangement(
                     if (displaySetsUnderDecks) {
                         sets.forEachIndexed { setIndex, set ->
                             Spacer(Modifier.width(if (setIndex == 0) dimensions.spacingLarge else dimensions.spacingLarge / 2))
+                            val setTarget = TileFocusTarget(deckIndex, setIndex)
                             key(set.deck.id) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.Bottom)
                                         .let { if (gridSettled) it.animateBounds(lookaheadScope, boundsTransform = boundsTransform) else it }
+                                        .onGloballyPositioned { coords -> onFlowTilePositioned(setTarget, coords) }
                                 ) {
                                     SetListItem(
                                         deck = set,
@@ -779,7 +1181,12 @@ internal fun FlowArrangement(
                                         selected = selection.isSelected(set.deck.id),
                                         selectionMode = selection.inSelectionMode,
                                         onToggleSelect = { selection.toggle(set.deck.id) },
-                                        onLongClick = { selection.enterWith(set.deck.id) }
+                                        onLongClick = { selection.enterWith(set.deck.id) },
+                                        isKeyboardFocused = focusTarget == setTarget,
+                                        overflowExpanded = openMenuTarget == setTarget,
+                                        onOverflowExpandedChange = { open ->
+                                            onOpenMenuTargetChange(if (open) setTarget else if (openMenuTarget == setTarget) null else openMenuTarget)
+                                        }
                                     )
                                 }
                             }

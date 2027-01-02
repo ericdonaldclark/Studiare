@@ -39,8 +39,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.R
+import net.ericclark.studiare.withCtrlShortcut
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.DeckWithCards
 import net.ericclark.studiare.data.naturalOrderComparator
@@ -123,7 +127,10 @@ fun ChangePresetDeckDialog(
     AnimatedDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val maxDialogHeight = (LocalConfiguration.current.screenHeightDp * 0.9f).dp
         Card(
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = maxDialogHeight),
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .heightIn(max = maxDialogHeight)
+                .dialogKeyboardNav(onDismiss = onDismiss),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             elevation = CardDefaults.cardElevation(defaultElevation = dimensions.cardElevation)
@@ -209,18 +216,28 @@ fun ChangePresetDeckDialog(
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     if (isDirty) {
-                        IconButton(onClick = { onSave(selectedDeckId) }) {
+                        IconButton(
+                            onClick = { onSave(selectedDeckId) },
+                            modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S") { onSave(selectedDeckId) }
+                        ) {
                             Icon(Icons.Default.Save, contentDescription = getText(R.string.save_preset))
                         }
                     }
-                    IconButton(onClick = { if (isDirty) showPinNameDialog = true else onUnpin() }) {
+                    IconButton(
+                        onClick = { if (isDirty) showPinNameDialog = true else onUnpin() },
+                        modifier = Modifier.withShortcut(Key.P, "P") { if (isDirty) showPinNameDialog = true else onUnpin() }
+                    ) {
                         Icon(
                             imageVector = if (isDirty) Icons.Outlined.PushPin else Icons.Default.FilledPushPin,
                             contentDescription = getText(R.string.pin_preset)
                         )
                     }
                     Spacer(Modifier.width(dimensions.spacingSmall))
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) {
                         Text(getText(R.string.cancel))
                     }
                     Spacer(Modifier.width(dimensions.spacingSmall))
@@ -228,7 +245,9 @@ fun ChangePresetDeckDialog(
                     Button(
                         onClick = { onStartSession(selectedDeckId) },
                         interactionSource = startInteractionSource,
-                        modifier = Modifier.pressSquish(startInteractionSource, 0.95f),
+                        modifier = Modifier
+                            .pressSquish(startInteractionSource, 0.95f)
+                            .withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { onStartSession(selectedDeckId) },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) {
                         Text(getText(R.string.session_start))

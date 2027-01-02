@@ -48,11 +48,25 @@ import net.ericclark.studiare.data.*
 import net.ericclark.studiare.ui.theme.*
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.directionalFormKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.stepVerticalListIndex
 
 @Composable
 fun AutomaticSetCreatorDialog(
@@ -215,7 +229,24 @@ fun AutomaticSetCreatorDialog(
             contentAlignment = Alignment.Center
         ) {
         Card(
-            modifier = Modifier.fillMaxHeight(0.9f).widthIn(min = 280.dp, max = 560.dp),
+            modifier = Modifier
+                .fillMaxHeight(0.9f)
+                .widthIn(min = 280.dp, max = 560.dp)
+                .directionalFormKeyboardNav(
+                    autoFocusOnMount = true,
+                    onPreviewKey = { event ->
+                        if (event.type != KeyEventType.KeyDown) return@directionalFormKeyboardNav false
+                        val isMod = event.isCtrlPressed || event.isMetaPressed
+                        when {
+                            event.key == Key.Escape -> { EscapeKeyGuard.suppressNextKeyUp = true; onDismiss(); true }
+                            isMod && (event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
+                                if (availableCardsCount > 0) onCreate(currentConfig)
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                ),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
         ) {
@@ -329,7 +360,10 @@ fun AutomaticSetCreatorDialog(
                 OutlinedButton(
                     onClick = { onPickStartCard(currentConfig) },
                     interactionSource = pickInteractionSource,
-                    modifier = Modifier.fillMaxWidth().pressSquish(pickInteractionSource, 0.95f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressSquish(pickInteractionSource, 0.95f)
+                        .let { m -> if (availableCardsCount > 0) m.withShortcut(Key.P, "P") { onPickStartCard(currentConfig) } else m },
                     enabled = availableCardsCount > 0,
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) {
@@ -345,14 +379,20 @@ fun AutomaticSetCreatorDialog(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                TextButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                    modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                ) {
                     Text(getText(R.string.cancel))
                 }
                 Spacer(modifier = Modifier.weight(1f))
                 Button(
                     onClick = { onCreate(currentConfig) },
                     interactionSource = createInteractionSource,
-                    modifier = Modifier.pressSquish(createInteractionSource, 0.95f),
+                    modifier = Modifier
+                        .pressSquish(createInteractionSource, 0.95f)
+                        .let { m -> if (availableCardsCount > 0) m.withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { onCreate(currentConfig) } else m },
                     enabled = availableCardsCount > 0,
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) {
@@ -380,6 +420,20 @@ fun CardRangeSelectionDialog(
 ) {
     val dimensions = LocalStudiareDimensions.current
     var selectedStartCardId by rememberSaveable { mutableStateOf<String?>(null) }
+    val rangeListState = rememberLazyListState()
+    val rangeFocusRequester = remember { FocusRequester() }
+    val reducedMotion = LocalReducedMotion.current
+    LaunchedEffect(Unit) { runCatching { rangeFocusRequester.requestFocus() } }
+    LaunchedEffect(selectedStartCardId, sortedCards) {
+        val targetId = selectedStartCardId ?: return@LaunchedEffect
+        val idx = sortedCards.indexOfFirst { it.id == targetId }
+        if (idx >= 0) {
+            val isVisible = rangeListState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+            if (!isVisible) {
+                if (reducedMotion) rangeListState.scrollToItem(idx) else rangeListState.animateScrollToItem(idx)
+            }
+        }
+    }
 
     AnimatedDialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         // See rememberDesktopSafeDialogTopPadding's doc comment: a centered Scaffold capped at a
@@ -389,7 +443,35 @@ fun CardRangeSelectionDialog(
             contentAlignment = Alignment.Center
         ) {
         Scaffold(
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.9f),
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .fillMaxHeight(0.9f)
+                .focusRequester(rangeFocusRequester)
+                .focusable()
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Escape -> { EscapeKeyGuard.suppressNextKeyUp = true; onDismiss(); true }
+                        Key.DirectionDown -> {
+                            val curIdx = selectedStartCardId?.let { id -> sortedCards.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+                            stepVerticalListIndex(curIdx, TileNavDirection.DOWN, sortedCards.size, rangeListState.firstVisibleItemIndex)
+                                ?.let { selectedStartCardId = sortedCards[it].id }
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            val curIdx = selectedStartCardId?.let { id -> sortedCards.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+                            stepVerticalListIndex(curIdx, TileNavDirection.UP, sortedCards.size, rangeListState.firstVisibleItemIndex)
+                                ?.let { selectedStartCardId = sortedCards[it].id }
+                            true
+                        }
+                        Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                            selectedStartCardId?.let(onConfirm)
+                            true
+                        }
+                        else -> false
+                    }
+                },
             topBar = {
                 CustomTopAppBar(
                     viewModel = viewModel,
@@ -404,7 +486,11 @@ fun CardRangeSelectionDialog(
                     },
                     navigationIcon = {}, // Empty to help with centering
                     actions = {
-                        TooltipIconButton(description = getText(R.string.close_capitalized), onClick = onDismiss) {
+                        TooltipIconButton(
+                            description = getText(R.string.close_capitalized),
+                            onClick = onDismiss,
+                            modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                        ) {
                             Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized))
                         }
                     }
@@ -420,7 +506,10 @@ fun CardRangeSelectionDialog(
                         enabled = selectedStartCardId != null,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(dimensions.paddingMedium),
+                            .padding(dimensions.paddingMedium)
+                            .let { m ->
+                                if (selectedStartCardId != null) m.withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { selectedStartCardId?.let(onConfirm) } else m
+                            },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) {
                         Text(getText(R.string.confirm))
@@ -436,7 +525,7 @@ fun CardRangeSelectionDialog(
                 // SettingsComponents.kt): each row its own Card with a small 2dp gap, only the
                 // list's outer top/bottom edge getting the large corner radius, instead of one
                 // bordered box of zebra-striped rows.
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                LazyColumn(state = rangeListState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     itemsIndexed(sortedCards, key = { _, card -> card.id }) { index, card ->
                         val isSelected = card.id == selectedStartCardId
                         val isFirst = index == 0
@@ -455,6 +544,9 @@ fun CardRangeSelectionDialog(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .then(
+                                    if (isSelected) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, shape) else Modifier
+                                )
                                 .pressSquish(interactionSource, 0.95f)
                                 .clickable(
                                     interactionSource = interactionSource,

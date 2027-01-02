@@ -1,5 +1,8 @@
 package net.ericclark.studiare.studymodes
 
+import net.ericclark.studiare.hintBadge
+import net.ericclark.studiare.withShortcut
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -10,6 +13,7 @@ import net.ericclark.studiare.sessionCardContainerTransform
 import net.ericclark.studiare.DifficultySlider
 import net.ericclark.studiare.MarkKnownButton
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -71,6 +76,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -204,7 +212,10 @@ fun FlashcardQuizScreen(
                     TooltipIconButton(
                         description = getText(R.string.edit_card),
                         onClick = { showEditDialog = true },
-                        enabled = state.correctAnswerFound
+                        enabled = state.correctAnswerFound,
+                        modifier = if (state.correctAnswerFound) {
+                            Modifier.withShortcut(Key.E, "E") { showEditDialog = true }
+                        } else Modifier
                     ) {
                         Icon(Icons.Default.Edit, contentDescription = getText(R.string.edit_card))
                     }
@@ -222,14 +233,29 @@ fun FlashcardQuizScreen(
             onDismiss = { sheetTab = null },
             padding = padding
         ) { padding ->
+        AnimatedVisibility(
+            visible = mainContentReady,
+            enter = fadeIn(),
+            exit = ExitTransition.None,
+            modifier = Modifier.fillMaxSize()
+        ) {
         Box(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .autoFocusable(focusRequester)
                 .onPreviewKeyEvent { event ->
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
                     val currentCard = state.shuffledCards.getOrNull(state.currentCardIndex) ?: return@onPreviewKeyEvent false
                     val isRevealed = state.correctAnswerFound || state.attemptedCardIds.contains(currentCard.id)
+
+                    if (event.key == Key.Escape) {
+                        if (event.type == KeyEventType.KeyDown && !isRevealed && selectedPickerOption != null) {
+                            net.ericclark.studiare.EscapeKeyGuard.suppressNextKeyUp = true
+                            selectedPickerOption = null
+                            return@onPreviewKeyEvent true
+                        }
+                        return@onPreviewKeyEvent false
+                    }
 
                     val letterKeyMap = mapOf(
                         Key.A to 'A', Key.B to 'B', Key.C to 'C', Key.D to 'D', Key.E to 'E',
@@ -249,7 +275,7 @@ fun FlashcardQuizScreen(
 
                     if (!isHandledKey) return@onPreviewKeyEvent false
 
-                    if (event.type == KeyEventType.KeyUp) {
+                    if (event.type == KeyEventType.KeyDown) {
                         if (isRevealed) {
                             when (event.key) {
                                 Key.Spacebar, Key.Enter, Key.NumPadEnter, Key.DirectionRight -> viewModel.nextCard()
@@ -270,9 +296,9 @@ fun FlashcardQuizScreen(
                                 if (matches.isNotEmpty()) {
                                     val currentIndexInMatches = matches.indexOfFirst { it.second == selectedPickerOption }
                                     val nextMatch = if (currentIndexInMatches != -1 && currentIndexInMatches < matches.size - 1) {
-                                        matches[currentIndexInMatches + 1] // Get next match
+                                        matches[currentIndexInMatches + 1]
                                     } else {
-                                        matches[0] // Wrap around to first match
+                                        matches[0]
                                     }
                                     selectedPickerOption = nextMatch.second
                                     coroutineScope.launch { listState.animateScrollToItem(nextMatch.first) }
@@ -310,22 +336,22 @@ fun FlashcardQuizScreen(
                                     }
                                 }
                                 Key.Spacebar -> {
-                                    scrollOnReveal = true
-                                    selectedPickerOption = null
-                                    viewModel.revealAnswer()
+                                    if (state.allowMultipleGuesses) {
+                                        scrollOnReveal = true
+                                        selectedPickerOption = null
+                                        viewModel.revealAnswer()
+                                    } else if (selectedPickerOption != null) {
+                                        scrollOnReveal = true
+                                        viewModel.submitFlashcardQuizAnswer(selectedPickerOption!!)
+                                    }
                                 }
                             }
                         }
                     }
-                    true // Consume handled keys
+                    true // Consume handled keys on both KeyDown and KeyUp
                 }
+                .autoFocusable(focusRequester)
         ) {
-            AnimatedVisibility(
-                visible = mainContentReady,
-                enter = fadeIn(),
-                exit = ExitTransition.None,
-                modifier = Modifier.fillMaxSize()
-            ) {
             if (windowWidthSizeClass != WindowWidthSizeClass.Compact) {
                 LandscapeFlashcardQuizLayout(
                     state = state,
@@ -355,7 +381,7 @@ fun FlashcardQuizScreen(
                     onCheck = { scrollOnReveal = true } // Trigger scroll if wrong
                 )
             }
-            }
+        }
         }
         }
     }
@@ -548,6 +574,7 @@ fun PickerListContent(
 ) {
     val dimensions = LocalStudiareDimensions.current
     val coroutineScope = rememberCoroutineScope()
+    val dockedSheetHasFocus = net.ericclark.studiare.LocalDockedSheetHasFocus.current
 
     // WRAPPER BOX: Provides BoxScope for alignment and overlays the scrollbar on the list
     Box(modifier = Modifier.fillMaxSize()) {
@@ -603,11 +630,18 @@ fun PickerListContent(
                     label = "pickerTextColor"
                 )
 
+                val showFocusRing = isSelected && !state.correctAnswerFound && !dockedSheetHasFocus
+                val rowShape = RoundedCornerShape(dimensions.cornerRadiusSmall)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 56.dp)
+                        .clip(rowShape)
                         .background(bgColor)
+                        .then(
+                            if (showFocusRing) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, rowShape)
+                            else Modifier
+                        )
                         .alpha(if (isDimmed) 0.4f else 1f)
                         .clickable(enabled = !state.correctAnswerFound) {
                             onOptionSelected(option)
@@ -805,7 +839,7 @@ fun PickerActionButtons(
                     // Normal Mode OR FSRS Incorrect OR Answered: Show Next Card Button
                     Button(
                         onClick = { viewModel.nextCard() },
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
+                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).hintBadge("↵"),
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) {
                         Text(getText(R.string.next_card))
@@ -825,7 +859,11 @@ fun PickerActionButtons(
                         // Get Answer Button (Left)
                         OutlinedButton(
                             onClick = onReveal,
-                            modifier = Modifier.weight(1f).pressSquish(getAnswerInteraction, 0.95f).defaultMinSize(minHeight = 56.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .pressSquish(getAnswerInteraction, 0.95f)
+                                .defaultMinSize(minHeight = 56.dp)
+                                .withShortcut(Key.G, "G") { onReveal() },
                             interactionSource = getAnswerInteraction,
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                         ) {
@@ -843,7 +881,11 @@ fun PickerActionButtons(
                                 viewModel.submitFlashcardQuizAnswer(it)
                             }
                         },
-                        modifier = Modifier.weight(1f).pressSquish(checkAnswerInteraction, 0.95f).defaultMinSize(minHeight = 56.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .pressSquish(checkAnswerInteraction, 0.95f)
+                            .defaultMinSize(minHeight = 56.dp)
+                            .hintBadge("↵"),
                         enabled = selectedPickerOption != null,
                         interactionSource = checkAnswerInteraction,
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)

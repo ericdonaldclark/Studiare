@@ -48,11 +48,13 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import java.util.*
 import net.ericclark.studiare.*
 import net.ericclark.studiare.R
@@ -149,6 +151,7 @@ fun DeckListScreen(
     // ModalOptionsSheet below) is open. Replaces separate per-column sheet state now that Decks'
     // own sort and whatever pane is open share a single sheet instead of each drawing its own.
     var optionsSheetOpen by remember { mutableStateOf(false) }
+    var optionsSheetInitialTabId by remember { mutableStateOf<String?>(null) }
     var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
     BackHandler(fabMenuExpanded) { fabMenuExpanded = false }
     DisposableEffect(Unit) { onDispose { fabMenuExpanded = false } }
@@ -369,11 +372,14 @@ fun DeckListScreen(
         viewModel = viewModel
     )
 
+    var showShortcutsDialogFromSearch by remember { mutableStateOf(false) }
     if (showUniversalSearch) {
         val searchCandidates = net.ericclark.studiare.screens.UI_Components.rememberSearchCandidates(viewModel) +
+            net.ericclark.studiare.screens.UI_Components.rememberCommandSearchCandidates(viewModel) +
             net.ericclark.studiare.screens.UI_Components.rememberStaticSearchCandidates()
         val recentSearches by viewModel.recentSearches.collectAsState()
         val recentSearchItems by viewModel.recentSearchItems.collectAsState()
+        val systemIsDark = androidx.compose.foundation.isSystemInDarkTheme()
         net.ericclark.studiare.screens.UI_Components.UniversalSearchOverlay(
             candidates = searchCandidates,
             recentItems = recentSearchItems,
@@ -388,10 +394,31 @@ fun DeckListScreen(
                     viewModel = viewModel,
                     navController = navController,
                     allDecks = allDecksWithCards.map { it.deck },
-                    onOpenTutorialTopic = { topicId -> tutorialTopicToShow = topicId }
+                    onOpenTutorialTopic = { topicId -> tutorialTopicToShow = topicId },
+                    allDecksWithCards = allDecksWithCards,
+                    onOpenExportDecks = { showExportDialog = true },
+                    onOpenKeyboardShortcuts = { showShortcutsDialogFromSearch = true },
+                    systemIsDark = systemIsDark
+                )
+            },
+            onQuickAction = { result, actionId ->
+                net.ericclark.studiare.screens.UI_Components.executeSearchQuickAction(
+                    result = result,
+                    actionId = actionId,
+                    viewModel = viewModel,
+                    navController = navController,
+                    allDecksWithCards = allDecksWithCards
                 )
             },
             onDismiss = { showUniversalSearch = false }
+        )
+    }
+
+    if (showShortcutsDialogFromSearch) {
+        KeyboardShortcutsDialog(
+            onDismiss = { showShortcutsDialogFromSearch = false },
+            viewModel = viewModel,
+            currentScreen = ShortcutScreen.DECKS
         )
     }
 
@@ -940,10 +967,34 @@ fun DeckListScreen(
                 highlightContainerAlpha = 0.4f
             ) {
                 net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
-                    onClick = { optionsSheetOpen = !optionsSheetOpen },
-                    modifier = Modifier.withShortcut(Key.A, "A", id = "decks.sort") {
+                    onClick = {
+                        optionsSheetInitialTabId = null
                         optionsSheetOpen = !optionsSheetOpen
-                    }
+                    },
+                    enableOptionsShortcut = false,
+                    modifier = Modifier
+                        .withCtrlShortcut(
+                            Key.O,
+                            "Ctrl+O",
+                            aliasKeys = listOf(Key.Backslash),
+                            id = "decks.sort"
+                        ) {
+                            optionsSheetInitialTabId = null
+                            optionsSheetOpen = !optionsSheetOpen
+                        }
+                        .withCtrlShortcut(
+                            Key.Slash,
+                            "Ctrl+/",
+                            id = "global.show_dialog",
+                            showBadge = false
+                        ) {
+                            if (optionsSheetOpen && optionsSheetInitialTabId == "shortcuts") {
+                                optionsSheetOpen = false
+                            } else {
+                                optionsSheetInitialTabId = "shortcuts"
+                                optionsSheetOpen = true
+                            }
+                        }
                 )
             }
         }
@@ -1345,48 +1396,69 @@ fun DeckListScreen(
             net.ericclark.studiare.screens.UI_Components.ModalOptionsSheet(
                 isOpen = optionsSheetOpen,
                 onDismiss = { optionsSheetOpen = false },
-                tabs = listOfNotNull(layoutTab, sortTab, shortcutsTab)
+                tabs = listOfNotNull(layoutTab, sortTab, shortcutsTab),
+                initialTabId = optionsSheetInitialTabId
             )
         }
 
-        val createDeckKey = resolveShortcutKey(LocalShortcutRemaps.current, "decks.create_new", Key.N)
+        val shortcutRegistry = LocalShortcutRegistry.current
+        DisposableEffect(shortcutRegistry, currentViewModeInt) {
+            val toggleView: () -> Unit = {
+                viewModel.setDeckViewMode(if (currentViewModeInt == 0) 1 else 0)
+            }
+            shortcutRegistry?.register(Key.V, toggleView)
+            onDispose { shortcutRegistry?.unregister(Key.V, toggleView) }
+        }
+        val column1KeyDispatcher = remember { net.ericclark.studiare.screens.UI_Components.TileGridKeyDispatcher() }
+        val column2KeyDispatcher = remember { net.ericclark.studiare.screens.UI_Components.TileGridKeyDispatcher() }
+        val treeKeyDispatcher = remember { net.ericclark.studiare.screens.UI_Components.TileGridKeyDispatcher() }
+        var activeKeyboardPaneIndex by remember { mutableIntStateOf(0) }
+        var autoFocusColumn2OnPush by remember { mutableStateOf(false) }
+        val currentPaneStack by viewModel.paneStack.collectAsState()
+        val currentNavBackStackEntry by navController.currentBackStackEntryAsState()
+        val isAtDeckListRoute = currentNavBackStackEntry?.destination?.route == "deckList" ||
+            currentNavBackStackEntry == null
+        LaunchedEffect(currentPaneStack.size, currentPaneStack.lastOrNull()?.paneKey) {
+            if (currentPaneStack.size > 1) {
+                activeKeyboardPaneIndex = 1
+            } else {
+                activeKeyboardPaneIndex = 0
+                autoFocusColumn2OnPush = false
+            }
+        }
         Column(
             modifier = Modifier
                 .padding(padding)
-                .autoFocusable(focusRequester)
+                .autoFocusable(
+                    focusRequester = focusRequester,
+                    enabled = !showUniversalSearch && !optionsSheetOpen && !fabMenuExpanded && isAtDeckListRoute,
+                    reclaimKey = listOf(currentViewMode, resolvedTreeLayoutMode, currentPaneStack.size, currentNavBackStackEntry?.id)
+                )
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyUp) {
-                        when {
-                            event.key == createDeckKey -> {
-                                navController.navigate("deckEditor")
-                                return@onPreviewKeyEvent true
-                            }
-
-                            (event.isCtrlPressed && event.key == Key.F) || event.key == Key.Slash -> {
-                                showUniversalSearch = true
-                                return@onPreviewKeyEvent true
-                            }
-
-                            event.isAltPressed -> {
-                                val num = when (event.key) {
-                                    Key.One, Key.NumPad1 -> 0
-                                    Key.Two, Key.NumPad2 -> 1
-                                    Key.Three, Key.NumPad3 -> 2
-                                    Key.Four, Key.NumPad4 -> 3
-                                    Key.Five, Key.NumPad5 -> 4
-                                    Key.Six, Key.NumPad6 -> 5
-                                    Key.Seven, Key.NumPad7 -> 6
-                                    Key.Eight, Key.NumPad8 -> 7
-                                    Key.Nine, Key.NumPad9 -> 8
-                                    else -> -1
-                                }
-                                if (num in deckGroups.indices) {
-                                    val deckId = deckGroups[num].first.deck.id
-                                    navController.navigate("studyModeSelection/$deckId")
-                                    return@onPreviewKeyEvent true
-                                }
-                            }
+                    val canDispatchGridKeys = !showUniversalSearch &&
+                        !optionsSheetOpen &&
+                        !fabMenuExpanded &&
+                        DialogTracker.openCount.intValue == 0
+                    if (canDispatchGridKeys) {
+                        val routeToColumn2 = currentPaneStack.size > 1 &&
+                            (!showSplitColumns || activeKeyboardPaneIndex == 1)
+                        val handled = if (routeToColumn2) {
+                            column2KeyDispatcher.dispatch(event)
+                        } else if (currentViewMode == DeckViewMode.GRID) {
+                            column1KeyDispatcher.dispatch(event)
+                        } else {
+                            treeKeyDispatcher.dispatch(event)
                         }
+                        if (handled) {
+                            if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                    }
+                    if (event.type == KeyEventType.KeyUp && event.key == Key.Slash && !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed) {
+                        showUniversalSearch = true
+                        return@onPreviewKeyEvent true
                     }
                     false
                 }
@@ -1547,7 +1619,17 @@ fun DeckListScreen(
                                                         viewModel.setCurrentSetId(null)
                                                     },
                                                     highlightScreenId = "deckList",
-                                                    coachTipController = homeCoachTipController
+                                                    coachTipController = homeCoachTipController,
+                                                    keyDispatcher = column1KeyDispatcher,
+                                                    isKeyboardPaneActive = (visiblePaneCount == 1 && isActivePane) ||
+                                                        (visiblePaneCount == 2 && (paneStack.size <= 1 || activeKeyboardPaneIndex == 0)),
+                                                    onMoveFocusRightOut = if (visiblePaneCount == 2 && paneStack.size > 1) {
+                                                        {
+                                                            activeKeyboardPaneIndex = 1
+                                                            column2KeyDispatcher.activateFocus()
+                                                        }
+                                                    } else null,
+                                                    onKeyboardOpenPane = { autoFocusColumn2OnPush = true }
                                                 )
                                             } else {
                                                 // Map every parent deck/set id (at any nesting depth) to its sorted child set ids
@@ -1576,7 +1658,8 @@ fun DeckListScreen(
                                                     blockBackNavigation = fabMenuExpanded,
                                                     onBackupData = { showExportDialog = true },
                                                     coachTipController = homeCoachTipController,
-                                                    sessionCoachTipController = treeSessionCoachTipController
+                                                    sessionCoachTipController = treeSessionCoachTipController,
+                                                    keyDispatcher = treeKeyDispatcher
                                                 )
                                             }
                                         }
@@ -1922,6 +2005,7 @@ fun DeckListScreen(
                                                     )
                                                 }
 
+                                                val isDecksPaneActiveForFab = currentPaneStack.size <= 1 || (showSplitColumns && activeKeyboardPaneIndex == 0)
                                                 TooltipBox(
                                                     positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
                                                         if (fabMenuExpanded) TooltipAnchorPosition.Start else TooltipAnchorPosition.Above
@@ -1938,10 +2022,13 @@ fun DeckListScreen(
                                                         // corner of the (larger) unchecked bounding box; BottomEnd keeps it
                                                         // anchored where the FAB visually sits, at the bottom-right.
                                                         contentAlignment = Alignment.BottomEnd,
-                                                        modifier = Modifier.withShortcut(
-                                                            Key.N,
-                                                            "N"
-                                                        ) { navController.navigate("deckEditor") }
+                                                        modifier = if (isDecksPaneActiveForFab) {
+                                                            Modifier.withShortcut(
+                                                                Key.N,
+                                                                "N",
+                                                                id = "decks.create_new"
+                                                            ) { navController.navigate("deckEditor") }
+                                                        } else Modifier
                                                     ) {
                                                         val imageVector by remember {
                                                             derivedStateOf {
@@ -1995,7 +2082,17 @@ fun DeckListScreen(
                                                 if (isActivePane) activePaneChrome =
                                                     chrome
                                             },
-                                            availableWidth = availableWidth
+                                            availableWidth = availableWidth,
+                                            externalKeyDispatcher = column2KeyDispatcher,
+                                            isKeyboardPaneActive = (visiblePaneCount == 1 && isActivePane) ||
+                                                (visiblePaneCount == 2 && activeKeyboardPaneIndex == 1),
+                                            onMoveFocusLeftOut = if (visiblePaneCount == 2) {
+                                                {
+                                                    activeKeyboardPaneIndex = 0
+                                                    column1KeyDispatcher.activateFocus()
+                                                }
+                                            } else null,
+                                            autoFocusOnMount = autoFocusColumn2OnPush
                                         )
                                     }
                                 }
@@ -2018,7 +2115,17 @@ fun DeckListScreen(
                                             onChromeChanged = { chrome ->
                                                 if (isActivePane) activePaneChrome =
                                                     chrome
-                                            }
+                                            },
+                                            externalKeyDispatcher = column2KeyDispatcher,
+                                            isKeyboardPaneActive = (visiblePaneCount == 1 && isActivePane) ||
+                                                (visiblePaneCount == 2 && activeKeyboardPaneIndex == 1),
+                                            onMoveFocusLeftOut = if (visiblePaneCount == 2) {
+                                                {
+                                                    activeKeyboardPaneIndex = 0
+                                                    column1KeyDispatcher.activateFocus()
+                                                }
+                                            } else null,
+                                            autoFocusOnMount = autoFocusColumn2OnPush
                                         )
                                     }
                                 }

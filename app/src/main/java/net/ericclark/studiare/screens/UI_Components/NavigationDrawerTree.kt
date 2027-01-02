@@ -23,9 +23,18 @@ import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.onRightClick
 import net.ericclark.studiare.highlightFlash
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
+import net.ericclark.studiare.DialogTracker
+import net.ericclark.studiare.PaneDestination
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.type
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.text.style.TextAlign
@@ -96,7 +105,8 @@ fun DeckHierarchyTree(
     blockBackNavigation: Boolean = false,
     onBackupData: () -> Unit,
     coachTipController: CoachTipController? = null,
-    sessionCoachTipController: CoachTipController? = null
+    sessionCoachTipController: CoachTipController? = null,
+    keyDispatcher: TileGridKeyDispatcher? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val reducedMotion = LocalReducedMotion.current
@@ -197,7 +207,11 @@ fun DeckHierarchyTree(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clearKeyboardFocusOnPointerDown { keyDispatcher?.clearFocus() }
+    ) {
         AnimatedContent(
             targetState = layoutMode,
             transitionSpec = {
@@ -263,7 +277,8 @@ fun DeckHierarchyTree(
                     savedScrollPositions = panesSavedScrollPositions,
                     onBackupData = onBackupData,
                     coachTipController = coachTipController,
-                    sessionCoachTipController = sessionCoachTipController
+                    sessionCoachTipController = sessionCoachTipController,
+                    keyDispatcher = keyDispatcher
                 )
             }
             TreeLayoutMode.HORIZONTAL -> {
@@ -287,7 +302,8 @@ fun DeckHierarchyTree(
                     onBackupData = onBackupData,
                     coachTipController = coachTipController,
                     sessionCoachTipController = sessionCoachTipController,
-                    anchorSessionId = anchorSessionId
+                    anchorSessionId = anchorSessionId,
+                    keyDispatcher = keyDispatcher
                 )
             }
             TreeLayoutMode.VERTICAL -> {
@@ -309,7 +325,8 @@ fun DeckHierarchyTree(
                     onBackupData = onBackupData,
                     coachTipController = coachTipController,
                     sessionCoachTipController = sessionCoachTipController,
-                    anchorSessionId = anchorSessionId
+                    anchorSessionId = anchorSessionId,
+                    keyDispatcher = keyDispatcher
                 )
             }
         }
@@ -517,7 +534,8 @@ internal fun DeckHierarchyColumns(
     savedScrollPositions: MutableMap<String?, Pair<Int, Int>> = remember { mutableMapOf() },
     onBackupData: () -> Unit,
     coachTipController: CoachTipController? = null,
-    sessionCoachTipController: CoachTipController? = null
+    sessionCoachTipController: CoachTipController? = null,
+    keyDispatcher: TileGridKeyDispatcher? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
@@ -536,6 +554,57 @@ internal fun DeckHierarchyColumns(
     val selectedPath = viewModel.treeSelectedPath
     val deckById = remember(allDecks) { allDecks.associateBy { it.deck.id } }
     val rootIds = remember(rootDecks) { rootDecks.mapTo(HashSet()) { it.deck.id } }
+
+    // Hoisted keyboard focus, overflow menus, and action dialogs so keyboard shortcuts and
+    // click/right-click actions share one source of truth across all panes & Compact transitions.
+    var panesFocus by remember { mutableStateOf<PanesFocusTarget?>(null) }
+    var openOverflowKey by remember { mutableStateOf<String?>(null) }
+    var openSessionMenuId by remember { mutableStateOf<String?>(null) }
+    var deckToDelete by remember { mutableStateOf<DeckWithCards?>(null) }
+    var deckForCreateSetOptions by remember { mutableStateOf<DeckWithCards?>(null) }
+    var setCreationRequest by remember { mutableStateOf<Pair<DeckWithCards, SetCreationAction>?>(null) }
+    var setToEdit by remember { mutableStateOf<DeckWithCards?>(null) }
+    var pendingResume by remember { mutableStateOf<ActiveSession?>(null) }
+    var sessionToRestart by remember { mutableStateOf<ActiveSession?>(null) }
+    var sessionForDetails by remember { mutableStateOf<ActiveSession?>(null) }
+    var sessionToDelete by remember { mutableStateOf<ActiveSession?>(null) }
+    var sessionToRename by remember { mutableStateOf<ActiveSession?>(null) }
+    var sessionToPin by remember { mutableStateOf<Pair<ActiveSession, String>?>(null) }
+
+    val layoutSnapshot = remember {
+        object {
+            var maxVisiblePanes: Int = 1
+            var visibleLevels: List<Int> = listOf(0)
+        }
+    }
+
+    val activeStudyState = viewModel.studyState
+    LaunchedEffect(activeStudyState?.sessionId, pendingResume) {
+        val pending = pendingResume
+        if (pending != null && activeStudyState?.sessionId == pending.id) {
+            navController.navigate(studyRouteFor(pending.mode))
+            pendingResume = null
+        }
+    }
+
+    val sortedSessionsByDeck = remember(
+        allSessions,
+        treeSessionSortMode,
+        treeSessionSortDirection,
+        treeShowPinnedSessionsFirst,
+        context
+    ) {
+        allSessions.groupBy { it.deckId }.mapValues { (_, list) ->
+            sortTreeSessions(
+                sessions = list,
+                mode = treeSessionSortMode,
+                direction = treeSessionSortDirection,
+                showPinnedFirst = treeShowPinnedSessionsFirst,
+                modeLabelFor = { it.asString(context) },
+                categoryLabelFor = { it.asString(context) }
+            )
+        }
+    }
 
     LaunchedEffect(deckById) {
         savedScrollPositions.keys.retainAll { it == null || it in deckById }
@@ -567,6 +636,461 @@ internal fun DeckHierarchyColumns(
             val rank = order.withIndex().associate { it.value to it.index }
             children.sortedBy { rank[it.deck.id] ?: Int.MAX_VALUE }
         }
+    }
+
+    fun triggerPinSession(session: ActiveSession, deckName: String) {
+        when {
+            session.isPinned -> viewModel.unpinSession(session)
+            !session.name.isNullOrBlank() -> viewModel.pinSession(session, session.name)
+            else -> sessionToPin = session to deckName
+        }
+    }
+
+    fun openChildAndFocusNext(fromLevel: Int, childDeckId: String) {
+        while (selectedPath.size > fromLevel) selectedPath.removeAt(selectedPath.lastIndex)
+        selectedPath.add(childDeckId)
+        val nextLevel = fromLevel + 1
+        val nextChildren = childrenOf(childDeckId)
+        panesFocus = if (nextChildren.isNotEmpty()) {
+            PanesFocusTarget.Child(nextLevel, nextChildren.first().deck.id)
+        } else {
+            PanesFocusTarget.Header(nextLevel, childDeckId)
+        }
+    }
+
+    fun handleRootNumberShortcut(rootIdx: Int) {
+        val root = rootDecks.getOrNull(rootIdx) ?: return
+        val target = PanesFocusTarget.Child(0, root.deck.id)
+        openOverflowKey = null
+        openSessionMenuId = null
+        if (panesFocus == target) {
+            openChildAndFocusNext(fromLevel = 0, childDeckId = root.deck.id)
+        } else {
+            if (layoutSnapshot.maxVisiblePanes == 1 && selectedPath.isNotEmpty()) {
+                selectedPath.clear()
+            }
+            panesFocus = target
+        }
+    }
+
+    // Keep panesFocus valid when decks/sessions are removed or panes collapse.
+    val pathSnapshotForValidation = selectedPath.toList()
+    LaunchedEffect(pathSnapshotForValidation, allDecks, rootDecks, sortedSessionsByDeck) {
+        val current = panesFocus ?: return@LaunchedEffect
+        val valid = when (current) {
+            is PanesFocusTarget.Header ->
+                current.level >= 1 && pathSnapshotForValidation.getOrNull(current.level - 1) == current.deckId &&
+                    current.deckId in deckById
+            is PanesFocusTarget.Session ->
+                current.level >= 1 && pathSnapshotForValidation.getOrNull(current.level - 1) == current.ownerDeckId &&
+                    sortedSessionsByDeck[current.ownerDeckId]?.any { it.id == current.sessionId } == true
+            is PanesFocusTarget.Child -> {
+                val ownerId = if (current.level == 0) null else pathSnapshotForValidation.getOrNull(current.level - 1)
+                (current.level == 0 || ownerId != null) &&
+                    childrenOf(ownerId).any { it.deck.id == current.deckId }
+            }
+        }
+        if (!valid) {
+            panesFocus = if (current is PanesFocusTarget.Session &&
+                current.level >= 1 &&
+                pathSnapshotForValidation.getOrNull(current.level - 1) == current.ownerDeckId
+            ) {
+                PanesFocusTarget.Header(current.level, current.ownerDeckId)
+            } else {
+                null
+            }
+        }
+    }
+
+    val latestRootDecks = rememberUpdatedState(rootDecks)
+    val latestAllDecks = rememberUpdatedState(allDecks)
+    val latestOrderedSetIds = rememberUpdatedState(orderedSetIds)
+    val latestDeckById = rememberUpdatedState(deckById)
+    val latestSortedSessions = rememberUpdatedState(sortedSessionsByDeck)
+
+    fun liveChildrenOf(parentId: String?): List<DeckWithCards> {
+        val children = if (parentId == null) {
+            latestRootDecks.value
+        } else {
+            latestAllDecks.value.filter { it.deck.parentDeckId == parentId }
+        }
+        val order = if (parentId == null) null else latestOrderedSetIds.value[parentId]
+        return if (order == null) children else {
+            val rank = order.withIndex().associate { it.value to it.index }
+            children.sortedBy { rank[it.deck.id] ?: Int.MAX_VALUE }
+        }
+    }
+
+    DisposableEffect(keyDispatcher) {
+        val owner = Any()
+        if (keyDispatcher != null) {
+            keyDispatcher.register(
+                owner = owner,
+                onActivateFocus = {
+                    val startLevel = layoutSnapshot.visibleLevels.lastOrNull() ?: 0
+                    val ownerId = if (startLevel == 0) null else selectedPath.getOrNull(startLevel - 1)
+                    val firstChild = liveChildrenOf(ownerId).firstOrNull()
+                    panesFocus = when {
+                        firstChild != null -> PanesFocusTarget.Child(startLevel, firstChild.deck.id)
+                        ownerId != null -> PanesFocusTarget.Header(startLevel, ownerId)
+                        else -> null
+                    }
+                },
+                onClearFocus = {
+                    panesFocus = null
+                    openOverflowKey = null
+                    openSessionMenuId = null
+                },
+                onKeyEvent = handler@{ event ->
+                if (event.type != KeyEventType.KeyDown) return@handler false
+                if (DialogTracker.openCount.intValue > 0) return@handler false
+                if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@handler false
+
+                if (latestRootDecks.value.isEmpty()) return@handler false
+
+                if (event.key == Key.Escape) {
+                    return@handler when {
+                        openOverflowKey != null -> { openOverflowKey = null; true }
+                        openSessionMenuId != null -> { openSessionMenuId = null; true }
+                        panesFocus is PanesFocusTarget.Session -> {
+                            val s = panesFocus as PanesFocusTarget.Session
+                            panesFocus = PanesFocusTarget.Header(s.level, s.ownerDeckId)
+                            true
+                        }
+                        panesFocus != null -> { panesFocus = null; true }
+                        else -> false
+                    }
+                }
+                if (openOverflowKey != null || openSessionMenuId != null) return@handler false
+
+                val navDir = when (event.key) {
+                    Key.DirectionLeft -> TileNavDirection.LEFT
+                    Key.DirectionRight -> TileNavDirection.RIGHT
+                    Key.DirectionUp -> TileNavDirection.UP
+                    Key.DirectionDown -> TileNavDirection.DOWN
+                    else -> null
+                }
+                if (navDir != null) {
+                    val pathCopy = selectedPath.toList()
+                    val visibleLevels = computeVisibleTreePaneLevels(
+                        totalLevels = 1 + pathCopy.size,
+                        maxVisiblePanes = layoutSnapshot.maxVisiblePanes
+                    )
+                    when (
+                        val step = stepPanesTreeFocus(
+                            current = panesFocus,
+                            direction = navDir,
+                            selectedPath = pathCopy,
+                            visibleLevels = visibleLevels,
+                            maxVisiblePanes = layoutSnapshot.maxVisiblePanes,
+                            childrenOf = ::liveChildrenOf,
+                            sortedSessionsOf = { id -> latestSortedSessions.value[id].orEmpty() }
+                        )
+                    ) {
+                        is PanesStepResult.MoveTo -> panesFocus = step.target
+                        is PanesStepResult.OpenChild -> {
+                            while (selectedPath.size > step.fromLevel) selectedPath.removeAt(selectedPath.lastIndex)
+                            selectedPath.add(step.childDeckId)
+                            val nextLevel = step.fromLevel + 1
+                            val nextChildren = liveChildrenOf(step.childDeckId)
+                            panesFocus = if (nextChildren.isNotEmpty()) {
+                                PanesFocusTarget.Child(nextLevel, nextChildren.first().deck.id)
+                            } else {
+                                PanesFocusTarget.Header(nextLevel, step.childDeckId)
+                            }
+                        }
+                        is PanesStepResult.PopAndFocus -> {
+                            if (selectedPath.isNotEmpty()) selectedPath.removeAt(selectedPath.lastIndex)
+                            panesFocus = step.parentTarget
+                        }
+                        PanesStepResult.Stay -> Unit
+                    }
+                    return@handler true
+                }
+
+                val digitIndex = when (event.key) {
+                    Key.One, Key.NumPad1 -> 0
+                    Key.Two, Key.NumPad2 -> 1
+                    Key.Three, Key.NumPad3 -> 2
+                    Key.Four, Key.NumPad4 -> 3
+                    Key.Five, Key.NumPad5 -> 4
+                    Key.Six, Key.NumPad6 -> 5
+                    Key.Seven, Key.NumPad7 -> 6
+                    Key.Eight, Key.NumPad8 -> 7
+                    Key.Nine, Key.NumPad9 -> 8
+                    else -> -1
+                }
+                if (digitIndex in latestRootDecks.value.indices) {
+                    val root = latestRootDecks.value[digitIndex]
+                    val target = PanesFocusTarget.Child(0, root.deck.id)
+                    if (panesFocus == target) {
+                        selectedPath.clear()
+                        selectedPath.add(root.deck.id)
+                        val nextChildren = liveChildrenOf(root.deck.id)
+                        panesFocus = if (nextChildren.isNotEmpty()) {
+                            PanesFocusTarget.Child(1, nextChildren.first().deck.id)
+                        } else {
+                            PanesFocusTarget.Header(1, root.deck.id)
+                        }
+                    } else {
+                        if (layoutSnapshot.maxVisiblePanes == 1 && selectedPath.isNotEmpty()) {
+                            selectedPath.clear()
+                        }
+                        panesFocus = target
+                    }
+                    return@handler true
+                }
+
+                val active = panesFocus ?: return@handler false
+                when (active) {
+                    is PanesFocusTarget.Header, is PanesFocusTarget.Child -> {
+                        val targetDeckId = when (active) {
+                            is PanesFocusTarget.Header -> active.deckId
+                            is PanesFocusTarget.Child -> active.deckId
+                            is PanesFocusTarget.Session -> return@handler false
+                        }
+                        val node = latestDeckById.value[targetDeckId] ?: return@handler false
+                        val isDeck = node.deck.parentDeckId == null
+                        when (event.key) {
+                            Key.Enter, Key.NumPadEnter -> {
+                                if (selection.inSelectionMode) {
+                                    selection.toggle(node.deck.id)
+                                } else if (node.cards.isNotEmpty()) {
+                                    viewModel.pushPaneAfter("deckList", PaneDestination.StudyModeSelection(node.deck.id, null))
+                                } else if (active is PanesFocusTarget.Child) {
+                                    while (selectedPath.size > active.level) selectedPath.removeAt(selectedPath.lastIndex)
+                                    selectedPath.add(node.deck.id)
+                                    val nextLevel = active.level + 1
+                                    val nextChildren = liveChildrenOf(node.deck.id)
+                                    panesFocus = if (nextChildren.isNotEmpty()) {
+                                        PanesFocusTarget.Child(nextLevel, nextChildren.first().deck.id)
+                                    } else {
+                                        PanesFocusTarget.Header(nextLevel, node.deck.id)
+                                    }
+                                }
+                                true
+                            }
+                            Key.Spacebar -> {
+                                if (selection.inSelectionMode) {
+                                    selection.toggle(node.deck.id)
+                                } else if (active is PanesFocusTarget.Child) {
+                                    if (layoutSnapshot.maxVisiblePanes == 1) {
+                                        while (selectedPath.size > active.level) selectedPath.removeAt(selectedPath.lastIndex)
+                                        selectedPath.add(node.deck.id)
+                                        val nextLevel = active.level + 1
+                                        val nextChildren = liveChildrenOf(node.deck.id)
+                                        panesFocus = if (nextChildren.isNotEmpty()) {
+                                            PanesFocusTarget.Child(nextLevel, nextChildren.first().deck.id)
+                                        } else {
+                                            PanesFocusTarget.Header(nextLevel, node.deck.id)
+                                        }
+                                    } else if (selectedPath.getOrNull(active.level) == node.deck.id) {
+                                        while (selectedPath.size > active.level) selectedPath.removeAt(selectedPath.lastIndex)
+                                    } else {
+                                        while (selectedPath.size > active.level) selectedPath.removeAt(selectedPath.lastIndex)
+                                        selectedPath.add(node.deck.id)
+                                    }
+                                } else if (node.cards.isNotEmpty()) {
+                                    viewModel.pushPaneAfter("deckList", PaneDestination.StudyModeSelection(node.deck.id, null))
+                                }
+                                true
+                            }
+                            Key.E -> {
+                                if (isDeck) navController.navigate(viewModel.deckEditRoute(node.deck.id))
+                                else setToEdit = node
+                                true
+                            }
+                            Key.P -> { viewModel.toggleDeckPinned(node.deck); true }
+                            Key.D, Key.Delete -> { deckToDelete = node; true }
+                            Key.S -> { deckForCreateSetOptions = node; true }
+                            Key.C -> {
+                                if (node.cards.isNotEmpty()) {
+                                    viewModel.requestCreateSession(node, viewModel.lastStudyCategory.value)
+                                }
+                                true
+                            }
+                            Key.M -> {
+                                openOverflowKey = when (active) {
+                                    is PanesFocusTarget.Header -> "header-${active.level}-${node.deck.id}"
+                                    is PanesFocusTarget.Child -> "child-${active.level}-${node.deck.id}"
+                                    is PanesFocusTarget.Session -> null
+                                }
+                                true
+                            }
+                            Key.X -> {
+                                if (selection.inSelectionMode) selection.toggle(node.deck.id)
+                                else selection.enterWith(node.deck.id)
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                    is PanesFocusTarget.Session -> {
+                        val session = latestSortedSessions.value[active.ownerDeckId]?.find { it.id == active.sessionId }
+                            ?: return@handler false
+                        val deckName = latestDeckById.value[active.ownerDeckId]?.deck?.name.orEmpty()
+                        val sessionKey = "session-${session.id}"
+                        when (event.key) {
+                            Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                                if (selection.inSelectionMode) selection.toggle(sessionKey)
+                                else {
+                                    pendingResume = session
+                                    viewModel.resumeStudySession(session)
+                                }
+                                true
+                            }
+                            Key.E -> { sessionToRename = session; true }
+                            Key.P -> { triggerPinSession(session, deckName); true }
+                            Key.D, Key.Delete -> { sessionToDelete = session; true }
+                            Key.R -> { sessionToRestart = session; true }
+                            Key.C -> { viewModel.copySession(session); true }
+                            Key.I -> { sessionForDetails = session; true }
+                            Key.M -> { openSessionMenuId = session.id; true }
+                            Key.X -> {
+                                if (selection.inSelectionMode) selection.toggle(sessionKey)
+                                else selection.enterWith(sessionKey)
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                }
+            }
+            )
+        }
+        onDispose {
+            keyDispatcher?.unregister(owner)
+        }
+    }
+
+    // Hoisted dialogs for deck, set, and session actions across all panes.
+    deckToDelete?.let { target ->
+        val isDeck = target.deck.parentDeckId == null
+        ConfirmationDialog(
+            title = getText(if (isDeck) R.string.delete_deck_question else R.string.delete_set_question),
+            text = stringResource(
+                if (isDeck) R.string.delete_deck_confirm else R.string.delete_set_confirm,
+                target.deck.name
+            ),
+            icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
+            confirmButtonText = getText(R.string.delete),
+            confirmButtonColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            onConfirm = {
+                val deletedMessage = getText(context, if (isDeck) R.string.deck_deleted else R.string.set_deleted)
+                val undoLabel = getText(context, R.string.undo)
+                viewModel.deleteDeck(target.deck.id) { snapshotDecks, snapshotCards ->
+                    snackbarScope.launch {
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val result = snackbarHostState.showSnackbar(
+                            message = deletedMessage,
+                            actionLabel = undoLabel,
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.restoreDeletedDeck(snapshotDecks, snapshotCards)
+                        }
+                    }
+                }
+                deckToDelete = null
+            },
+            onDismiss = { deckToDelete = null },
+            onBackupData = onBackupData
+        )
+    }
+
+    deckForCreateSetOptions?.let { target ->
+        CreateSetOptionsDialog(
+            onSelect = { action ->
+                deckForCreateSetOptions = null
+                setCreationRequest = target to action
+            },
+            onDismiss = { deckForCreateSetOptions = null }
+        )
+    }
+
+    setCreationRequest?.let { (parentDeck, action) ->
+        SetCreationDialogHost(
+            parentDeck = parentDeck,
+            action = action,
+            viewModel = viewModel,
+            onDismiss = { setCreationRequest = null },
+            snackbarHostState = snackbarHostState,
+            onBackupData = onBackupData
+        )
+    }
+
+    setToEdit?.let { target ->
+        val parentDeck = allDecks.find { it.deck.id == target.deck.parentDeckId }
+        if (parentDeck != null) {
+            ManualSetEditorDialog(
+                navController = navController,
+                parentDeck = parentDeck,
+                setForEditing = target,
+                viewModel = viewModel,
+                onDismiss = { setToEdit = null }
+            )
+        } else {
+            setToEdit = null
+        }
+    }
+
+    sessionForDetails?.let { session -> SessionInfoDialog(session = session, onDismiss = { sessionForDetails = null }) }
+
+    sessionToRestart?.let { session ->
+        ConfirmationDialog(
+            title = getText(R.string.restart_session_title),
+            text = getText(R.string.restart_session_desc),
+            onConfirm = {
+                val reset = viewModel.restartSession(session)
+                sessionToRestart = null
+                pendingResume = reset
+                viewModel.resumeStudySession(reset)
+            },
+            onDismiss = { sessionToRestart = null }
+        )
+    }
+
+    sessionToDelete?.let { session ->
+        ConfirmationDialog(
+            title = getText(R.string.delete_session_title),
+            text = getText(R.string.delete_session_desc),
+            onConfirm = {
+                val deletedMessage = getText(context, R.string.session_deleted)
+                val undoLabel = getText(context, R.string.undo)
+                viewModel.deleteSession(session)
+                snackbarScope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = deletedMessage,
+                        actionLabel = undoLabel,
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.restoreDeletedSession(session)
+                    }
+                }
+                sessionToDelete = null
+            },
+            onDismiss = { sessionToDelete = null },
+            onBackupData = onBackupData
+        )
+    }
+
+    sessionToRename?.let { session ->
+        RenameDialog(
+            title = getText(R.string.rename_session_title),
+            currentName = session.name,
+            onDismiss = { sessionToRename = null },
+            onConfirm = { newName -> sessionToRename = null; viewModel.renameSession(session, newName) }
+        )
+    }
+
+    sessionToPin?.let { (session, deckName) ->
+        PinNamingDialog(
+            defaultName = defaultSessionPinName(context, session.mode, deckName),
+            onDismiss = { sessionToPin = null },
+            onConfirm = { name -> sessionToPin = null; viewModel.pinSession(session, name) }
+        )
     }
 
     val pathDecks = selectedPath.mapNotNull { deckById[it]?.deck }
@@ -637,6 +1161,9 @@ internal fun DeckHierarchyColumns(
                 deckTileWidth = dimensions.deckTileWidth,
                 isCompactWidth = windowWidthSizeClass == WindowWidthSizeClass.Compact
             )
+            val liveVisibleLevels = computeVisibleTreePaneLevels(1 + selectedPath.size, maxVisiblePanes)
+            layoutSnapshot.maxVisiblePanes = maxVisiblePanes
+            layoutSnapshot.visibleLevels = liveVisibleLevels
 
             if (maxVisiblePanes == 1) {
                 // Compact: single pane at full width with directional slide+fade transitions.
@@ -663,22 +1190,15 @@ internal fun DeckHierarchyColumns(
                     },
                     label = "compactTreePanesTransition"
                 ) { pathSnapshot ->
+                    val activeLevel = pathSnapshot.size
                     val activeId = pathSnapshot.lastOrNull()
                     val activeNode = activeId?.let { deckById[it] }
-                    val compactAnchorSessionId = if (sessionCoachTipController != null && activeId != null) {
-                        val nodeSessions = allSessions.filter { it.deckId == activeId }
-                        if (nodeSessions.isNotEmpty()) {
-                            sortTreeSessions(
-                                sessions = nodeSessions,
-                                mode = treeSessionSortMode,
-                                direction = treeSessionSortDirection,
-                                showPinnedFirst = treeShowPinnedSessionsFirst,
-                                modeLabelFor = { it.asString(context) },
-                                categoryLabelFor = { it.asString(context) }
-                            ).firstOrNull()?.id
-                        } else null
+                    val nodeSessions = activeId?.let { sortedSessionsByDeck[it].orEmpty() }.orEmpty()
+                    val compactAnchorSessionId = if (sessionCoachTipController != null) {
+                        nodeSessions.firstOrNull()?.id
                     } else null
                     TreeColumn(
+                        level = activeLevel,
                         node = activeNode,
                         children = childrenOf(activeNode?.deck?.id),
                         selectedChildId = null,
@@ -686,15 +1206,27 @@ internal fun DeckHierarchyColumns(
                         savedScrollPosition = savedScrollPositions[activeNode?.deck?.id],
                         onScrollPositionChanged = { idx, offset -> savedScrollPositions[activeNode?.deck?.id] = idx to offset },
                         allDecks = allDecks,
-                        allSessions = allSessions,
+                        sortedSessions = nodeSessions,
                         navController = navController,
                         viewModel = viewModel,
                         onSelectChild = { id -> selectedPath.add(id) },
+                        onNumberShortcut = { idx -> handleRootNumberShortcut(idx) },
                         selection = selection,
                         highlightedDeckId = highlightedDeckId,
-                        snackbarHostState = snackbarHostState,
-                        snackbarScope = snackbarScope,
-                        onBackupData = onBackupData,
+                        panesFocus = if (net.ericclark.studiare.LocalDockedSheetHasFocus.current) null else panesFocus,
+                        openOverflowKey = openOverflowKey,
+                        onOverflowKeyChange = { openOverflowKey = it },
+                        openSessionMenuId = openSessionMenuId,
+                        onSessionMenuIdChange = { openSessionMenuId = it },
+                        onEditSet = { setToEdit = it },
+                        onCreateSetRequest = { deckForCreateSetOptions = it },
+                        onDeleteDeckRequest = { deckToDelete = it },
+                        onResumeSession = { s -> pendingResume = s; viewModel.resumeStudySession(s) },
+                        onShowSessionDetails = { sessionForDetails = it },
+                        onRestartSessionRequest = { sessionToRestart = it },
+                        onDeleteSessionRequest = { sessionToDelete = it },
+                        onRenameSessionRequest = { sessionToRename = it },
+                        onPinSessionRequest = { s, name -> triggerPinSession(s, name) },
                         coachTipController = if (activeNode == null) coachTipController else null,
                         sessionCoachTipController = sessionCoachTipController,
                         anchorSessionId = compactAnchorSessionId
@@ -703,24 +1235,13 @@ internal fun DeckHierarchyColumns(
             } else {
                 // Medium/Expanded: Level 1 pinned on the left + trailing (maxVisiblePanes - 1)
                 // accessed levels on the right.
-                val totalLevels = 1 + selectedPath.size
-                val visibleLevels = computeVisibleTreePaneLevels(totalLevels, maxVisiblePanes)
+                val visibleLevels = liveVisibleLevels
                 val rightSlots = visibleLevels.drop(1).mapNotNull { level ->
                     selectedPath.getOrNull(level - 1)?.let { deckId -> level to deckId }
                 }
                 val wideAnchorSessionId = if (sessionCoachTipController != null) {
                     rightSlots.firstNotNullOfOrNull { (_, deckId) ->
-                        val nodeSessions = allSessions.filter { it.deckId == deckId }
-                        if (nodeSessions.isNotEmpty()) {
-                            sortTreeSessions(
-                                sessions = nodeSessions,
-                                mode = treeSessionSortMode,
-                                direction = treeSessionSortDirection,
-                                showPinnedFirst = treeShowPinnedSessionsFirst,
-                                modeLabelFor = { it.asString(context) },
-                                categoryLabelFor = { it.asString(context) }
-                            ).firstOrNull()?.id
-                        } else null
+                        sortedSessionsByDeck[deckId]?.firstOrNull()?.id
                     }
                 } else null
                 val visibleCount = 1 + rightSlots.size
@@ -751,6 +1272,7 @@ internal fun DeckHierarchyColumns(
                 ) {
                     // Pinned Level 1 (root deck list)
                     TreeColumn(
+                        level = 0,
                         node = null,
                         children = childrenOf(null),
                         selectedChildId = selectedPath.getOrNull(0),
@@ -758,18 +1280,30 @@ internal fun DeckHierarchyColumns(
                         savedScrollPosition = savedScrollPositions[null],
                         onScrollPositionChanged = { idx, offset -> savedScrollPositions[null] = idx to offset },
                         allDecks = allDecks,
-                        allSessions = allSessions,
+                        sortedSessions = emptyList(),
                         navController = navController,
                         viewModel = viewModel,
                         onSelectChild = { id ->
                             if (selectedPath.getOrNull(0) == id) selectedPath.clear()
                             else { selectedPath.clear(); selectedPath.add(id) }
                         },
+                        onNumberShortcut = { idx -> handleRootNumberShortcut(idx) },
                         selection = selection,
                         highlightedDeckId = highlightedDeckId,
-                        snackbarHostState = snackbarHostState,
-                        snackbarScope = snackbarScope,
-                        onBackupData = onBackupData,
+                        panesFocus = if (net.ericclark.studiare.LocalDockedSheetHasFocus.current) null else panesFocus,
+                        openOverflowKey = openOverflowKey,
+                        onOverflowKeyChange = { openOverflowKey = it },
+                        openSessionMenuId = openSessionMenuId,
+                        onSessionMenuIdChange = { openSessionMenuId = it },
+                        onEditSet = { setToEdit = it },
+                        onCreateSetRequest = { deckForCreateSetOptions = it },
+                        onDeleteDeckRequest = { deckToDelete = it },
+                        onResumeSession = { s -> pendingResume = s; viewModel.resumeStudySession(s) },
+                        onShowSessionDetails = { sessionForDetails = it },
+                        onRestartSessionRequest = { sessionToRestart = it },
+                        onDeleteSessionRequest = { sessionToDelete = it },
+                        onRenameSessionRequest = { sessionToRename = it },
+                        onPinSessionRequest = { s, name -> triggerPinSession(s, name) },
                         coachTipController = coachTipController
                     )
 
@@ -817,6 +1351,7 @@ internal fun DeckHierarchyColumns(
                                 Row(modifier = Modifier.fillMaxHeight()) {
                                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                     TreeColumn(
+                                        level = level,
                                         node = node,
                                         children = childrenOf(node.deck.id),
                                         selectedChildId = selectedPath.getOrNull(level),
@@ -824,7 +1359,7 @@ internal fun DeckHierarchyColumns(
                                         savedScrollPosition = savedScrollPositions[node.deck.id],
                                         onScrollPositionChanged = { idx, offset -> savedScrollPositions[node.deck.id] = idx to offset },
                                         allDecks = allDecks,
-                                        allSessions = allSessions,
+                                        sortedSessions = sortedSessionsByDeck[node.deck.id].orEmpty(),
                                         navController = navController,
                                         viewModel = viewModel,
                                         onSelectChild = { id ->
@@ -835,11 +1370,23 @@ internal fun DeckHierarchyColumns(
                                                 selectedPath.add(id)
                                             }
                                         },
+                                        onNumberShortcut = { idx -> handleRootNumberShortcut(idx) },
                                         selection = selection,
                                         highlightedDeckId = highlightedDeckId,
-                                        snackbarHostState = snackbarHostState,
-                                        snackbarScope = snackbarScope,
-                                        onBackupData = onBackupData,
+                                        panesFocus = if (net.ericclark.studiare.LocalDockedSheetHasFocus.current) null else panesFocus,
+                                        openOverflowKey = openOverflowKey,
+                                        onOverflowKeyChange = { openOverflowKey = it },
+                                        openSessionMenuId = openSessionMenuId,
+                                        onSessionMenuIdChange = { openSessionMenuId = it },
+                                        onEditSet = { setToEdit = it },
+                                        onCreateSetRequest = { deckForCreateSetOptions = it },
+                                        onDeleteDeckRequest = { deckToDelete = it },
+                                        onResumeSession = { s -> pendingResume = s; viewModel.resumeStudySession(s) },
+                                        onShowSessionDetails = { sessionForDetails = it },
+                                        onRestartSessionRequest = { sessionToRestart = it },
+                                        onDeleteSessionRequest = { sessionToDelete = it },
+                                        onRenameSessionRequest = { sessionToRename = it },
+                                        onPinSessionRequest = { s, name -> triggerPinSession(s, name) },
                                         sessionCoachTipController = sessionCoachTipController,
                                         anchorSessionId = wideAnchorSessionId
                                     )
@@ -861,6 +1408,7 @@ internal fun DeckHierarchyColumns(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TreeColumn(
+    level: Int,
     node: DeckWithCards?,
     children: List<DeckWithCards>,
     selectedChildId: String?,
@@ -868,15 +1416,27 @@ internal fun TreeColumn(
     savedScrollPosition: Pair<Int, Int>? = null,
     onScrollPositionChanged: (Int, Int) -> Unit = { _, _ -> },
     allDecks: List<DeckWithCards>,
-    allSessions: List<ActiveSession>,
+    sortedSessions: List<ActiveSession>,
     navController: NavController,
     viewModel: net.ericclark.studiare.FlashcardViewModel,
     onSelectChild: (String) -> Unit,
+    onNumberShortcut: (Int) -> Unit = {},
     selection: SelectionController,
     highlightedDeckId: String? = null,
-    snackbarHostState: SnackbarHostState,
-    snackbarScope: CoroutineScope = rememberCoroutineScope(),
-    onBackupData: () -> Unit,
+    panesFocus: PanesFocusTarget? = null,
+    openOverflowKey: String? = null,
+    onOverflowKeyChange: (String?) -> Unit = {},
+    openSessionMenuId: String? = null,
+    onSessionMenuIdChange: (String?) -> Unit = {},
+    onEditSet: (DeckWithCards) -> Unit = {},
+    onCreateSetRequest: (DeckWithCards) -> Unit = {},
+    onDeleteDeckRequest: (DeckWithCards) -> Unit = {},
+    onResumeSession: (ActiveSession) -> Unit = {},
+    onShowSessionDetails: (ActiveSession) -> Unit = {},
+    onRestartSessionRequest: (ActiveSession) -> Unit = {},
+    onDeleteSessionRequest: (ActiveSession) -> Unit = {},
+    onRenameSessionRequest: (ActiveSession) -> Unit = {},
+    onPinSessionRequest: (ActiveSession, String) -> Unit = { _, _ -> },
     coachTipController: CoachTipController? = null,
     sessionCoachTipController: CoachTipController? = null,
     anchorSessionId: String? = null
@@ -902,29 +1462,36 @@ internal fun TreeColumn(
             if (ancestorIdx >= 0) listState.animateScrollToItem(ancestorIdx)
         }
     }
+
+    val focusedChildDeckId = (panesFocus as? PanesFocusTarget.Child)
+        ?.takeIf { it.level == level }
+        ?.deckId
+    LaunchedEffect(focusedChildDeckId, children) {
+        val targetId = focusedChildDeckId ?: return@LaunchedEffect
+        val idx = children.indexOfFirst { it.deck.id == targetId }
+        if (idx >= 0) {
+            val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+            if (!visible) {
+                if (reducedMotion) listState.scrollToItem(idx)
+                else listState.animateScrollToItem(idx)
+            }
+        }
+    }
+
+    val isHeaderKeyboardFocused = node != null &&
+        panesFocus is PanesFocusTarget.Header &&
+        panesFocus.level == level &&
+        panesFocus.deckId == node.deck.id
+    val focusedSessionId = (panesFocus as? PanesFocusTarget.Session)
+        ?.takeIf { it.level == level && node != null && it.ownerDeckId == node.deck.id }
+        ?.sessionId
+
     Column(modifier = Modifier.width(width).fillMaxHeight()) {
         if (node != null) {
-            var showHeaderOverflow by remember(node.deck.id) { mutableStateOf(false) }
-            var showHeaderDeleteConfirm by remember(node.deck.id) { mutableStateOf(false) }
-            var showHeaderCreateSetOptions by remember(node.deck.id) { mutableStateOf(false) }
-            var headerSetCreationAction by remember(node.deck.id) { mutableStateOf<SetCreationAction?>(null) }
-
-            TreeDeckActionDialogs(
-                deckWithCards = node,
-                viewModel = viewModel,
-                snackbarHostState = snackbarHostState,
-                snackbarScope = snackbarScope,
-                onBackupData = onBackupData,
-                showDeleteConfirm = showHeaderDeleteConfirm,
-                onDismissDeleteConfirm = { showHeaderDeleteConfirm = false },
-                showCreateSetOptions = showHeaderCreateSetOptions,
-                onSelectCreateSetAction = { showHeaderCreateSetOptions = false; headerSetCreationAction = it },
-                onDismissCreateSetOptions = { showHeaderCreateSetOptions = false },
-                setCreationAction = headerSetCreationAction,
-                onDismissSetCreationAction = { headerSetCreationAction = null }
-            )
-
+            val headerOverflowKey = "header-$level-${node.deck.id}"
+            val showHeaderOverflow = openOverflowKey == headerOverflowKey
             val isHeaderSelected = selection.isSelected(node.deck.id)
+            val headerShape = RoundedCornerShape(dimensions.cornerRadiusSmall)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -932,7 +1499,7 @@ internal fun TreeColumn(
             ) {
                 SelectableTileOverlay(
                     selected = isHeaderSelected,
-                    shape = RoundedCornerShape(dimensions.cornerRadiusSmall),
+                    shape = headerShape,
                     showBadge = false,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -941,8 +1508,16 @@ internal fun TreeColumn(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(dimensions.cornerRadiusSmall))
-                            .onRightClick { showHeaderOverflow = true }
+                            .let { m ->
+                                if (isHeaderKeyboardFocused) {
+                                    m.border(3.dp, MaterialTheme.colorScheme.primary, headerShape)
+                                        .withShortcut(Key.P, "P", showBadge = false) { viewModel.toggleDeckPinned(node.deck) }
+                                        .withShortcut(Key.D, "D", showBadge = false) { onDeleteDeckRequest(node) }
+                                        .withShortcut(Key.S, "S", showBadge = false) { onCreateSetRequest(node) }
+                                } else m
+                            }
+                            .clip(headerShape)
+                            .onRightClick { onOverflowKeyChange(headerOverflowKey) }
                             .combinedClickable(
                                 onClick = {
                                     if (selection.inSelectionMode) selection.toggle(node.deck.id)
@@ -978,18 +1553,26 @@ internal fun TreeColumn(
                         Box {
                             TooltipIconButton(
                                 description = getText(R.string.options_more),
-                                onClick = { showHeaderOverflow = true },
-                                modifier = Modifier.size(48.dp)
+                                onClick = { onOverflowKeyChange(headerOverflowKey) },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .let { m ->
+                                        if (isHeaderKeyboardFocused) {
+                                            m.withShortcut(Key.M, "M") { onOverflowKeyChange(headerOverflowKey) }
+                                        } else m
+                                    }
                             ) {
                                 Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.options_more))
                             }
                             TreeDeckOverflowDropdown(
                                 deckWithCards = node,
+                                navController = navController,
                                 viewModel = viewModel,
                                 expanded = showHeaderOverflow,
-                                onDismissRequest = { showHeaderOverflow = false },
-                                onCreateSet = { showHeaderOverflow = false; showHeaderCreateSetOptions = true },
-                                onDelete = { showHeaderOverflow = false; showHeaderDeleteConfirm = true }
+                                onDismissRequest = { onOverflowKeyChange(null) },
+                                onEditSet = { onEditSet(node) },
+                                onCreateSet = { onOverflowKeyChange(null); onCreateSetRequest(node) },
+                                onDelete = { onOverflowKeyChange(null); onDeleteDeckRequest(node) }
                             )
                         }
                     }
@@ -997,14 +1580,21 @@ internal fun TreeColumn(
             }
             TreeNodeDetail(
                 node = node,
-                allDecks = allDecks,
-                allSessions = allSessions,
+                deckSessions = sortedSessions,
                 navController = navController,
                 viewModel = viewModel,
                 selection = selection,
-                snackbarHostState = snackbarHostState,
-                snackbarScope = snackbarScope,
-                onBackupData = onBackupData,
+                isHeaderKeyboardFocused = isHeaderKeyboardFocused,
+                focusedSessionId = focusedSessionId,
+                openSessionMenuId = openSessionMenuId,
+                onSessionMenuIdChange = onSessionMenuIdChange,
+                onEditSet = { onEditSet(node) },
+                onResumeSession = onResumeSession,
+                onShowSessionDetails = onShowSessionDetails,
+                onRestartSessionRequest = onRestartSessionRequest,
+                onDeleteSessionRequest = onDeleteSessionRequest,
+                onRenameSessionRequest = onRenameSessionRequest,
+                onPinSessionRequest = { s -> onPinSessionRequest(s, node.deck.name) },
                 sessionCoachTipController = sessionCoachTipController,
                 anchorSessionId = anchorSessionId
             )
@@ -1026,13 +1616,17 @@ internal fun TreeColumn(
                 }
             } else {
                 itemsIndexed(children, key = { _, c -> c.deck.id }) { index, child ->
+                    val childOverflowKey = "child-$level-${child.deck.id}"
                     TreeChildRow(
                         deckWithCards = child,
                         allDecks = allDecks,
+                        navController = navController,
                         viewModel = viewModel,
                         isSelected = child.deck.id == selectedChildId,
+                        isKeyboardFocused = focusedChildDeckId == child.deck.id,
                         onClick = { onSelectChild(child.deck.id) },
-                        // 1-9 open the root deck list's items, matching the grid's own shortcuts;
+                        onNumberShortcut = { onNumberShortcut(index) },
+                        // 1-9 focus/open the root deck list's items, matching the grid's own shortcuts;
                         // deeper columns don't reuse the same keys.
                         shortcutIndex = if (node == null) index else -1,
                         modifier = if (reducedMotion) {
@@ -1049,9 +1643,11 @@ internal fun TreeColumn(
                         onToggleSelect = { selection.toggle(child.deck.id) },
                         onLongClick = { selection.enterWith(child.deck.id) },
                         highlightedDeckId = highlightedDeckId,
-                        snackbarHostState = snackbarHostState,
-                        snackbarScope = snackbarScope,
-                        onBackupData = onBackupData,
+                        overflowExpanded = openOverflowKey == childOverflowKey,
+                        onOverflowExpandedChange = { open -> onOverflowKeyChange(if (open) childOverflowKey else null) },
+                        onEditSet = { onEditSet(child) },
+                        onCreateSetRequest = { onCreateSetRequest(child) },
+                        onDeleteDeckRequest = { onDeleteDeckRequest(child) },
                         coachTipController = if (node == null && index == 0) coachTipController else null
                     )
                 }
@@ -1060,103 +1656,41 @@ internal fun TreeColumn(
     }
 }
 
-/** Action buttons, saved sessions and their dialogs for whichever node a column's header represents. */
+/** Action buttons and saved sessions for whichever node a column's header represents. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TreeNodeDetail(
     node: DeckWithCards,
-    allDecks: List<DeckWithCards>,
-    allSessions: List<ActiveSession>,
+    deckSessions: List<ActiveSession>,
     navController: NavController,
     viewModel: net.ericclark.studiare.FlashcardViewModel,
     selection: SelectionController,
-    snackbarHostState: SnackbarHostState,
-    snackbarScope: CoroutineScope = rememberCoroutineScope(),
-    onBackupData: () -> Unit,
+    isHeaderKeyboardFocused: Boolean = false,
+    focusedSessionId: String? = null,
+    openSessionMenuId: String? = null,
+    onSessionMenuIdChange: (String?) -> Unit = {},
+    onEditSet: () -> Unit = {},
+    onResumeSession: (ActiveSession) -> Unit = {},
+    onShowSessionDetails: (ActiveSession) -> Unit = {},
+    onRestartSessionRequest: (ActiveSession) -> Unit = {},
+    onDeleteSessionRequest: (ActiveSession) -> Unit = {},
+    onRenameSessionRequest: (ActiveSession) -> Unit = {},
+    onPinSessionRequest: (ActiveSession) -> Unit = {},
     sessionCoachTipController: CoachTipController? = null,
     anchorSessionId: String? = null
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var showNewSessionDialog by remember(node.deck.id) { mutableStateOf(false) }
-    var showSetEditor by remember(node.deck.id) { mutableStateOf(false) }
-    var pendingResume by remember(node.deck.id) { mutableStateOf<ActiveSession?>(null) }
-    var sessionMenuId by remember(node.deck.id) { mutableStateOf<String?>(null) }
-    var sessionToRestart by remember(node.deck.id) { mutableStateOf<ActiveSession?>(null) }
-    var sessionForDetails by remember(node.deck.id) { mutableStateOf<ActiveSession?>(null) }
-    var sessionToDelete by remember(node.deck.id) { mutableStateOf<ActiveSession?>(null) }
-
-    val activeStudyState = viewModel.studyState
-    LaunchedEffect(activeStudyState?.sessionId, pendingResume) {
-        val pending = pendingResume
-        if (pending != null && activeStudyState?.sessionId == pending.id) {
-            navController.navigate(studyRouteFor(pending.mode))
-            pendingResume = null
+    val reducedMotion = LocalReducedMotion.current
+    val sessionRowState = rememberLazyListState()
+    LaunchedEffect(focusedSessionId, deckSessions) {
+        val targetId = focusedSessionId ?: return@LaunchedEffect
+        val idx = deckSessions.indexOfFirst { it.id == targetId }
+        if (idx >= 0) {
+            if (reducedMotion) sessionRowState.scrollToItem(idx)
+            else sessionRowState.animateScrollToItem(idx)
         }
     }
 
     val isDeck = node.deck.parentDeckId == null
-    val deckSessions = rememberSortedTreeSessions(
-        sessions = remember(allSessions, node.deck.id) { allSessions.filter { it.deckId == node.deck.id } },
-        viewModel = viewModel
-    )
-
-    sessionForDetails?.let { session -> SessionInfoDialog(session = session, onDismiss = { sessionForDetails = null }) }
-    sessionToRestart?.let { session ->
-        ConfirmationDialog(
-            title = getText(R.string.restart_session_title),
-            text = getText(R.string.restart_session_desc),
-            onConfirm = {
-                val reset = viewModel.restartSession(session)
-                sessionToRestart = null
-                pendingResume = reset
-                viewModel.resumeStudySession(reset)
-            },
-            onDismiss = { sessionToRestart = null }
-        )
-    }
-    sessionToDelete?.let { session ->
-        ConfirmationDialog(
-            title = getText(R.string.delete_session_title),
-            text = getText(R.string.delete_session_desc),
-            onConfirm = {
-                val deletedMessage = getText(context, R.string.session_deleted)
-                val undoLabel = getText(context, R.string.undo)
-                viewModel.deleteSession(session)
-                snackbarScope.launch {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    val result = snackbarHostState.showSnackbar(
-                        message = deletedMessage,
-                        actionLabel = undoLabel,
-                        duration = SnackbarDuration.Short
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        viewModel.restoreDeletedSession(session)
-                    }
-                }
-                sessionToDelete = null
-            },
-            onDismiss = { sessionToDelete = null },
-            onBackupData = onBackupData
-        )
-    }
-    if (showSetEditor) {
-        val parentDeck = allDecks.find { it.deck.id == node.deck.parentDeckId }
-        if (parentDeck != null) {
-            ManualSetEditorDialog(
-                navController = navController,
-                parentDeck = parentDeck,
-                setForEditing = node,
-                viewModel = viewModel,
-                onDismiss = { showSetEditor = false }
-            )
-        }
-    }
-    LaunchedEffect(showNewSessionDialog) {
-        if (!showNewSessionDialog) return@LaunchedEffect
-        // Falls back to the same last-used category the Study Hub's own FAB defaults to.
-        viewModel.requestCreateSession(node, viewModel.lastStudyCategory.value)
-        showNewSessionDialog = false
-    }
 
     // Always show the action row so empty sets can still be edited to add cards; Study & New
     // Session are disabled whenever a deck or set has 0 cards.
@@ -1167,38 +1701,56 @@ internal fun TreeNodeDetail(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         itemVerticalAlignment = Alignment.CenterVertically
     ) {
-        ReversedActionButton(Icons.Default.Edit, getText(R.string.edit)) {
-            if (isDeck) navController.navigate(viewModel.deckEditRoute(node.deck.id)) else showSetEditor = true
+        val editAction = {
+            if (isDeck) navController.navigate(viewModel.deckEditRoute(node.deck.id)) else onEditSet()
         }
-        val latestSession = deckSessions.maxByOrNull { it.lastAccessed }
-        StudySplitButton(
-            onStudyMain = {
-                viewModel.pushPaneAfter(
-                    "deckList",
-                    net.ericclark.studiare.PaneDestination.StudyModeSelection(node.deck.id, null)
-                )
+        ReversedActionButton(
+            icon = Icons.Default.Edit,
+            text = getText(R.string.edit),
+            modifier = Modifier.let { m ->
+                if (isHeaderKeyboardFocused) m.withShortcut(Key.E, "E") { editAction() } else m
             },
-            onResumeSession = latestSession?.let { session ->
-                { pendingResume = session; viewModel.resumeStudySession(session) }
-            },
-            onRestartSession = latestSession?.let { session ->
-                { sessionToRestart = session }
-            },
-            onCreateSession = null,
-            enabled = node.cards.isNotEmpty()
+            onClick = editAction
         )
+        val latestSession = deckSessions.maxByOrNull { it.lastAccessed }
+        val studyAction = {
+            viewModel.pushPaneAfter(
+                "deckList",
+                PaneDestination.StudyModeSelection(node.deck.id, null)
+            )
+        }
+        StudySplitButton(
+            onStudyMain = studyAction,
+            onResumeSession = latestSession?.let { session -> { onResumeSession(session) } },
+            onRestartSession = latestSession?.let { session -> { onRestartSessionRequest(session) } },
+            onCreateSession = null,
+            enabled = node.cards.isNotEmpty(),
+            modifier = Modifier.let { m ->
+                if (isHeaderKeyboardFocused && node.cards.isNotEmpty()) {
+                    m.withShortcut(Key.Enter, "↵") { studyAction() }
+                } else m
+            }
+        )
+        val newSessionAction = {
+            viewModel.requestCreateSession(node, viewModel.lastStudyCategory.value)
+        }
         ReversedActionButton(
             icon = Icons.Default.Add,
             text = getText(R.string.new_study_session),
-            enabled = node.cards.isNotEmpty()
-        ) {
-            showNewSessionDialog = true
-        }
+            enabled = node.cards.isNotEmpty(),
+            modifier = Modifier.let { m ->
+                if (isHeaderKeyboardFocused && node.cards.isNotEmpty()) {
+                    m.withShortcut(Key.C, "C") { newSessionAction() }
+                } else m
+            },
+            onClick = newSessionAction
+        )
     }
     Spacer(Modifier.height(8.dp))
 
     if (deckSessions.isNotEmpty()) {
         LazyRow(
+            state = sessionRowState,
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1209,12 +1761,15 @@ internal fun TreeNodeDetail(
                     deckName = node.deck.name,
                     viewModel = viewModel,
                     selection = selection,
-                    menuExpanded = sessionMenuId == session.id,
-                    onMenuExpandedChange = { open -> sessionMenuId = if (open) session.id else null },
-                    onResume = { pendingResume = session; viewModel.resumeStudySession(session) },
-                    onShowDetails = { sessionForDetails = session },
-                    onRestartRequest = { sessionToRestart = session },
-                    onDeleteRequest = { sessionToDelete = session },
+                    menuExpanded = openSessionMenuId == session.id,
+                    onMenuExpandedChange = { open -> onSessionMenuIdChange(if (open) session.id else null) },
+                    onResume = { onResumeSession(session) },
+                    onShowDetails = { onShowSessionDetails(session) },
+                    onRestartRequest = { onRestartSessionRequest(session) },
+                    onDeleteRequest = { onDeleteSessionRequest(session) },
+                    onRenameRequest = { onRenameSessionRequest(session) },
+                    onPinRequest = { onPinSessionRequest(session) },
+                    isKeyboardFocused = focusedSessionId == session.id,
                     coachTipController = if (anchorSessionId != null && session.id == anchorSessionId) sessionCoachTipController else null
                 )
             }
@@ -1223,95 +1778,36 @@ internal fun TreeNodeDetail(
     }
 }
 
-@Composable
-private fun TreeDeckActionDialogs(
-    deckWithCards: DeckWithCards,
-    viewModel: net.ericclark.studiare.FlashcardViewModel,
-    snackbarHostState: SnackbarHostState,
-    snackbarScope: CoroutineScope,
-    onBackupData: () -> Unit,
-    showDeleteConfirm: Boolean,
-    onDismissDeleteConfirm: () -> Unit,
-    showCreateSetOptions: Boolean,
-    onSelectCreateSetAction: (SetCreationAction) -> Unit,
-    onDismissCreateSetOptions: () -> Unit,
-    setCreationAction: SetCreationAction?,
-    onDismissSetCreationAction: () -> Unit
-) {
-    val isDeck = deckWithCards.deck.parentDeckId == null
-    val context = androidx.compose.ui.platform.LocalContext.current
-
-    fun deleteDeckWithUndo() {
-        val deletedMessage = getText(context, if (isDeck) R.string.deck_deleted else R.string.set_deleted)
-        val undoLabel = getText(context, R.string.undo)
-        viewModel.deleteDeck(deckWithCards.deck.id) { snapshotDecks, snapshotCards ->
-            snackbarScope.launch {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                val result = snackbarHostState.showSnackbar(
-                    message = deletedMessage,
-                    actionLabel = undoLabel,
-                    duration = SnackbarDuration.Short
-                )
-                if (result == SnackbarResult.ActionPerformed) {
-                    viewModel.restoreDeletedDeck(snapshotDecks, snapshotCards)
-                }
-            }
-        }
-    }
-
-    if (showDeleteConfirm) {
-        ConfirmationDialog(
-            title = getText(if (isDeck) R.string.delete_deck_question else R.string.delete_set_question),
-            text = stringResource(
-                if (isDeck) R.string.delete_deck_confirm else R.string.delete_set_confirm,
-                deckWithCards.deck.name
-            ),
-            icon = { Icon(Icons.Default.DeleteForever, contentDescription = null) },
-            confirmButtonText = getText(R.string.delete),
-            confirmButtonColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-            onConfirm = { deleteDeckWithUndo(); onDismissDeleteConfirm() },
-            onDismiss = onDismissDeleteConfirm,
-            onBackupData = onBackupData
-        )
-    }
-    if (showCreateSetOptions) {
-        CreateSetOptionsDialog(
-            onSelect = onSelectCreateSetAction,
-            onDismiss = onDismissCreateSetOptions
-        )
-    }
-    SetCreationDialogHost(
-        parentDeck = deckWithCards,
-        action = setCreationAction,
-        viewModel = viewModel,
-        onDismiss = onDismissSetCreationAction,
-        snackbarHostState = snackbarHostState,
-        onBackupData = onBackupData
-    )
-}
-
 /**
  * Shared two-surface floating overflow menu for decks and sets in Panes mode (used by both
  * [TreeColumn]'s drilled-in header and [TreeChildRow]).
  */
 @Composable
-private fun TreeDeckOverflowDropdown(
+internal fun TreeDeckOverflowDropdown(
     deckWithCards: DeckWithCards,
+    navController: NavController,
     viewModel: net.ericclark.studiare.FlashcardViewModel,
     expanded: Boolean,
     onDismissRequest: () -> Unit,
+    onEditSet: () -> Unit,
     onCreateSet: () -> Unit,
     onDelete: () -> Unit
 ) {
     val isDeck = deckWithCards.deck.parentDeckId == null
+    val hasCards = deckWithCards.cards.isNotEmpty()
     val pinned = deckWithCards.deck.isPinned
     val pinTint by animateColorAsState(
         targetValue = if (pinned) MaterialTheme.colorScheme.primary else LocalContentColor.current,
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "panesPinTint"
+        label = "treeOverflowPinTint"
     )
-    // Rendered as two separate floating menu surfaces with a real gap between them (not a divider
-    // line) so the destructive actions read as visually distinct from "Create Set"/"Pin".
+    // Distinct tonal tier above the tree's `surfaceContainer` deck/set cards + subtle hairline
+    // border so floating menu surfaces never blend into the cards behind them.
+    val menuContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val menuBorder = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+
+    // Rendered as three separate floating menu surfaces with real gaps between them:
+    // (1) Quick actions (Study / New Session / Edit), (2) Organize (Create Set / Pin), (3) Delete.
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
@@ -1321,7 +1817,49 @@ private fun TreeDeckOverflowDropdown(
     ) {
         Surface(
             shape = MenuDefaults.shape,
-            color = MenuDefaults.containerColor,
+            color = menuContainerColor,
+            border = menuBorder,
+            tonalElevation = MenuDefaults.TonalElevation,
+            shadowElevation = MenuDefaults.ShadowElevation
+        ) {
+            Column {
+                DropdownMenuItem(
+                    text = { Text(getText(R.string.study)) },
+                    leadingIcon = { Icon(Icons.Default.PlayArrow, contentDescription = null) },
+                    enabled = hasCards,
+                    onClick = {
+                        onDismissRequest()
+                        viewModel.pushPaneAfter(
+                            "deckList",
+                            PaneDestination.StudyModeSelection(deckWithCards.deck.id, null)
+                        )
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(getText(R.string.new_study_session)) },
+                    leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    enabled = hasCards,
+                    onClick = {
+                        onDismissRequest()
+                        viewModel.requestCreateSession(deckWithCards, viewModel.lastStudyCategory.value)
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(getText(R.string.edit)) },
+                    leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                    onClick = {
+                        onDismissRequest()
+                        if (isDeck) navController.navigate(viewModel.deckEditRoute(deckWithCards.deck.id))
+                        else onEditSet()
+                    }
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Surface(
+            shape = MenuDefaults.shape,
+            color = menuContainerColor,
+            border = menuBorder,
             tonalElevation = MenuDefaults.TonalElevation,
             shadowElevation = MenuDefaults.ShadowElevation
         ) {
@@ -1358,7 +1896,8 @@ private fun TreeDeckOverflowDropdown(
         Spacer(Modifier.height(8.dp))
         Surface(
             shape = MenuDefaults.shape,
-            color = MenuDefaults.containerColor,
+            color = menuContainerColor,
+            border = menuBorder,
             tonalElevation = MenuDefaults.TonalElevation,
             shadowElevation = MenuDefaults.ShadowElevation
         ) {
@@ -1384,9 +1923,12 @@ private fun TreeDeckOverflowDropdown(
 internal fun TreeChildRow(
     deckWithCards: DeckWithCards,
     allDecks: List<DeckWithCards>,
+    navController: NavController,
     viewModel: net.ericclark.studiare.FlashcardViewModel,
     isSelected: Boolean,
+    isKeyboardFocused: Boolean = false,
     onClick: () -> Unit,
+    onNumberShortcut: () -> Unit = onClick,
     shortcutIndex: Int = -1,
     modifier: Modifier = Modifier,
     multiSelected: Boolean = false,
@@ -1394,31 +1936,13 @@ internal fun TreeChildRow(
     onToggleSelect: () -> Unit = {},
     onLongClick: () -> Unit = {},
     highlightedDeckId: String? = null,
-    snackbarHostState: SnackbarHostState,
-    snackbarScope: CoroutineScope = rememberCoroutineScope(),
-    onBackupData: () -> Unit,
+    overflowExpanded: Boolean = false,
+    onOverflowExpandedChange: (Boolean) -> Unit = {},
+    onEditSet: () -> Unit = {},
+    onCreateSetRequest: () -> Unit = {},
+    onDeleteDeckRequest: () -> Unit = {},
     coachTipController: CoachTipController? = null
 ) {
-    var showOverflow by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
-    var showCreateSetOptions by remember { mutableStateOf(false) }
-    var setCreationAction by remember { mutableStateOf<SetCreationAction?>(null) }
-
-    TreeDeckActionDialogs(
-        deckWithCards = deckWithCards,
-        viewModel = viewModel,
-        snackbarHostState = snackbarHostState,
-        snackbarScope = snackbarScope,
-        onBackupData = onBackupData,
-        showDeleteConfirm = showDeleteConfirm,
-        onDismissDeleteConfirm = { showDeleteConfirm = false },
-        showCreateSetOptions = showCreateSetOptions,
-        onSelectCreateSetAction = { showCreateSetOptions = false; setCreationAction = it },
-        onDismissCreateSetOptions = { showCreateSetOptions = false },
-        setCreationAction = setCreationAction,
-        onDismissSetCreationAction = { setCreationAction = null }
-    )
-
     val dimensions = LocalStudiareDimensions.current
     val cardShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
     val isRootRow = deckWithCards.deck.parentDeckId == null
@@ -1459,10 +1983,34 @@ internal fun TreeChildRow(
             .fillMaxWidth()
             .pressSquish(interactionSource, pressedScale = 0.98f)
             .let {
-                if (shortcutIndex in 0..8) it.withShortcut(keyMap[shortcutIndex], "${shortcutIndex + 1}") { onClick() } else it
+                if (shortcutIndex in 0..8) it.withShortcut(keyMap[shortcutIndex], "${shortcutIndex + 1}") { onNumberShortcut() } else it
+            }
+            .let { m ->
+                if (isKeyboardFocused) {
+                    m.border(3.dp, MaterialTheme.colorScheme.primary, cardShape)
+                        .withShortcut(Key.Enter, "↵", showBadge = deckWithCards.cards.isNotEmpty()) {
+                            if (deckWithCards.cards.isNotEmpty()) {
+                                viewModel.pushPaneAfter("deckList", PaneDestination.StudyModeSelection(deckWithCards.deck.id, null))
+                            } else {
+                                onClick()
+                            }
+                        }
+                        .withShortcut(Key.E, "E", showBadge = false) {
+                            if (isRootRow) navController.navigate(viewModel.deckEditRoute(deckWithCards.deck.id))
+                            else onEditSet()
+                        }
+                        .withShortcut(Key.P, "P", showBadge = false) { viewModel.toggleDeckPinned(deckWithCards.deck) }
+                        .withShortcut(Key.D, "D", showBadge = false) { onDeleteDeckRequest() }
+                        .withShortcut(Key.S, "S", showBadge = false) { onCreateSetRequest() }
+                        .withShortcut(Key.C, "C", showBadge = false) {
+                            if (deckWithCards.cards.isNotEmpty()) {
+                                viewModel.requestCreateSession(deckWithCards, viewModel.lastStudyCategory.value)
+                            }
+                        }
+                } else m
             }
             .clip(cardShape)
-            .onRightClick { showOverflow = true }
+            .onRightClick { onOverflowExpandedChange(true) }
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.foundation.LocalIndication.current,
@@ -1511,7 +2059,15 @@ internal fun TreeChildRow(
                     highlightShape = CircleShape,
                     highlightContainerAlpha = 0.4f
                 ) {
-                    TooltipIconButton(description = getText(R.string.options_more), onClick = { showOverflow = true }, modifier = Modifier.size(48.dp)) {
+                    TooltipIconButton(
+                        description = getText(R.string.options_more),
+                        onClick = { onOverflowExpandedChange(true) },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .let { m ->
+                                if (isKeyboardFocused) m.withShortcut(Key.M, "M") { onOverflowExpandedChange(true) } else m
+                            }
+                    ) {
                         Icon(
                             Icons.Default.MoreVert,
                             contentDescription = getText(R.string.options_more),
@@ -1521,17 +2077,27 @@ internal fun TreeChildRow(
                 }
                 TreeDeckOverflowDropdown(
                     deckWithCards = deckWithCards,
+                    navController = navController,
                     viewModel = viewModel,
-                    expanded = showOverflow,
-                    onDismissRequest = { showOverflow = false },
-                    onCreateSet = { showOverflow = false; showCreateSetOptions = true },
-                    onDelete = { showOverflow = false; showDeleteConfirm = true }
+                    expanded = overflowExpanded,
+                    onDismissRequest = { onOverflowExpandedChange(false) },
+                    onEditSet = onEditSet,
+                    onCreateSet = { onOverflowExpandedChange(false); onCreateSetRequest() },
+                    onDelete = { onOverflowExpandedChange(false); onDeleteDeckRequest() }
                 )
             }
             // Its own tappable target, independent of the row's own click (which toggles
             // selection while selectionMode is on) — the only way left to open a still-closed
             // column for a row while selecting, since the row itself can't do both at once.
-            TooltipIconButton(description = getText(R.string.open), onClick = onClick, modifier = Modifier.size(48.dp)) {
+            TooltipIconButton(
+                description = getText(R.string.open),
+                onClick = onClick,
+                modifier = Modifier
+                    .size(48.dp)
+                    .let { m ->
+                        if (isKeyboardFocused) m.withShortcut(Key.Spacebar, "Space") { onClick() } else m
+                    }
+            ) {
                 Icon(
                     Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = getText(R.string.open),

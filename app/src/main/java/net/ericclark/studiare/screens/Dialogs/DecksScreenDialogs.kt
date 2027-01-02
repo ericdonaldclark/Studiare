@@ -20,7 +20,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -88,7 +90,10 @@ fun ImportSelectionDialog(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(min = 280.dp, max = maxDialogHeight)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .heightIn(min = 280.dp, max = maxDialogHeight)
+                .dialogKeyboardNav(onDismiss = onDismiss)
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(dimensions.paddingLarge)) {
                 Text(
@@ -112,7 +117,15 @@ fun ImportSelectionDialog(
                             }
                         },
                         interactionSource = selectAllInteractionSource,
-                        modifier = Modifier.pressSquish(selectAllInteractionSource, 0.95f),
+                        modifier = Modifier
+                            .pressSquish(selectAllInteractionSource, 0.95f)
+                            .withShortcut(Key.A, "A") {
+                                if (areAllSelected) selectedImportIds.clear()
+                                else {
+                                    selectedImportIds.clear()
+                                    selectedImportIds.addAll(allDecks.map { it.id })
+                                }
+                            },
                         contentPadding = PaddingValues(horizontal = dimensions.paddingSmall, vertical = 4.dp),
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) {
@@ -213,12 +226,19 @@ fun ImportSelectionDialog(
                 }
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
                     Button(
                         onClick = { onConfirm(selectedImportIds.toSet(), selectedOverwriteIds.toSet()) },
                         enabled = selectedImportIds.isNotEmpty(),
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = if (selectedImportIds.isNotEmpty()) {
+                            Modifier.withShortcut(Key.I, "I") { onConfirm(selectedImportIds.toSet(), selectedOverwriteIds.toSet()) }
+                        } else Modifier
                     ) { Text(getText(R.string.import_selected)) }
                 }
             }
@@ -356,7 +376,9 @@ fun DuplicateWarningDialog(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .dialogKeyboardNav(onDismiss = onDismiss)
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
                 Text(getText(R.string.duplicates_found), style = MaterialTheme.typography.headlineSmall)
@@ -379,9 +401,21 @@ fun DuplicateWarningDialog(
                 }
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Column(horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxWidth()) {
-                    Button(onClick = onConfirmRemove, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.remove_and_save)) }
-                    TextButton(onClick = onConfirmSaveAnyway, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.save_anyway)) }
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                    Button(
+                        onClick = onConfirmRemove,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.R, "R") { onConfirmRemove() }
+                    ) { Text(getText(R.string.remove_and_save)) }
+                    TextButton(
+                        onClick = onConfirmSaveAnyway,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onConfirmSaveAnyway() }
+                    ) { Text(getText(R.string.save_anyway)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                 }
             }
         }

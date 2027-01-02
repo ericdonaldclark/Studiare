@@ -71,15 +71,17 @@ fun TooltipIconButton(
     val tooltipState = rememberTooltipState()
     val source = interactionSource ?: remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    LaunchedEffect(focused) {
-        if (focused) tooltipState.show() else tooltipState.dismiss()
+    val hintMode = LocalHintMode.current
+    LaunchedEffect(focused, hintMode) {
+        if (focused && !hintMode) tooltipState.show() else tooltipState.dismiss()
     }
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
             positioning = TooltipAnchorPosition.Below
         ),
-        tooltip = { PlainTooltip { Text(description) } },
-        state = tooltipState
+        tooltip = { if (!hintMode) PlainTooltip { Text(description) } },
+        state = tooltipState,
+        enableUserInput = !hintMode
     ) {
         IconButton(
             onClick = onClick,
@@ -108,15 +110,17 @@ fun TooltipFilledTonalIconButton(
     val tooltipState = rememberTooltipState()
     val source = interactionSource ?: remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
-    LaunchedEffect(focused) {
-        if (focused) tooltipState.show() else tooltipState.dismiss()
+    val hintMode = LocalHintMode.current
+    LaunchedEffect(focused, hintMode) {
+        if (focused && !hintMode) tooltipState.show() else tooltipState.dismiss()
     }
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(
             positioning = TooltipAnchorPosition.Below
         ),
-        tooltip = { PlainTooltip { Text(description) } },
-        state = tooltipState
+        tooltip = { if (!hintMode) PlainTooltip { Text(description) } },
+        state = tooltipState,
+        enableUserInput = !hintMode
     ) {
         FilledTonalIconButton(
             onClick = onClick,

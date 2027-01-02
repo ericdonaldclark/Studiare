@@ -9,6 +9,15 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -32,20 +41,32 @@ import androidx.navigation.NavController
 import kotlinx.coroutines.flow.first
 import net.ericclark.studiare.BuildConfig
 import net.ericclark.studiare.ConfirmationDialog
+import net.ericclark.studiare.DialogTracker
+import net.ericclark.studiare.EscapeKeyGuard
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.LocalNavAnimatedVisibilityScope
 import net.ericclark.studiare.R
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.autoFocusable
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.ActiveSession
+import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
+import net.ericclark.studiare.withCtrlShortcut
 import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.screens.Dialogs.studyRouteFor
+import net.ericclark.studiare.screens.UI_Components.PinNamingDialog
+import net.ericclark.studiare.screens.UI_Components.RenameDialog
 import net.ericclark.studiare.screens.UI_Components.SelectionAction
 import net.ericclark.studiare.screens.UI_Components.SelectionActionBar
 import net.ericclark.studiare.screens.UI_Components.SelectionCountTile
+import net.ericclark.studiare.screens.UI_Components.SessionInfoDialog
 import net.ericclark.studiare.screens.UI_Components.SessionTile
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.clearKeyboardFocusOnPointerDown
+import net.ericclark.studiare.screens.UI_Components.defaultSessionPinName
 import net.ericclark.studiare.screens.UI_Components.rememberSelectionController
+import net.ericclark.studiare.screens.UI_Components.stepVerticalListIndex
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,6 +117,14 @@ fun RecentsScreen(
     var showDeleteDialog by remember { mutableStateOf<ActiveSession?>(null) }
     var showBulkRestartDialog by remember { mutableStateOf<List<ActiveSession>?>(null) }
     var showBulkDeleteDialog by remember { mutableStateOf<List<ActiveSession>?>(null) }
+    var sessionForInfo by remember { mutableStateOf<ActiveSession?>(null) }
+    var sessionToRename by remember { mutableStateOf<ActiveSession?>(null) }
+    var sessionToPin by remember { mutableStateOf<Pair<ActiveSession, String>?>(null) }
+    var focusedSessionId by remember { mutableStateOf<String?>(null) }
+    var openMenuSessionId by remember { mutableStateOf<String?>(null) }
+    val focusRequester = remember { FocusRequester() }
+    val lazyListState = rememberLazyListState()
+    val reducedMotion = LocalReducedMotion.current
 
     // Multi-select (see the roadmap plan file's "App-wide multi-select" section).
     val selection = rememberSelectionController()
@@ -110,6 +139,45 @@ fun RecentsScreen(
     // Sort active sessions by the most recently accessed
     val sortedSessions = remember(activeSessions, showHidden) {
         activeSessions.filter { showHidden || !it.hiddenFromRecents }.sortedByDescending { it.lastAccessed }
+    }
+
+    LaunchedEffect(sortedSessions) {
+        val cur = focusedSessionId ?: return@LaunchedEffect
+        if (sortedSessions.none { it.id == cur }) focusedSessionId = null
+    }
+    LaunchedEffect(focusedSessionId, sortedSessions) {
+        val targetId = focusedSessionId ?: return@LaunchedEffect
+        val idx = sortedSessions.indexOfFirst { it.id == targetId }
+        if (idx >= 0) {
+            val isVisible = lazyListState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+            if (!isVisible) {
+                if (reducedMotion) lazyListState.scrollToItem(idx)
+                else lazyListState.animateScrollToItem(idx)
+            }
+        }
+    }
+
+    fun deckNameForSession(session: ActiveSession): String {
+        val deck = allDecks.find { it.deck.id == session.deckId }
+        return if (deck?.deck?.parentDeckId != null) {
+            allDecks.find { it.deck.id == deck.deck.parentDeckId }?.deck?.name ?: "Unknown Deck"
+        } else {
+            deck?.deck?.name ?: "Unknown Deck"
+        }
+    }
+
+    fun openSession(session: ActiveSession) {
+        pendingSessionId = session.id
+        pendingRoute = studyRouteFor(session.mode)
+        viewModel.resumeStudySession(session)
+    }
+
+    fun triggerPinSession(session: ActiveSession) {
+        when {
+            session.isPinned -> viewModel.unpinSession(session)
+            !session.name.isNullOrBlank() -> viewModel.pinSession(session, session.name)
+            else -> sessionToPin = session to deckNameForSession(session)
+        }
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -145,7 +213,10 @@ fun RecentsScreen(
                     if (hasHardwareKeyboard) {
                         TooltipIconButton(
                             description = getText(R.string.keyboard_shortcuts),
-                            onClick = { shortcutsSheetOpen = true }
+                            onClick = { shortcutsSheetOpen = !shortcutsSheetOpen },
+                            modifier = Modifier.withCtrlShortcut(Key.Slash, "Ctrl+/", id = "global.show_dialog") {
+                                shortcutsSheetOpen = !shortcutsSheetOpen
+                            }
                         ) {
                             Icon(Icons.Default.Keyboard, contentDescription = getText(R.string.keyboard_shortcuts))
                         }
@@ -258,6 +329,7 @@ fun RecentsScreen(
             onDismiss = { shortcutsSheetOpen = false },
             padding = padding
         ) { padding ->
+        val dockedSheetHasFocus = net.ericclark.studiare.LocalDockedSheetHasFocus.current
         // Gated on mainContentReady (see the comment above) so this screen's first composition
         // happens after, not during, the NavHost transition into it — a plain fade covers its
         // otherwise-abrupt appearance.
@@ -265,7 +337,91 @@ fun RecentsScreen(
             visible = mainContentReady,
             enter = fadeIn(),
             exit = ExitTransition.None,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .clearKeyboardFocusOnPointerDown {
+                    focusedSessionId = null
+                    openMenuSessionId = null
+                }
+                .autoFocusable(focusRequester)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (dockedSheetHasFocus || DialogTracker.openCount.intValue > 0) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+
+                    if (event.key == Key.Escape) {
+                        val handled = when {
+                            openMenuSessionId != null -> { openMenuSessionId = null; true }
+                            focusedSessionId != null -> { focusedSessionId = null; true }
+                            else -> false
+                        }
+                        if (handled) {
+                            EscapeKeyGuard.suppressNextKeyUp = true
+                            return@onPreviewKeyEvent true
+                        }
+                        return@onPreviewKeyEvent false
+                    }
+                    if (openMenuSessionId != null) return@onPreviewKeyEvent false
+
+                    if (event.key == Key.H && hasHiddenSessions) {
+                        showHidden = !showHidden
+                        return@onPreviewKeyEvent true
+                    }
+
+                    val navDir = when (event.key) {
+                        Key.DirectionUp -> TileNavDirection.UP
+                        Key.DirectionDown -> TileNavDirection.DOWN
+                        else -> null
+                    }
+                    if (navDir != null) {
+                        val currentIdx = focusedSessionId?.let { id -> sortedSessions.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+                        val firstVisible = lazyListState.firstVisibleItemIndex
+                        val nextIdx = stepVerticalListIndex(currentIdx, navDir, sortedSessions.size, firstVisible)
+                        if (nextIdx != null) focusedSessionId = sortedSessions[nextIdx].id
+                        return@onPreviewKeyEvent true
+                    }
+
+                    val digitIndex = when (event.key) {
+                        Key.One, Key.NumPad1 -> 0
+                        Key.Two, Key.NumPad2 -> 1
+                        Key.Three, Key.NumPad3 -> 2
+                        Key.Four, Key.NumPad4 -> 3
+                        Key.Five, Key.NumPad5 -> 4
+                        Key.Six, Key.NumPad6 -> 5
+                        Key.Seven, Key.NumPad7 -> 6
+                        Key.Eight, Key.NumPad8 -> 7
+                        Key.Nine, Key.NumPad9 -> 8
+                        else -> -1
+                    }
+                    if (digitIndex in sortedSessions.indices) {
+                        val picked = sortedSessions[digitIndex]
+                        if (focusedSessionId == picked.id) openSession(picked) else focusedSessionId = picked.id
+                        return@onPreviewKeyEvent true
+                    }
+
+                    val activeSession = focusedSessionId?.let { id -> sortedSessions.find { it.id == id } }
+                        ?: return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                            if (selection.inSelectionMode) selection.toggle(activeSession.id)
+                            else openSession(activeSession)
+                            true
+                        }
+                        Key.I -> { sessionForInfo = activeSession; true }
+                        Key.C -> { viewModel.copySession(activeSession); true }
+                        Key.R -> { showRestartDialog = activeSession; true }
+                        Key.E -> { sessionToRename = activeSession; true }
+                        Key.P -> { triggerPinSession(activeSession); true }
+                        Key.D, Key.Delete -> { showDeleteDialog = activeSession; true }
+                        Key.M -> { openMenuSessionId = activeSession.id; true }
+                        Key.X -> {
+                            if (selection.inSelectionMode) selection.toggle(activeSession.id)
+                            else selection.enterWith(activeSession.id)
+                            true
+                        }
+                        else -> false
+                    }
+                }
         ) {
         if (sortedSessions.isEmpty()) {
             Box(
@@ -283,6 +439,7 @@ fun RecentsScreen(
             // on wide screens, same reasoning as other single-column lists elsewhere in the app.
             Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
+                state = lazyListState,
                 modifier = Modifier.fillMaxHeight().widthIn(max = 640.dp).fillMaxWidth(),
                 contentPadding = PaddingValues(
                     start = dimensions.paddingLarge,
@@ -352,7 +509,13 @@ fun RecentsScreen(
                         selected = selection.isSelected(session.id),
                         selectionMode = selection.inSelectionMode,
                         onToggleSelect = { selection.toggle(session.id) },
-                        onLongClick = { selection.enterWith(session.id) }
+                        onLongClick = { selection.enterWith(session.id) },
+                        isKeyboardFocused = !dockedSheetHasFocus && focusedSessionId == session.id,
+                        menuExpanded = openMenuSessionId == session.id,
+                        onMenuExpandedChange = { open -> openMenuSessionId = if (open) session.id else null },
+                        onShowInfoRequest = { sessionForInfo = session },
+                        onRenameRequest = { sessionToRename = session },
+                        onPinRequest = { triggerPinSession(session) }
                     )
                 }
             }
@@ -374,6 +537,27 @@ fun RecentsScreen(
                 viewModel.resumeStudySession(reset)
             },
             onDismiss = { showRestartDialog = null }
+        )
+    }
+
+    sessionForInfo?.let { session ->
+        SessionInfoDialog(session = session, onDismiss = { sessionForInfo = null })
+    }
+
+    sessionToRename?.let { session ->
+        RenameDialog(
+            title = getText(R.string.rename_session_title),
+            currentName = session.name,
+            onDismiss = { sessionToRename = null },
+            onConfirm = { newName -> sessionToRename = null; viewModel.renameSession(session, newName) }
+        )
+    }
+
+    sessionToPin?.let { (session, deckName) ->
+        PinNamingDialog(
+            defaultName = defaultSessionPinName(context, session.mode, deckName),
+            onDismiss = { sessionToPin = null },
+            onConfirm = { name -> sessionToPin = null; viewModel.pinSession(session, name) }
         )
     }
 

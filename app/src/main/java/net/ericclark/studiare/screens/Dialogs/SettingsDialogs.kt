@@ -36,6 +36,8 @@ import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.*
 import net.ericclark.studiare.ui.theme.*
 import net.ericclark.studiare.screens.UI_Components.ColorPickerRow
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
 
 private fun Color.toHexColorString(): String = "#%06X".format(0xFFFFFF and toArgb())
 
@@ -121,7 +123,10 @@ fun CustomThemeDialog(
         ElevatedCard(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
             colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.9f)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .fillMaxHeight(0.9f)
+                .dialogKeyboardNav(onDismiss = onDismiss)
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
                 Column(
@@ -207,14 +212,20 @@ fun CustomThemeDialog(
 
                 Spacer(Modifier.height(24.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(net.ericclark.studiare.ui.theme.LocalStudiareDimensions.current.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(net.ericclark.studiare.ui.theme.LocalStudiareDimensions.current.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(8.dp))
 
                     val applyInteractionSource = remember { MutableInteractionSource() }
                     Button(
                         onClick = { onSave(primary, secondary, tertiary, background) },
                         interactionSource = applyInteractionSource,
-                        modifier = Modifier.pressSquish(applyInteractionSource, 0.95f),
+                        modifier = Modifier
+                            .pressSquish(applyInteractionSource, 0.95f)
+                            .withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSave(primary, secondary, tertiary, background) },
                         shape = RoundedCornerShape(net.ericclark.studiare.ui.theme.LocalStudiareDimensions.current.cornerRadiusButton)
                     ) {
                         Text(getText(R.string.apply))
@@ -241,6 +252,7 @@ private fun HexColorEntryDialog(
 
     AnimatedDialog(onDismissRequest = onDismiss) {
         Card(
+            modifier = Modifier.dialogKeyboardNav(onDismiss = onDismiss),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
         ) {
@@ -255,7 +267,9 @@ private fun HexColorEntryDialog(
                     singleLine = true,
                     isError = !isValid,
                     shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .singleLineKeyboardField(RoundedCornerShape(dimensions.cornerRadiusMedium)),
                     trailingIcon = {
                         Box(
                             modifier = Modifier
@@ -271,14 +285,20 @@ private fun HexColorEntryDialog(
 
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(8.dp))
                     val confirmInteractionSource = remember { MutableInteractionSource() }
                     Button(
                         onClick = { onConfirm(hex) },
                         enabled = isValid,
                         interactionSource = confirmInteractionSource,
-                        modifier = Modifier.pressSquish(confirmInteractionSource, 0.95f),
+                        modifier = Modifier
+                            .pressSquish(confirmInteractionSource, 0.95f)
+                            .let { m -> if (isValid) m.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onConfirm(hex) } else m },
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) {
                         Text(getText(R.string.apply))

@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -78,6 +79,9 @@ import net.ericclark.studiare.R
 import net.ericclark.studiare.ShortcutScreen
 import net.ericclark.studiare.TooltipFilledTonalIconButton
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.hintBadge
+import net.ericclark.studiare.withCtrlShortcut
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.components.speech.AnswerMatcher
 import net.ericclark.studiare.components.speech.RecognitionFailureReason
@@ -156,7 +160,10 @@ fun ListenModeShell(
                     TooltipIconButton(
                         description = getText(R.string.edit_card),
                         onClick = { showEditDialog = true },
-                        enabled = state.correctAnswerFound
+                        enabled = state.correctAnswerFound,
+                        modifier = if (state.correctAnswerFound) {
+                            Modifier.withShortcut(Key.E, "E") { showEditDialog = true }
+                        } else Modifier
                     ) {
                         Icon(Icons.Default.Edit, contentDescription = getText(R.string.edit_card))
                     }
@@ -339,7 +346,9 @@ fun ListenModeFooter(
     state: StudyState,
     viewModel: FlashcardViewModel,
     primaryLabel: String,
-    onPrimaryAction: () -> Unit
+    onPrimaryAction: () -> Unit,
+    primaryShortcutKey: Key = Key.G,
+    primaryShortcutLabel: String = "G"
 ) {
     val dimensions = LocalStudiareDimensions.current
     val card = state.shuffledCards[state.currentCardIndex]
@@ -364,7 +373,11 @@ fun ListenModeFooter(
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(dimensions.spacingMedium))
-            Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall)) {
+            Box(
+                modifier = Modifier
+                    .padding(bottom = dimensions.paddingSmall)
+                    .hintBadge("K")
+            ) {
                 MarkKnownButton(isKnown = card.isKnown, onClick = { viewModel.toggleCardKnownStatus(card) })
             }
         }
@@ -376,7 +389,10 @@ fun ListenModeFooter(
         state.correctAnswerFound -> {
             Button(
                 onClick = { viewModel.nextCard() },
-                modifier = Modifier.fillMaxWidth(0.8f).defaultMinSize(minHeight = 56.dp),
+                modifier = Modifier
+                    .fillMaxWidth(0.8f)
+                    .defaultMinSize(minHeight = 56.dp)
+                    .withShortcut(Key.Enter, "↵") { viewModel.nextCard() },
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
             ) { Text(getText(R.string.next_card)) }
         }
@@ -386,7 +402,10 @@ fun ListenModeFooter(
             // action.
             OutlinedButton(
                 onClick = onPrimaryAction,
-                modifier = Modifier.fillMaxWidth(0.8f).defaultMinSize(minHeight = 56.dp),
+                modifier = Modifier
+                    .fillMaxWidth(0.8f)
+                    .defaultMinSize(minHeight = 56.dp)
+                    .withShortcut(primaryShortcutKey, primaryShortcutLabel) { onPrimaryAction() },
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
             ) { Text(primaryLabel) }
         }
@@ -405,15 +424,24 @@ private fun FsrsGradingButtons(state: StudyState, viewModel: FlashcardViewModel)
             Triple(3, Color(0xFF488C4B) to Color.White, R.string.rating_good),
             Triple(4, Color(0xFF4287F5) to Color.White, R.string.rating_easy)
         ).forEach { (rating, colors, labelRes) ->
+            val ratingKey = when (rating) {
+                2 -> Key.Two
+                3 -> Key.Three
+                else -> Key.Four
+            }
+            val triggerGrade = {
+                if (!processingClick) {
+                    processingClick = true
+                    scope.launch { delay(150); viewModel.submitFsrsGrade(rating) }
+                }
+            }
             Button(
-                onClick = {
-                    if (!processingClick) {
-                        processingClick = true
-                        scope.launch { delay(150); viewModel.submitFsrsGrade(rating) }
-                    }
-                },
+                onClick = triggerGrade,
                 colors = ButtonDefaults.buttonColors(containerColor = colors.first, contentColor = colors.second),
-                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 56.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 56.dp)
+                    .withShortcut(ratingKey, "$rating") { triggerGrade() },
                 enabled = !processingClick,
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
             ) {
@@ -585,7 +613,11 @@ fun WhisperFirstUsePromptContent(
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                     if (canGoBack) {
-                        TextButton(onClick = onBack, enabled = !isDownloading) { Text(getText(R.string.back)) }
+                        TextButton(
+                            onClick = onBack,
+                            enabled = !isDownloading,
+                            modifier = if (!isDownloading) Modifier.withShortcut(Key.B, "B") { onBack() } else Modifier
+                        ) { Text(getText(R.string.back)) }
                     }
                     Spacer(Modifier.weight(1f))
                     if (hasChosenModel) {
@@ -594,6 +626,11 @@ fun WhisperFirstUsePromptContent(
                         Button(
                             onClick = onDismissPermanently,
                             enabled = !isDownloading,
+                            modifier = if (!isDownloading) Modifier.withCtrlShortcut(
+                                Key.Enter,
+                                "Ctrl+↵",
+                                aliasKeys = listOf(Key.NumPadEnter)
+                            ) { onDismissPermanently() } else Modifier,
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                         ) { Text(getText(R.string.next)) }
                     } else {
@@ -604,14 +641,28 @@ fun WhisperFirstUsePromptContent(
                             OutlinedButton(
                                 onClick = onDismissPermanently,
                                 enabled = !isDownloading,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .let {
+                                        if (!isDownloading) it.withShortcut(Key.D, "D", centerOnTarget = true) { onDismissPermanently() }
+                                        else it
+                                    },
                                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                             ) { Text(getText(R.string.dismiss)) }
                             Spacer(Modifier.height(dimensions.spacingSmall))
                             FilledTonalButton(
                                 onClick = onSkip,
                                 enabled = !isDownloading,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .let {
+                                        if (!isDownloading) it.withCtrlShortcut(
+                                            Key.Enter,
+                                            "Ctrl+↵",
+                                            aliasKeys = listOf(Key.NumPadEnter),
+                                            centerOnTarget = true
+                                        ) { onSkip() } else it
+                                    },
                                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                             ) {
                                 Text(if (isLastStep) getText(R.string.skip_for_now) else "${getText(R.string.next)} (${getText(R.string.skip_for_now)})")

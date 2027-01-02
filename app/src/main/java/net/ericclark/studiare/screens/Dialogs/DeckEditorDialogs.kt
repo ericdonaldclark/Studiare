@@ -6,7 +6,9 @@ import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import net.ericclark.studiare.ConfirmationDialog
 import net.ericclark.studiare.TooltipIconButton
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,7 +54,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -61,12 +74,23 @@ import net.ericclark.studiare.components.*
 import net.ericclark.studiare.data.*
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import androidx.compose.runtime.LaunchedEffect
+import net.ericclark.studiare.EscapeKeyGuard
 import net.ericclark.studiare.R
+import net.ericclark.studiare.withCtrlShortcut
+import net.ericclark.studiare.withShortcut
 import androidx.compose.ui.window.DialogProperties
 import net.ericclark.studiare.screens.Screens.DeckEditorScreen
 import net.ericclark.studiare.screens.UI_Components.CardEditor
+import net.ericclark.studiare.screens.UI_Components.ConfirmationFocusTarget
 import net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup
 import net.ericclark.studiare.screens.UI_Components.DynamicNoteEditor
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.UnsavedChangesFocus
+import net.ericclark.studiare.screens.UI_Components.clearKeyboardFocusOnPointerDown
+import net.ericclark.studiare.screens.UI_Components.directionalFormKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
+import net.ericclark.studiare.screens.UI_Components.stepConfirmationFocus
+import net.ericclark.studiare.screens.UI_Components.stepUnsavedChangesFocus
 
 /** The action buttons at the bottom of a [CardEditDialog] — either Cancel/Save (editing an existing card) or Cancel/Add More/Add (creating a new one). */
 sealed class CardEditDialogMode {
@@ -154,6 +178,13 @@ fun CardEditDialog(
         )
     }
 
+    val hasContent = cardState.front.value.isNotBlank() && cardState.back.value.isNotBlank()
+    LaunchedEffect(cardState.id, mode is CardEditDialogMode.Create) {
+        if (mode is CardEditDialogMode.Create) {
+            runCatching { cardState.frontFocusRequester.requestFocus() }
+        }
+    }
+
     AnimatedDialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
@@ -162,6 +193,34 @@ fun CardEditDialog(
             modifier = Modifier
                 .widthIn(min = 280.dp, max = 560.dp)
                 .heightIn(max = 900.dp)
+                .directionalFormKeyboardNav(
+                    autoFocusOnMount = mode !is CardEditDialogMode.Create,
+                    onPreviewKey = { event ->
+                        if (event.type != KeyEventType.KeyDown) return@directionalFormKeyboardNav false
+                        val isMod = event.isCtrlPressed || event.isMetaPressed
+                        when {
+                            event.key == Key.Escape -> {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                onCancel()
+                                true
+                            }
+                            isMod && event.isShiftPressed && (event.key == Key.Enter || event.key == Key.NumPadEnter) && mode is CardEditDialogMode.Create -> {
+                                if (hasContent) mode.onAddMore()
+                                true
+                            }
+                            isMod && (event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.S) -> {
+                                if (hasContent) {
+                                    when (mode) {
+                                        is CardEditDialogMode.Edit -> mode.onSave()
+                                        is CardEditDialogMode.Create -> mode.onAdd()
+                                    }
+                                }
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                )
         ) {
             Box {
                 Column(
@@ -202,9 +261,11 @@ fun CardEditDialog(
                             snackbarHostState = dialogSnackbarHostState,
                             coroutineScope = coroutineScope,
                             showInfoButton = false,
+                            canDelete = mode is CardEditDialogMode.Edit,
                             normalizationType = normalizationType,
                             textCorrections = textCorrections,
-                            coachTipController = coachTipController
+                            coachTipController = coachTipController,
+                            enableSingleCardShortcuts = true
                         )
                     }
 
@@ -215,25 +276,42 @@ fun CardEditDialog(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = onCancel, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                        TextButton(
+                            onClick = onCancel,
+                            shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                            modifier = Modifier.withShortcut(Key.Escape, "Esc") { onCancel() }
+                        ) {
                             Text(getText(R.string.cancel))
                         }
                         Spacer(Modifier.width(dimensions.spacingSmall))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             when (mode) {
                                 is CardEditDialogMode.Edit -> {
-                                    val hasContent = cardState.front.value.isNotBlank() && cardState.back.value.isNotBlank()
-                                    Button(onClick = mode.onSave, enabled = hasContent, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                                    Button(
+                                        onClick = mode.onSave,
+                                        enabled = hasContent,
+                                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                        modifier = Modifier.let { m -> if (hasContent) m.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { mode.onSave() } else m }
+                                    ) {
                                         Text(getText(R.string.save))
                                     }
                                 }
                                 is CardEditDialogMode.Create -> {
-                                    val hasContent = cardState.front.value.isNotBlank() && cardState.back.value.isNotBlank()
-                                    OutlinedButton(onClick = mode.onAddMore, enabled = hasContent, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                                    OutlinedButton(
+                                        onClick = mode.onAddMore,
+                                        enabled = hasContent,
+                                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                        modifier = Modifier.let { m -> if (hasContent) m.withShortcut(Key.M, "M") { mode.onAddMore() } else m }
+                                    ) {
                                         Text(getText(R.string.add_more))
                                     }
                                     Spacer(Modifier.width(dimensions.spacingSmall))
-                                    Button(onClick = mode.onAdd, enabled = hasContent, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                                    Button(
+                                        onClick = mode.onAdd,
+                                        enabled = hasContent,
+                                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                                        modifier = Modifier.let { m -> if (hasContent) m.withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { mode.onAdd() } else m }
+                                    ) {
                                         Text(getText(R.string.add))
                                     }
                                 }
@@ -251,11 +329,43 @@ fun CardEditDialog(
 @Composable
 fun UnsavedChangesDialog(onDismiss: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit) {
     val dimensions = LocalStudiareDimensions.current
+    val buttonShape = RoundedCornerShape(dimensions.cornerRadiusButton)
+    var focusedTarget by remember { mutableStateOf<UnsavedChangesFocus?>(null) }
+    val dialogFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { dialogFocusRequester.requestFocus() } }
+
     AnimatedDialog(onDismissRequest = onDismiss, dismissOnScrimClick = false) {
         Surface(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 6.dp
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .clearKeyboardFocusOnPointerDown { focusedTarget = null }
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Escape -> { EscapeKeyGuard.suppressNextKeyUp = true; onDismiss(); true }
+                        Key.DirectionLeft -> { focusedTarget = stepUnsavedChangesFocus(focusedTarget, TileNavDirection.LEFT); true }
+                        Key.DirectionRight -> { focusedTarget = stepUnsavedChangesFocus(focusedTarget, TileNavDirection.RIGHT); true }
+                        Key.DirectionDown -> { focusedTarget = stepUnsavedChangesFocus(focusedTarget, TileNavDirection.DOWN); true }
+                        Key.DirectionUp -> { focusedTarget = stepUnsavedChangesFocus(focusedTarget, TileNavDirection.UP); true }
+                        Key.Tab -> {
+                            focusedTarget = if (focusedTarget == UnsavedChangesFocus.DISCARD) UnsavedChangesFocus.SAVE else UnsavedChangesFocus.DISCARD
+                            true
+                        }
+                        Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                            when (focusedTarget ?: UnsavedChangesFocus.SAVE) {
+                                UnsavedChangesFocus.DISCARD -> onDiscard()
+                                UnsavedChangesFocus.SAVE -> onSave()
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                .focusRequester(dialogFocusRequester)
+                .focusable()
         ) {
             Column(
                 modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp),
@@ -268,9 +378,21 @@ fun UnsavedChangesDialog(onDismiss: () -> Unit, onDiscard: () -> Unit, onSave: (
                 Text(getText(R.string.unsaved_changes_save), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDiscard, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.discard)) }
+                    TextButton(
+                        onClick = onDiscard,
+                        shape = buttonShape,
+                        modifier = Modifier
+                            .then(if (focusedTarget == UnsavedChangesFocus.DISCARD) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, buttonShape) else Modifier)
+                            .withShortcut(Key.D, "D") { onDiscard() }
+                    ) { Text(getText(R.string.discard)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
-                    Button(onClick = onSave, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.save)) }
+                    Button(
+                        onClick = onSave,
+                        shape = buttonShape,
+                        modifier = Modifier
+                            .then(if (focusedTarget == UnsavedChangesFocus.SAVE) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, buttonShape) else Modifier)
+                            .withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSave() }
+                    ) { Text(getText(R.string.save)) }
                 }
             }
         }
@@ -288,11 +410,40 @@ fun UnsavedChangesDialog(onDismiss: () -> Unit, onDiscard: () -> Unit, onSave: (
 @Composable
 fun ClearCardDataConfirmDialog(cardCount: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     val dimensions = LocalStudiareDimensions.current
+    val buttonShape = RoundedCornerShape(dimensions.cornerRadiusButton)
+    var focusedTarget by remember { mutableStateOf<ConfirmationFocusTarget?>(null) }
+    val dialogFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { dialogFocusRequester.requestFocus() } }
+
     AnimatedDialog(onDismissRequest = onDismiss, dismissOnScrimClick = false) {
         Surface(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 6.dp
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .clearKeyboardFocusOnPointerDown { focusedTarget = null }
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Escape -> { EscapeKeyGuard.suppressNextKeyUp = true; onDismiss(); true }
+                        Key.DirectionLeft -> { focusedTarget = stepConfirmationFocus(focusedTarget, TileNavDirection.LEFT, hasBackupData = false, isDestructive = true); true }
+                        Key.DirectionRight -> { focusedTarget = stepConfirmationFocus(focusedTarget, TileNavDirection.RIGHT, hasBackupData = false, isDestructive = true); true }
+                        Key.DirectionUp -> { focusedTarget = stepConfirmationFocus(focusedTarget, TileNavDirection.UP, hasBackupData = false, isDestructive = true); true }
+                        Key.DirectionDown -> { focusedTarget = stepConfirmationFocus(focusedTarget, TileNavDirection.DOWN, hasBackupData = false, isDestructive = true); true }
+                        Key.Tab -> {
+                            focusedTarget = if (focusedTarget == ConfirmationFocusTarget.CANCEL) ConfirmationFocusTarget.CONFIRM else ConfirmationFocusTarget.CANCEL
+                            true
+                        }
+                        Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                            if (focusedTarget == ConfirmationFocusTarget.CONFIRM) onConfirm() else onDismiss()
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                .focusRequester(dialogFocusRequester)
+                .focusable()
         ) {
             Column(
                 modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp),
@@ -305,12 +456,21 @@ fun ClearCardDataConfirmDialog(cardCount: Int, onDismiss: () -> Unit, onConfirm:
                 Text(pluralStringResource(R.plurals.clear_data_message, cardCount, cardCount), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = buttonShape,
+                        modifier = Modifier
+                            .then(if (focusedTarget == ConfirmationFocusTarget.CANCEL) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, buttonShape) else Modifier)
+                            .withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
                     Button(
                         onClick = onConfirm,
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                        shape = buttonShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier
+                            .then(if (focusedTarget == ConfirmationFocusTarget.CONFIRM) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, buttonShape) else Modifier)
+                            .withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { onConfirm() }
                     ) { Text(getText(R.string.clear_data)) }
                 }
             }
@@ -333,11 +493,38 @@ fun SetDifficultyDialog(
 ) {
     val dimensions = LocalStudiareDimensions.current
     var difficulty by remember { mutableStateOf(initialDifficulty) }
+    val allDifficulties = remember { net.ericclark.studiare.data.DifficultySetting.entries }
     AnimatedDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 6.dp
+            tonalElevation = 6.dp,
+            modifier = Modifier.directionalFormKeyboardNav(
+                autoFocusOnMount = true,
+                onPreviewKey = { event ->
+                    if (event.type != KeyEventType.KeyDown) return@directionalFormKeyboardNav false
+                    val isMod = event.isCtrlPressed || event.isMetaPressed
+                    when {
+                        event.key == Key.Escape -> { EscapeKeyGuard.suppressNextKeyUp = true; onDismiss(); true }
+                        isMod && (event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.S) -> {
+                            onConfirm(difficulty)
+                            true
+                        }
+                        !isMod && !event.isAltPressed -> {
+                            when (event.key) {
+                                Key.One, Key.NumPad1 -> { difficulty = allDifficulties[0]; true }
+                                Key.Two, Key.NumPad2 -> { difficulty = allDifficulties[1]; true }
+                                Key.Three, Key.NumPad3 -> { difficulty = allDifficulties[2]; true }
+                                Key.Four, Key.NumPad4 -> { difficulty = allDifficulties[3]; true }
+                                Key.Five, Key.NumPad5 -> { difficulty = allDifficulties[4]; true }
+                                Key.Enter, Key.NumPadEnter -> { onConfirm(difficulty); true }
+                                else -> false
+                            }
+                        }
+                        else -> false
+                    }
+                }
+            )
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp)) {
                 Text(getText(R.string.set_difficulty), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth())
@@ -352,16 +539,25 @@ fun SetDifficultyDialog(
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     if (onClear != null) {
-                        TextButton(onClick = onClear, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.clear_filter_text)) }
+                        TextButton(
+                            onClick = onClear,
+                            shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                            modifier = Modifier.withShortcut(Key.C, "C") { onClear() }
+                        ) { Text(getText(R.string.clear_filter_text)) }
                     } else {
                         Spacer(Modifier.width(1.dp))
                     }
                     Row {
-                        TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                        TextButton(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                            modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                        ) { Text(getText(R.string.cancel)) }
                         Spacer(Modifier.width(dimensions.spacingSmall))
                         Button(
                             onClick = { onConfirm(difficulty) },
-                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                            shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                            modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onConfirm(difficulty) }
                         ) { Text(getText(R.string.save)) }
                     }
                 }
@@ -540,7 +736,25 @@ fun AdvancedDeckEditorDialog(
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusDialog),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.9f)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .fillMaxHeight(0.9f)
+                .directionalFormKeyboardNav(
+                    autoFocusOnMount = true,
+                    onPreviewKey = { event ->
+                        if (event.type != KeyEventType.KeyDown) return@directionalFormKeyboardNav false
+                        val isMod = event.isCtrlPressed || event.isMetaPressed
+                        when {
+                            event.key == Key.Escape -> { EscapeKeyGuard.suppressNextKeyUp = true; onDismiss(); true }
+                            isMod && event.key == Key.S -> { saveTemplate(); true }
+                            isMod && (event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
+                                if (footerShowsApplyButtons) applyTemplate(false) else saveTemplate()
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                )
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -675,13 +889,14 @@ fun AdvancedDeckEditorDialog(
                         // Scrolls with the rest now, rather than permanently pinned — Save/Save As/
                         // Apply still work without ever having scrolled here, via the naming dialog.
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            val templateNameShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                             OutlinedTextField(
                                 value = templateName,
                                 onValueChange = { templateName = it },
                                 singleLine = true,
                                 label = { Text(getText(R.string.template_name)) },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                                modifier = Modifier.weight(1f).singleLineKeyboardField(templateNameShape),
+                                shape = templateNameShape
                             )
                             // Only once there's an actual shared template this deck is linked to —
                             // more discoverable here than buried in the overflow menu, since
@@ -835,7 +1050,19 @@ fun AdvancedDeckEditorDialog(
                 shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 tonalElevation = 6.dp,
-                modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxWidth()
+                modifier = Modifier
+                    .widthIn(min = 280.dp, max = 560.dp)
+                    .fillMaxWidth()
+                    .directionalFormKeyboardNav(
+                        autoFocusOnMount = true,
+                        onPreviewKey = { event ->
+                            if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                showNameDialog = false
+                                true
+                            } else false
+                        }
+                    )
             ) {
                 Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
                     Text(
@@ -845,12 +1072,13 @@ fun AdvancedDeckEditorDialog(
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Spacer(Modifier.height(dimensions.spacingMedium))
+                    val nameDraftShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                     OutlinedTextField(
                         value = nameDialogDraft,
                         onValueChange = { nameDialogDraft = it },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+                        modifier = Modifier.fillMaxWidth().singleLineKeyboardField(nameDraftShape),
+                        shape = nameDraftShape
                     )
                     Spacer(Modifier.height(dimensions.spacingLarge))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -948,7 +1176,24 @@ fun ApplyTemplateToDecksDialog(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 6.dp,
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.8f)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .fillMaxHeight(0.8f)
+                .directionalFormKeyboardNav(
+                    autoFocusOnMount = true,
+                    onPreviewKey = { event ->
+                        if (event.type != KeyEventType.KeyDown) return@directionalFormKeyboardNav false
+                        val isMod = event.isCtrlPressed || event.isMetaPressed
+                        when {
+                            event.key == Key.Escape -> { EscapeKeyGuard.suppressNextKeyUp = true; onDismiss(); true }
+                            isMod && (event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
+                                if (selected.value.isNotEmpty()) onConfirm(selected.value)
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                )
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
                 Text(
@@ -987,12 +1232,19 @@ fun ApplyTemplateToDecksDialog(
                 }
                 Spacer(Modifier.height(dimensions.spacingMedium))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
                     Button(
                         onClick = { onConfirm(selected.value) },
                         enabled = selected.value.isNotEmpty(),
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.let { m ->
+                            if (selected.value.isNotEmpty()) m.withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { onConfirm(selected.value) } else m
+                        }
                     ) { Text(getText(R.string.apply)) }
                 }
             }
@@ -1069,15 +1321,16 @@ fun TemplateRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(vertical = dimensions.spacingSmall)
     ) {
+        val fieldNameShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
         OutlinedTextField(
             value = template.name,
             onValueChange = { onUpdate(template.copy(name = it)) },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).singleLineKeyboardField(fieldNameShape),
             label = { Text(getText(R.string.field_name)) },
             placeholder = { Text(stringResource(R.string.field_number_placeholder_format, index + 1)) },
             textStyle = MaterialTheme.typography.bodyLarge,
             singleLine = true,
-            shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+            shape = fieldNameShape,
             trailingIcon = typeDropdown // ADDED: Trailing Icon
         )
         Spacer(Modifier.width(4.dp))

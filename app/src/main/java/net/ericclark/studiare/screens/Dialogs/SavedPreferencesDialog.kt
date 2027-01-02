@@ -1,6 +1,25 @@
 package net.ericclark.studiare.screens.Dialogs
 
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.StudiareSwitch
+import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
+import net.ericclark.studiare.withCtrlShortcut
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -30,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -93,38 +113,32 @@ fun SavedPreferencesDialog(viewModel: FlashcardViewModel, onDismiss: () -> Unit,
         else allEntries.filter { it.name.contains(searchQuery, ignoreCase = true) }
     }
     val rowShade = MaterialTheme.colorScheme.surfaceContainerHigh
+    val searchFocusRequester = remember { FocusRequester() }
+    val firstEditableRowFocusRequester = remember { FocusRequester() }
+    val firstEditableIndex = remember(entries) { entries.indexOfFirst { it.editable } }
+    val focusManager = LocalFocusManager.current
 
-    // Bypasses AnimatedDialog (this full-screen table doesn't need the fade), so it needs its own
-    // copy of the "debug overlay shares this dialog's window" fix — see CommonDialogs.kt.
-    Dialog(
+    AnimatedDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        dismissOnScrimClick = false
     ) {
-        val view = LocalView.current
-        val dialogWindow = remember(view) {
-            var current: Any? = view
-            while (current != null) {
-                if (current is DialogWindowProvider) {
-                    return@remember current.window
-                }
-                current = (current as? android.view.View)?.parent
-            }
-            null
-        }
-        SideEffect {
-            dialogWindow?.let { window ->
-                WindowCompat.setDecorFitsSystemWindows(window, false)
-            }
-        }
-
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().dialogKeyboardNav(onDismiss = onDismiss)) {
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-                Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = rememberDesktopSafeDialogTopPadding())
+                        .navigationBarsPadding()
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = onDismiss) {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                        ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.pref_close))
                         }
                         Text(
@@ -132,7 +146,10 @@ fun SavedPreferencesDialog(viewModel: FlashcardViewModel, onDismiss: () -> Unit,
                             style = MaterialTheme.typography.headlineSmall,
                             modifier = Modifier.weight(1f)
                         )
-                        TextButton(onClick = { confirmResetAll = true }) {
+                        TextButton(
+                            onClick = { confirmResetAll = true },
+                            modifier = Modifier.withShortcut(Key.R, "R") { confirmResetAll = true }
+                        ) {
                             Text(getText(R.string.pref_reset_all))
                         }
                     }
@@ -156,7 +173,29 @@ fun SavedPreferencesDialog(viewModel: FlashcardViewModel, onDismiss: () -> Unit,
                             }
                         },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .focusRequester(searchFocusRequester)
+                            .onPreviewKeyEvent { event ->
+                                if (event.type == KeyEventType.KeyDown &&
+                                    event.key == Key.DirectionDown &&
+                                    !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed
+                                ) {
+                                    val movedToFirstRow = firstEditableIndex >= 0 &&
+                                        runCatching { firstEditableRowFocusRequester.requestFocus() }.isSuccess
+                                    if (!movedToFirstRow) {
+                                        if (!focusManager.moveFocus(FocusDirection.Down)) {
+                                            focusManager.moveFocus(FocusDirection.Next)
+                                        }
+                                    }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            .singleLineKeyboardField(OutlinedTextFieldDefaults.shape)
+                            .withShortcut(Key.F, "F") { runCatching { searchFocusRequester.requestFocus() } }
                     )
 
                     // Table header
@@ -172,11 +211,21 @@ fun SavedPreferencesDialog(viewModel: FlashcardViewModel, onDismiss: () -> Unit,
                         itemsIndexed(entries) { index, entry ->
                             // Zebra striping: every other row takes the shaded colour
                             val rowBackground = if (index % 2 == 1) rowShade else MaterialTheme.colorScheme.surface
+                            val isFirstEditable = index == firstEditableIndex
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .background(rowBackground)
-                                    .then(if (entry.editable && entry.type != "Boolean") Modifier.clickable { editing = entry } else Modifier)
+                                    .then(if (isFirstEditable) Modifier.focusRequester(firstEditableRowFocusRequester) else Modifier)
+                                    .then(
+                                        when {
+                                            entry.editable && entry.type == "Boolean" -> Modifier.clickable {
+                                                viewModel.savePreference(entry.name, "Boolean", (entry.value != "true").toString())
+                                            }
+                                            entry.editable -> Modifier.clickable { editing = entry }
+                                            else -> Modifier
+                                        }
+                                    )
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -191,7 +240,8 @@ fun SavedPreferencesDialog(viewModel: FlashcardViewModel, onDismiss: () -> Unit,
                                     if (entry.type == "Boolean" && entry.editable) {
                                         StudiareSwitch(
                                             checked = entry.value == "true",
-                                            onCheckedChange = { viewModel.savePreference(entry.name, "Boolean", it.toString()) }
+                                            onCheckedChange = { viewModel.savePreference(entry.name, "Boolean", it.toString()) },
+                                            modifier = Modifier.focusProperties { canFocus = false }
                                         )
                                         if (entry.value == null) {
                                             Spacer(Modifier.width(8.dp))
@@ -266,7 +316,8 @@ private fun PreferenceEditDialog(
         Surface(
             shape = androidx.compose.foundation.shape.RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 6.dp
+            tonalElevation = 6.dp,
+            modifier = Modifier.dialogKeyboardNav(onDismiss = onDismiss)
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp)) {
                 Text(entry.name, style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Monospace)
@@ -275,7 +326,11 @@ private fun PreferenceEditDialog(
                     value = text,
                     onValueChange = { text = it },
                     label = { Text(entry.type) },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .let { m ->
+                            if (!entry.type.startsWith("Set")) m.singleLineKeyboardField(OutlinedTextFieldDefaults.shape) else m
+                        },
                     singleLine = !entry.type.startsWith("Set"),
                     isError = !valid,
                     supportingText = if (!valid) {
@@ -287,11 +342,21 @@ private fun PreferenceEditDialog(
                 )
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onReset) { Text(getText(R.string.pref_reset_default)) }
+                    TextButton(
+                        onClick = onReset,
+                        modifier = Modifier.withShortcut(Key.R, "R") { onReset() }
+                    ) { Text(getText(R.string.pref_reset_default)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
-                    TextButton(onClick = onDismiss) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
-                    TextButton(onClick = { onSave(text) }, enabled = valid) { Text(getText(R.string.save)) }
+                    TextButton(
+                        onClick = { onSave(text) },
+                        enabled = valid,
+                        modifier = if (valid) Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSave(text) } else Modifier
+                    ) { Text(getText(R.string.save)) }
                 }
             }
         }

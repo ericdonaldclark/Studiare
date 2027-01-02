@@ -1,5 +1,8 @@
 package net.ericclark.studiare.studymodes
 
+import net.ericclark.studiare.hintBadge
+import net.ericclark.studiare.withShortcut
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -63,6 +66,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -214,9 +220,13 @@ fun HangmanScreen(
                         }
                     },
                     actions = {
-                        TooltipFilledTonalIconButton(description = getText(R.string.edit_card), 
+                        TooltipFilledTonalIconButton(
+                            description = getText(R.string.edit_card),
                             onClick = { showEditDialog = true },
-                            enabled = state.correctAnswerFound
+                            enabled = state.correctAnswerFound,
+                            modifier = if (state.correctAnswerFound) {
+                                Modifier.withShortcut(Key.E, "E") { showEditDialog = true }
+                            } else Modifier
                         ) {
                             Icon(Icons.Default.Edit, contentDescription = getText(R.string.edit_card))
                         }
@@ -237,6 +247,16 @@ fun HangmanScreen(
         ) { padding ->
         val rootFocusRequester = remember { FocusRequester() }
 
+        val hangmanLetterMap = remember {
+            mapOf(
+                Key.A to 'A', Key.B to 'B', Key.C to 'C', Key.D to 'D', Key.E to 'E',
+                Key.F to 'F', Key.G to 'G', Key.H to 'H', Key.I to 'I', Key.J to 'J',
+                Key.K to 'K', Key.L to 'L', Key.M to 'M', Key.N to 'N', Key.O to 'O',
+                Key.P to 'P', Key.Q to 'Q', Key.R to 'R', Key.S to 'S', Key.T to 'T',
+                Key.U to 'U', Key.V to 'V', Key.W to 'W', Key.X to 'X', Key.Y to 'Y', Key.Z to 'Z'
+            )
+        }
+
         AnimatedVisibility(
             visible = mainContentReady,
             enter = fadeIn(),
@@ -247,40 +267,52 @@ fun HangmanScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .autoFocusable(rootFocusRequester)
                 .onPreviewKeyEvent { event ->
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
                     val currentCard = state.shuffledCards.getOrNull(state.currentCardIndex) ?: return@onPreviewKeyEvent false
 
-                    val isHandledKeyDown = event.type == KeyEventType.KeyDown && (
-                            (state.correctAnswerFound && event.key in listOf(Key.Spacebar, Key.Enter, Key.NumPadEnter, Key.DirectionRight, Key.DirectionLeft, Key.K, Key.U, Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.NumPad1, Key.NumPad2, Key.NumPad3, Key.NumPad4, Key.NumPad5)) ||
-                                    (!state.correctAnswerFound && event.key in listOf(Key.Enter, Key.NumPadEnter))
-                            )
-
-                    // Consume handled down presses to stop default UI scrolling
-                    if (isHandledKeyDown) return@onPreviewKeyEvent true
-
-                    if (event.type == KeyEventType.KeyUp) {
-                        if (state.correctAnswerFound) {
-                            // Card is solved: Intercept navigation and grading
+                    if (state.correctAnswerFound) {
+                        val isSolvedKey = event.key in listOf(
+                            Key.Spacebar, Key.Enter, Key.NumPadEnter,
+                            Key.DirectionRight, Key.DirectionLeft, Key.DirectionUp, Key.DirectionDown,
+                            Key.K, Key.U,
+                            Key.One, Key.Two, Key.Three, Key.Four, Key.Five,
+                            Key.NumPad1, Key.NumPad2, Key.NumPad3, Key.NumPad4, Key.NumPad5
+                        )
+                        if (!isSolvedKey) return@onPreviewKeyEvent false
+                        if (event.type == KeyEventType.KeyDown) {
                             when (event.key) {
-                                Key.Spacebar, Key.Enter, Key.NumPadEnter, Key.DirectionRight -> { viewModel.nextCard(); return@onPreviewKeyEvent true }
-                                Key.DirectionLeft -> { viewModel.previousCard(); return@onPreviewKeyEvent true }
-                                Key.K, Key.U -> { viewModel.toggleCardKnownStatus(currentCard); return@onPreviewKeyEvent true }
-                                Key.One, Key.NumPad1 -> { viewModel.updateCardDifficulty(currentCard, DifficultySetting.ONE); return@onPreviewKeyEvent true }
-                                Key.Two, Key.NumPad2 -> { viewModel.updateCardDifficulty(currentCard, DifficultySetting.TWO); return@onPreviewKeyEvent true }
-                                Key.Three, Key.NumPad3 -> { viewModel.updateCardDifficulty(currentCard, DifficultySetting.THREE); return@onPreviewKeyEvent true }
-                                Key.Four, Key.NumPad4 -> { viewModel.updateCardDifficulty(currentCard, DifficultySetting.FOUR); return@onPreviewKeyEvent true }
-                                Key.Five, Key.NumPad5 -> { viewModel.updateCardDifficulty(currentCard, DifficultySetting.FIVE); return@onPreviewKeyEvent true }
-                            }
-                        } else {
-                            // User is actively guessing: Only intercept Enter to reveal the answer completely
-                            when (event.key) {
-                                Key.Enter, Key.NumPadEnter -> { viewModel.revealAnswer(); return@onPreviewKeyEvent true }
+                                Key.Spacebar, Key.Enter, Key.NumPadEnter, Key.DirectionRight -> viewModel.nextCard()
+                                Key.DirectionLeft -> viewModel.previousCard()
+                                Key.K, Key.U -> viewModel.toggleCardKnownStatus(currentCard)
+                                Key.One, Key.NumPad1 -> viewModel.updateCardDifficulty(currentCard, DifficultySetting.ONE)
+                                Key.Two, Key.NumPad2 -> viewModel.updateCardDifficulty(currentCard, DifficultySetting.TWO)
+                                Key.Three, Key.NumPad3 -> viewModel.updateCardDifficulty(currentCard, DifficultySetting.THREE)
+                                Key.Four, Key.NumPad4 -> viewModel.updateCardDifficulty(currentCard, DifficultySetting.FOUR)
+                                Key.Five, Key.NumPad5 -> viewModel.updateCardDifficulty(currentCard, DifficultySetting.FIVE)
                             }
                         }
+                        return@onPreviewKeyEvent true
+                    } else {
+                        val letter = hangmanLetterMap[event.key]
+                        if (letter != null) {
+                            if (event.type == KeyEventType.KeyDown) {
+                                viewModel.submitHangmanGuess(letter)
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        val isGuessingKey = event.key in listOf(
+                            Key.Enter, Key.NumPadEnter,
+                            Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight
+                        )
+                        if (!isGuessingKey) return@onPreviewKeyEvent false
+                        if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
+                            viewModel.revealAnswer()
+                        }
+                        return@onPreviewKeyEvent true
                     }
-                    false
                 }
+                .autoFocusable(rootFocusRequester)
         ) {
             net.ericclark.studiare.components.LetterInput(
                 controller = inputController,
@@ -426,7 +458,7 @@ fun PortraitHangmanLayout(state: net.ericclark.studiare.data.StudyState, viewMod
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(dimensions.spacingMedium))
-                    Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall)) {
+                    Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall).hintBadge("K")) {
                         MarkKnownButton(isKnown = card.isKnown, onClick = { viewModel.toggleCardKnownStatus(card) })
                     }
                 }
@@ -440,7 +472,14 @@ fun PortraitHangmanLayout(state: net.ericclark.studiare.data.StudyState, viewMod
                 onClick = {
                     if (state.correctAnswerFound) viewModel.nextCard() else viewModel.revealAnswer()
                 },
-                modifier = Modifier.fillMaxWidth(0.8f).defaultMinSize(minHeight = 56.dp).pressSquish(interactionSource, 0.95f),
+                modifier = Modifier
+                    .fillMaxWidth(0.8f)
+                    .defaultMinSize(minHeight = 56.dp)
+                    .let { m ->
+                        if (state.correctAnswerFound) m.hintBadge("↵")
+                        else m.withShortcut(Key.G, "G") { viewModel.revealAnswer() }
+                    }
+                    .pressSquish(interactionSource, 0.95f),
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                 interactionSource = interactionSource
             ) {
@@ -534,7 +573,7 @@ fun LandscapeHangmanLayout(
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(dimensions.spacingMedium))
-                    Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall)) {
+                    Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall).hintBadge("K")) {
                         MarkKnownButton(isKnown = card.isKnown, onClick = { viewModel.toggleCardKnownStatus(card) })
                     }
                 }
@@ -558,6 +597,10 @@ fun LandscapeHangmanLayout(
                 modifier = Modifier
                     .fillMaxWidth(0.8f)
                     .defaultMinSize(minHeight = 56.dp) // M3 Accessible touch target
+                    .let { m ->
+                        if (state.correctAnswerFound) m.hintBadge("↵")
+                        else m.withShortcut(Key.G, "G") { viewModel.revealAnswer() }
+                    }
                     .pressSquish(interactionSource, 0.95f),
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                 interactionSource = interactionSource

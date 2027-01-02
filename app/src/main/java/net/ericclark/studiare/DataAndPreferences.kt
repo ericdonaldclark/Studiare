@@ -130,8 +130,11 @@ class PreferenceManager(context: Context) {
         val SORT_TEMPLATES_BY_DATE_CREATED = booleanPreferencesKey("sort_templates_by_date_created")
         val SHORTCUTS_CURRENT_SCREEN_ONLY = booleanPreferencesKey("shortcuts_current_screen_only")
         val SHOW_SIZE_OVERLAY = booleanPreferencesKey("show_size_overlay")
+        val FORCE_SHOW_KEYBOARD_SETTINGS = booleanPreferencesKey("force_show_keyboard_settings")
         val IS_DEBUG = booleanPreferencesKey("is_debug")
         val SHORTCUT_REMAPS = stringPreferencesKey("shortcut_remaps")
+        val ALT_HINT_USE_LEFT = booleanPreferencesKey("alt_hint_use_left")
+        val ALT_HINT_USE_RIGHT = booleanPreferencesKey("alt_hint_use_right")
         val CUSTOM_PRIMARY = stringPreferencesKey("custom_primary")
         val CUSTOM_SECONDARY = stringPreferencesKey("custom_secondary")
         val CUSTOM_TERTIARY = stringPreferencesKey("custom_tertiary")
@@ -303,6 +306,7 @@ class PreferenceManager(context: Context) {
     val sortTemplatesByDateCreatedFlow: Flow<Boolean> = dataStore.data.map { it[SORT_TEMPLATES_BY_DATE_CREATED] ?: false }.distinctUntilChanged()
     val shortcutsCurrentScreenOnlyFlow: Flow<Boolean> = dataStore.data.map { it[SHORTCUTS_CURRENT_SCREEN_ONLY] ?: true }.distinctUntilChanged()
     val showSizeOverlayFlow: Flow<Boolean> = dataStore.data.map { it[SHOW_SIZE_OVERLAY] ?: false }.distinctUntilChanged()
+    val forceShowKeyboardSettingsFlow: Flow<Boolean> = dataStore.data.map { it[FORCE_SHOW_KEYBOARD_SETTINGS] ?: false }.distinctUntilChanged()
     val isDebugFlow: Flow<Boolean> = dataStore.data.map { it[IS_DEBUG] ?: false }.distinctUntilChanged()
     val shortcutRemapsFlow: Flow<Map<String, Long>> = dataStore.data.map { prefs ->
         val json = prefs[SHORTCUT_REMAPS] ?: return@map emptyMap()
@@ -311,6 +315,8 @@ class PreferenceManager(context: Context) {
             obj.keys().asSequence().associateWith { key -> obj.getLong(key) }
         }.getOrDefault(emptyMap())
     }.distinctUntilChanged()
+    val altHintUseLeftFlow: Flow<Boolean> = dataStore.data.map { it[ALT_HINT_USE_LEFT] ?: true }.distinctUntilChanged()
+    val altHintUseRightFlow: Flow<Boolean> = dataStore.data.map { it[ALT_HINT_USE_RIGHT] ?: false }.distinctUntilChanged()
 
     val downloadedHdLanguagesFlow: Flow<Set<String>> = dataStore.data.map { preferences ->
         preferences[DOWNLOADED_HD_LANGUAGES] ?: emptySet()
@@ -743,6 +749,7 @@ class PreferenceManager(context: Context) {
     suspend fun setSortTemplatesByDateCreated(enabled: Boolean) { dataStore.edit { it[SORT_TEMPLATES_BY_DATE_CREATED] = enabled } }
     suspend fun setShortcutsCurrentScreenOnly(enabled: Boolean) { dataStore.edit { it[SHORTCUTS_CURRENT_SCREEN_ONLY] = enabled } }
     suspend fun setShowSizeOverlay(enabled: Boolean) { dataStore.edit { it[SHOW_SIZE_OVERLAY] = enabled } }
+    suspend fun setForceShowKeyboardSettings(enabled: Boolean) { dataStore.edit { it[FORCE_SHOW_KEYBOARD_SETTINGS] = enabled } }
     suspend fun setIsDebug(enabled: Boolean) { dataStore.edit { it[IS_DEBUG] = enabled } }
     suspend fun setShortcutRemap(id: String, keyCode: Long?) {
         dataStore.edit { prefs ->
@@ -751,6 +758,8 @@ class PreferenceManager(context: Context) {
             prefs[SHORTCUT_REMAPS] = obj.toString()
         }
     }
+    suspend fun setAltHintUseLeft(enabled: Boolean) { dataStore.edit { it[ALT_HINT_USE_LEFT] = enabled } }
+    suspend fun setAltHintUseRight(enabled: Boolean) { dataStore.edit { it[ALT_HINT_USE_RIGHT] = enabled } }
 
     val hasPromptedHdLanguagesFlow: Flow<Boolean> = dataStore.data.map { preferences ->
         preferences[HAS_PROMPTED_HD_LANGUAGES] ?: false
@@ -862,8 +871,11 @@ class PreferenceManager(context: Context) {
         SORT_TEMPLATES_BY_DATE_CREATED.name to "false",
         SHORTCUTS_CURRENT_SCREEN_ONLY.name to "true",
         SHOW_SIZE_OVERLAY.name to "false",
+        FORCE_SHOW_KEYBOARD_SETTINGS.name to "false",
         IS_DEBUG.name to "false",
         SHORTCUT_REMAPS.name to "{}",
+        ALT_HINT_USE_LEFT.name to "true",
+        ALT_HINT_USE_RIGHT.name to "false",
         DOWNLOADED_HD_LANGUAGES.name to "",
         HAS_PROMPTED_WHISPER_MODEL.name to "false",
         DECK_SORT_MODE.name to DeckSortMode.A_TO_Z.value.toString(),

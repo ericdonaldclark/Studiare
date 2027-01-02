@@ -215,6 +215,7 @@ val SettingsSearchRegistry: List<SettingsSearchEntry> = listOf(
 
     // --- App Tools & Info > Debug (debug builds only) ---
     SettingsSearchEntry(R.string.manage_saved_preferences, "app_tools_info", R.string.app_tools_and_info, "debug", R.string.debug, debugOnly = true),
+    SettingsSearchEntry(R.string.open_quick_setup, "app_tools_info", R.string.app_tools_and_info, "debug", R.string.debug, debugOnly = true),
     SettingsSearchEntry(R.string.force_crash, "app_tools_info", R.string.app_tools_and_info, "debug", R.string.debug, debugOnly = true),
     SettingsSearchEntry(R.string.field_mapper, "app_tools_info", R.string.app_tools_and_info, "debug", R.string.debug, debugOnly = true),
     SettingsSearchEntry(R.string.ui_playground, "app_tools_info", R.string.app_tools_and_info, "debug", R.string.debug, debugOnly = true, directRoute = "uiPlayground"),
@@ -226,6 +227,15 @@ val SettingsSearchRegistry: List<SettingsSearchEntry> = listOf(
         subCategoryTitleResId = R.string.debug,
         debugOnly = true,
         descriptionResId = R.string.show_size_overlay_desc
+    ),
+    SettingsSearchEntry(
+        labelResId = R.string.force_show_keyboard_settings,
+        categoryId = "app_tools_info",
+        categoryTitleResId = R.string.app_tools_and_info,
+        subCategoryId = "debug",
+        subCategoryTitleResId = R.string.debug,
+        debugOnly = true,
+        descriptionResId = R.string.force_show_keyboard_settings_desc
     )
 )
 

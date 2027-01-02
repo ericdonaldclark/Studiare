@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -45,6 +46,7 @@ import net.ericclark.studiare.data.TreeSessionSortMode
 import net.ericclark.studiare.data.asString
 import net.ericclark.studiare.data.displayCategory
 import net.ericclark.studiare.onRightClick
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import net.ericclark.studiare.ui.theme.pressSquish
 
@@ -72,7 +74,13 @@ fun sessionModeDescription(session: net.ericclark.studiare.data.ActiveSession): 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReversedActionButton(icon: ImageVector, text: String, enabled: Boolean = true, onClick: () -> Unit) {
+fun ReversedActionButton(
+    icon: ImageVector,
+    text: String,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
     val dimensions = LocalStudiareDimensions.current
     val buttonShape = RoundedCornerShape(dimensions.cornerRadiusButton)
     val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -83,7 +91,7 @@ fun ReversedActionButton(icon: ImageVector, text: String, enabled: Boolean = tru
         onClick = onClick,
         enabled = enabled,
         interactionSource = interactionSource,
-        modifier = Modifier
+        modifier = modifier
             .pressSquish(interactionSource, pressedScale = 0.92f)
             .border(if (isFocused) 6.dp else 0.dp, borderColor, buttonShape),
         shape = buttonShape,
@@ -188,14 +196,19 @@ internal fun TreeSessionTile(
     onShowDetails: () -> Unit,
     onRestartRequest: () -> Unit,
     onDeleteRequest: () -> Unit,
-    coachTipController: CoachTipController? = null
+    onRenameRequest: (() -> Unit)? = null,
+    onPinRequest: (() -> Unit)? = null,
+    isKeyboardFocused: Boolean = false,
+    coachTipController: CoachTipController? = null,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val dimensions = LocalStudiareDimensions.current
     val tileShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val borderColor = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent
+    val showFocusRing = isKeyboardFocused || isFocused
+    val borderColor = if (showFocusRing) MaterialTheme.colorScheme.primary else Color.Transparent
     val sessionKey = "session-${session.id}"
     val isSelected = selection.isSelected(sessionKey)
     val pinTint by animateColorAsState(
@@ -205,6 +218,23 @@ internal fun TreeSessionTile(
     )
     var showRenameDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
+
+    fun triggerRename() {
+        if (onRenameRequest != null) onRenameRequest()
+        else showRenameDialog = true
+    }
+
+    fun triggerPinToggle() {
+        if (onPinRequest != null) {
+            onPinRequest()
+        } else {
+            when {
+                session.isPinned -> viewModel.unpinSession(session)
+                !session.name.isNullOrBlank() -> viewModel.pinSession(session, session.name)
+                else -> showPinDialog = true
+            }
+        }
+    }
 
     if (showRenameDialog) {
         RenameDialog(
@@ -232,7 +262,7 @@ internal fun TreeSessionTile(
     )
     val sessionProgress = sessionProgressFraction(session).coerceIn(0f, 1f)
 
-    Box {
+    Box(modifier = modifier) {
         SelectableTileOverlay(
             selected = isSelected,
             shape = tileShape,
@@ -242,7 +272,18 @@ internal fun TreeSessionTile(
                 modifier = Modifier
                     .widthIn(min = 160.dp, max = 276.dp)
                     .pressSquish(interactionSource, pressedScale = 0.98f)
-                    .border(if (isFocused) 2.dp else 0.dp, borderColor, tileShape)
+                    .let { m ->
+                        if (isKeyboardFocused) {
+                            m.withShortcut(Key.Enter, "↵") { onResume() }
+                                .withShortcut(Key.E, "E", showBadge = false) { triggerRename() }
+                                .withShortcut(Key.P, "P", showBadge = false) { triggerPinToggle() }
+                                .withShortcut(Key.D, "D", showBadge = false) { onDeleteRequest() }
+                                .withShortcut(Key.R, "R", showBadge = false) { onRestartRequest() }
+                                .withShortcut(Key.C, "C", showBadge = false) { viewModel.copySession(session) }
+                                .withShortcut(Key.I, "I", showBadge = false) { onShowDetails() }
+                        } else m
+                    }
+                    .border(if (isKeyboardFocused) 3.dp else if (isFocused) 2.dp else 0.dp, borderColor, tileShape)
                     .clip(tileShape)
                     .onRightClick { onMenuExpandedChange(true) }
                     .combinedClickable(
@@ -324,7 +365,9 @@ internal fun TreeSessionTile(
                                 TooltipIconButton(
                                     description = getText(R.string.options_more),
                                     onClick = { onMenuExpandedChange(true) },
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .let { m -> if (isKeyboardFocused) m.withShortcut(Key.M, "M") { onMenuExpandedChange(true) } else m }
                                 ) {
                                     Icon(
                                         Icons.Default.MoreVert,
@@ -366,7 +409,7 @@ internal fun TreeSessionTile(
                                         DropdownMenuItem(
                                             text = { Text(getText(R.string.rename)) },
                                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
-                                            onClick = { onMenuExpandedChange(false); showRenameDialog = true }
+                                            onClick = { onMenuExpandedChange(false); triggerRename() }
                                         )
                                         DropdownMenuItem(
                                             text = { Text(if (session.isPinned) getText(R.string.unpin) else getText(R.string.pin)) },
@@ -379,11 +422,7 @@ internal fun TreeSessionTile(
                                             },
                                             onClick = {
                                                 onMenuExpandedChange(false)
-                                                when {
-                                                    session.isPinned -> viewModel.unpinSession(session)
-                                                    !session.name.isNullOrBlank() -> viewModel.pinSession(session, session.name)
-                                                    else -> showPinDialog = true
-                                                }
+                                                triggerPinToggle()
                                             }
                                         )
                                     }

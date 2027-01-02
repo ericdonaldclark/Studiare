@@ -143,4 +143,98 @@ class SearchIndexTest {
         assertNull(directRouteForSettingSearchId("app_tools_info:debug:${R.string.debug}"))
         assertNull(directRouteForSettingSearchId("customization:null:${R.string.theme}"))
     }
+
+    @Test
+    fun searchCandidates_ranksExactAndPrefixAboveMidStringAndBodyMatches() {
+        val candidates = listOf(
+            SearchCandidate(
+                type = SearchResultType.CARD,
+                id = "d1:c1",
+                name = "enough",
+                fields = listOf(SearchField("Front", "enough"), SearchField("Back", "abbastanza")),
+                navigationPath = listOf("Home", "Other", "Card")
+            ),
+            SearchCandidate(
+                type = SearchResultType.DECK,
+                id = "d2",
+                name = "Nouns",
+                fields = listOf(SearchField("Name", "Nouns")),
+                navigationPath = listOf("Home", "Nouns")
+            ),
+            SearchCandidate(
+                type = SearchResultType.DECK,
+                id = "d3",
+                name = "Pronouns",
+                fields = listOf(SearchField("Name", "Pronouns")),
+                navigationPath = listOf("Home", "Pronouns")
+            ),
+            SearchCandidate(
+                type = SearchResultType.COMMAND,
+                id = "cmd:nouns",
+                name = "Open Nouns Info",
+                fields = listOf(SearchField("Command", "Open Nouns Info")),
+                navigationPath = listOf("Command")
+            )
+        )
+
+        val results = searchCandidates("nou", candidates)
+        assertEquals(listOf("Nouns", "Open Nouns Info", "Pronouns", "enough"), results.map { it.name })
+    }
+
+    @Test
+    fun searchCandidates_filterChipsScopeAndBrowseCommandsOnBlankQuery() {
+        val candidates = listOf(
+            SearchCandidate(
+                type = SearchResultType.COMMAND,
+                id = "cmd:create_deck",
+                name = "Create New Deck",
+                fields = listOf(SearchField("Command", "Create New Deck")),
+                navigationPath = listOf("Command", "Create")
+            ),
+            SearchCandidate(
+                type = SearchResultType.DECK,
+                id = "d1",
+                name = "Nouns",
+                fields = listOf(SearchField("Name", "Nouns")),
+                navigationPath = listOf("Home", "Nouns")
+            ),
+            SearchCandidate(
+                type = SearchResultType.SESSION,
+                id = "s1",
+                name = "Nouns · Flashcard",
+                fields = listOf(SearchField("Name", "Nouns · Flashcard")),
+                navigationPath = listOf("Recents", "Nouns")
+            ),
+            SearchCandidate(
+                type = SearchResultType.PRESET,
+                id = "p1",
+                name = "Quiz · Flashcard",
+                fields = listOf(SearchField("Name", "Quiz · Flashcard")),
+                navigationPath = listOf("Pinned", "Nouns")
+            )
+        )
+
+        // Blank query on ALL stays empty so Recents view is shown
+        assertEquals(emptyList<SearchResult>(), searchCandidates("", candidates, SearchFilterCategory.ALL))
+        // Blank query on COMMANDS lists all commands immediately (used when typing '.' or clicking Commands chip)
+        val allCommands = searchCandidates("", candidates, SearchFilterCategory.COMMANDS)
+        assertEquals(listOf("cmd:create_deck"), allCommands.map { it.id })
+        // Blank query on SESSIONS includes both active sessions and presets
+        val allSessions = searchCandidates("", candidates, SearchFilterCategory.SESSIONS)
+        assertEquals(listOf("s1", "p1"), allSessions.map { it.id })
+        // Filtering narrows query results to the selected category
+        val filtered = searchCandidates("nouns", candidates, SearchFilterCategory.SESSIONS)
+        assertEquals(listOf("s1"), filtered.map { it.id })
+    }
+
+    @Test
+    fun recentSearchItemKey_supportsCommandSessionAndPresetTypes() {
+        val keys = listOf(
+            RecentSearchItemKey(SearchResultType.COMMAND, "cmd:switch_home_view"),
+            RecentSearchItemKey(SearchResultType.SESSION, "sess-123"),
+            RecentSearchItemKey(SearchResultType.PRESET, "preset-456")
+        )
+        val encoded = RecentSearchItemKey.encodeList(keys)
+        assertEquals(keys, RecentSearchItemKey.decodeList(encoded))
+    }
 }

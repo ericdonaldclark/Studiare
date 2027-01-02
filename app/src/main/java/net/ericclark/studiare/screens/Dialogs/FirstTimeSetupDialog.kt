@@ -1,5 +1,10 @@
 package net.ericclark.studiare.screens.Dialogs
 
+import androidx.compose.ui.input.key.Key
+import net.ericclark.studiare.withCtrlShortcut
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -83,6 +88,7 @@ import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.TreeLayoutMode
 import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
 import net.ericclark.studiare.screens.Screens.DeckViewMode
+import net.ericclark.studiare.screens.UI_Components.AltHintKeySettingsSection
 import net.ericclark.studiare.screens.UI_Components.ConnectedButtonGroup
 import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
@@ -108,6 +114,8 @@ fun FirstTimeSetupDialog(
     val themeMode by viewModel.themeMode.collectAsState()
     val useSystemTheme by viewModel.useSystemTheme.collectAsState()
     val spacingMode by viewModel.spacingMode.collectAsState()
+    val altHintUseLeft by viewModel.altHintUseLeft.collectAsState()
+    val altHintUseRight by viewModel.altHintUseRight.collectAsState()
     val allDecks by viewModel.allDecks.observeAsState(emptyList())
     var sampleDeckRequested by remember { mutableStateOf(false) }
     val isSampleDeckImported = sampleDeckRequested || allDecks.any {
@@ -139,6 +147,8 @@ fun FirstTimeSetupDialog(
     var initialShowInAppTips by remember { mutableStateOf(inAppTipsEnabled) }
     var initialDeckViewModeInt by remember { mutableIntStateOf(currentViewModeInt) }
     var initialTreeLayoutMode by remember { mutableStateOf(resolvedTreeLayoutMode) }
+    var initialAltHintUseLeft by remember { mutableStateOf(altHintUseLeft) }
+    var initialAltHintUseRight by remember { mutableStateOf(altHintUseRight) }
     LaunchedEffect(
         useSystemTheme,
         themeMode,
@@ -146,6 +156,8 @@ fun FirstTimeSetupDialog(
         inAppTipsEnabled,
         currentViewModeInt,
         resolvedTreeLayoutMode,
+        altHintUseLeft,
+        altHintUseRight,
         hasUserEdited
     ) {
         if (!hasUserEdited) {
@@ -155,6 +167,8 @@ fun FirstTimeSetupDialog(
             initialShowInAppTips = inAppTipsEnabled
             initialDeckViewModeInt = currentViewModeInt
             initialTreeLayoutMode = resolvedTreeLayoutMode
+            initialAltHintUseLeft = altHintUseLeft
+            initialAltHintUseRight = altHintUseRight
         }
     }
     val hasChanges = hasUserEdited && (
@@ -163,7 +177,9 @@ fun FirstTimeSetupDialog(
             spacingMode != initialSpacingMode ||
             inAppTipsEnabled != initialShowInAppTips ||
             currentViewModeInt != initialDeckViewModeInt ||
-            resolvedTreeLayoutMode != initialTreeLayoutMode
+            resolvedTreeLayoutMode != initialTreeLayoutMode ||
+            altHintUseLeft != initialAltHintUseLeft ||
+            altHintUseRight != initialAltHintUseRight
         )
 
     AnimatedDialog(
@@ -190,6 +206,7 @@ fun FirstTimeSetupDialog(
                 modifier = Modifier
                     .widthIn(min = 280.dp, max = if (isWideDialog) 900.dp else 560.dp)
                     .fillMaxWidth()
+                    .dialogKeyboardNav(onDismiss = onDismiss)
             ) {
                 Column(
                     modifier = Modifier
@@ -215,7 +232,10 @@ fun FirstTimeSetupDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(onClick = onDismiss) {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                        ) {
                             Icon(Icons.Default.Close, contentDescription = getText(R.string.skip))
                         }
                     }
@@ -473,6 +493,23 @@ fun FirstTimeSetupDialog(
                     }
 
                     @Composable
+                    fun KeyboardHintSection() {
+                        AltHintKeySettingsSection(
+                            useLeftAlt = altHintUseLeft,
+                            useRightAlt = altHintUseRight,
+                            onUseLeftAltChange = {
+                                hasUserEdited = true
+                                viewModel.setAltHintUseLeft(it)
+                            },
+                            onUseRightAltChange = {
+                                hasUserEdited = true
+                                viewModel.setAltHintUseRight(it)
+                            },
+                            compactDescription = true
+                        )
+                    }
+
+                    @Composable
                     fun SampleDeckSection() {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -629,6 +666,8 @@ fun FirstTimeSetupDialog(
                                 ) {
                                     HomeLayoutSection()
                                     HorizontalDivider()
+                                    KeyboardHintSection()
+                                    HorizontalDivider()
                                     SampleDeckSection()
                                 }
                             }
@@ -638,6 +677,8 @@ fun FirstTimeSetupDialog(
                             SpacingSection()
                             HorizontalDivider()
                             HomeLayoutSection()
+                            HorizontalDivider()
+                            KeyboardHintSection()
                             HorizontalDivider()
                             InAppTipsSection()
                             HorizontalDivider()
@@ -655,16 +696,20 @@ fun FirstTimeSetupDialog(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val resetSetup = {
+                            viewModel.setUseSystemTheme(initialUseSystemTheme)
+                            viewModel.setThemeMode(initialThemeMode)
+                            viewModel.setSpacingMode(initialSpacingMode)
+                            if (initialShowInAppTips) viewModel.resetInAppTips() else viewModel.dismissAllInAppTips()
+                            viewModel.setDeckViewMode(initialDeckViewModeInt)
+                            viewModel.setTreeLayoutMode(initialTreeLayoutMode)
+                            viewModel.setAltHintUseLeft(initialAltHintUseLeft)
+                            viewModel.setAltHintUseRight(initialAltHintUseRight)
+                        }
                         TextButton(
-                            onClick = {
-                                viewModel.setUseSystemTheme(initialUseSystemTheme)
-                                viewModel.setThemeMode(initialThemeMode)
-                                viewModel.setSpacingMode(initialSpacingMode)
-                                if (initialShowInAppTips) viewModel.resetInAppTips() else viewModel.dismissAllInAppTips()
-                                viewModel.setDeckViewMode(initialDeckViewModeInt)
-                                viewModel.setTreeLayoutMode(initialTreeLayoutMode)
-                            },
-                            enabled = hasChanges
+                            onClick = resetSetup,
+                            enabled = hasChanges,
+                            modifier = if (hasChanges) Modifier.withShortcut(Key.R, "R") { resetSetup() } else Modifier
                         ) {
                             Text(getText(R.string.reset))
                         }
@@ -675,14 +720,16 @@ fun FirstTimeSetupDialog(
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
+                            ),
+                            modifier = Modifier.withShortcut(Key.G, "G") { onOpenTutorial() }
                         ) {
                             Text(getText(R.string.setup_tutorial_button))
                         }
                         Spacer(Modifier.width(8.dp))
                         Button(
                             onClick = onDismiss,
-                            shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                            shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                            modifier = Modifier.withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { onDismiss() }
                         ) {
                             Text(getText(R.string.setup_done))
                         }

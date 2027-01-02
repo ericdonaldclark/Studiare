@@ -1,5 +1,7 @@
 package net.ericclark.studiare.studymodes
 
+import net.ericclark.studiare.withShortcut
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
@@ -151,9 +153,13 @@ fun AnagramScreen(
                     }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = getText(R.string.back)) }
                 },
                 actions = {
-                    TooltipIconButton(description = getText(R.string.edit_card), 
+                    TooltipIconButton(
+                        description = getText(R.string.edit_card),
                         onClick = { showEditDialog = true },
-                        enabled = state.correctAnswerFound
+                        enabled = state.correctAnswerFound,
+                        modifier = if (state.correctAnswerFound) {
+                            Modifier.withShortcut(Key.E, "E") { showEditDialog = true }
+                        } else Modifier
                     ) {
                         Icon(Icons.Default.Edit, contentDescription = getText(R.string.edit_card))
                     }

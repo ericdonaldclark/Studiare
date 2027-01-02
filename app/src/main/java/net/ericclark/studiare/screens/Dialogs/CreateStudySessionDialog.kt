@@ -16,7 +16,25 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import net.ericclark.studiare.screens.UI_Components.directionalFormKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.stepCyclicTabIndex
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -681,6 +699,9 @@ fun CreateStudySessionDialog(
     }
 
     AnimatedDialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        val currentTabIdx = tabs.indexOf(selectedTab).coerceAtLeast(0)
+        val tabKeyMap = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five)
+
         // This Card is centered and sized as a fraction (0.95f) of the *full* window height, not
         // anchored to the top edge like the side sheets - so a bare percentage-based height isn't
         // enough on its own in desktop-windowing mode: a 95%-tall card centered in the full window
@@ -695,7 +716,74 @@ fun CreateStudySessionDialog(
             contentAlignment = Alignment.Center
         ) {
         Card(
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).fillMaxHeight(0.95f),
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .fillMaxHeight(0.95f)
+                .directionalFormKeyboardNav(
+                    autoFocusOnMount = true,
+                    onPreviewKey = { event ->
+                        if (event.type != KeyEventType.KeyDown) return@directionalFormKeyboardNav false
+                        val isMod = event.isCtrlPressed || event.isMetaPressed
+                        when {
+                            event.key == Key.Escape -> {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                onDismiss()
+                                true
+                            }
+                            isMod && (event.key == Key.Enter || event.key == Key.NumPadEnter) -> {
+                                if (isButtonEnabled) startSession()
+                                true
+                            }
+                            isMod && event.key == Key.Tab -> {
+                                val delta = if (event.isShiftPressed) -1 else 1
+                                stepCyclicTabIndex(currentTabIdx, delta, tabs.size)?.let { selectedTab = tabs[it] }
+                                true
+                            }
+                            !isMod && !event.isAltPressed && event.key == Key.LeftBracket -> {
+                                stepCyclicTabIndex(currentTabIdx, -1, tabs.size)?.let { selectedTab = tabs[it] }
+                                true
+                            }
+                            !isMod && !event.isAltPressed && event.key == Key.RightBracket -> {
+                                stepCyclicTabIndex(currentTabIdx, 1, tabs.size)?.let { selectedTab = tabs[it] }
+                                true
+                            }
+                            !isMod && !event.isAltPressed && selectedTab == "setup" -> {
+                                val newCategory = when (event.key) {
+                                    Key.L -> StudyCategory.LEARN
+                                    Key.P -> StudyCategory.PRACTICE
+                                    Key.Q -> StudyCategory.QUIZ
+                                    Key.G -> StudyCategory.GAMES
+                                    Key.S -> StudyCategory.GUIDED
+                                    else -> null
+                                }
+                                if (newCategory != null) {
+                                    category = newCategory
+                                    selectedMode = modesForCategory(newCategory).first()
+                                    return@directionalFormKeyboardNav true
+                                }
+                                val modeDigit = when (event.key) {
+                                    Key.One, Key.NumPad1 -> 0
+                                    Key.Two, Key.NumPad2 -> 1
+                                    Key.Three, Key.NumPad3 -> 2
+                                    Key.Four, Key.NumPad4 -> 3
+                                    Key.Five, Key.NumPad5 -> 4
+                                    Key.Six, Key.NumPad6 -> 5
+                                    Key.Seven, Key.NumPad7 -> 6
+                                    Key.Eight, Key.NumPad8 -> 7
+                                    Key.Nine, Key.NumPad9 -> 8
+                                    else -> -1
+                                }
+                                val modes = modesForCategory(category)
+                                if (modeDigit in modes.indices) {
+                                    selectedMode = modes[modeDigit]
+                                    return@directionalFormKeyboardNav true
+                                }
+                                false
+                            }
+                            else -> false
+                        }
+                    }
+                ),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             elevation = CardDefaults.cardElevation(defaultElevation = dimensions.cardElevation)
@@ -708,8 +796,11 @@ fun CreateStudySessionDialog(
                         .padding(start = dimensions.paddingLarge, end = dimensions.paddingLarge, top = dimensions.paddingMedium, bottom = dimensions.paddingSmall)
                 )
 
-                ScrollableTabRow(selectedTabIndex = tabs.indexOf(selectedTab).coerceAtLeast(0), edgePadding = dimensions.paddingMedium) {
-                    tabs.forEach { id ->
+                ScrollableTabRow(selectedTabIndex = currentTabIdx, edgePadding = dimensions.paddingMedium) {
+                    tabs.forEachIndexed { idx, id ->
+                        val tabModifier = if (idx in tabKeyMap.indices) {
+                            Modifier.withShortcut(tabKeyMap[idx], "${idx + 1}") { selectedTab = id }
+                        } else Modifier
                         val tabStepId = when (id) {
                             "modeoptions" -> "create_session_mode_options"
                             "sessionoptions" -> "create_session_timers_weights"
@@ -723,10 +814,10 @@ fun CreateStudySessionDialog(
                                 highlightShape = RoundedCornerShape(8.dp),
                                 highlightContainerAlpha = 0.25f
                             ) {
-                                Tab(selected = selectedTab == id, onClick = { selectedTab = id }, text = { Text(tabLabel(id)) })
+                                Tab(selected = selectedTab == id, onClick = { selectedTab = id }, modifier = tabModifier, text = { Text(tabLabel(id)) })
                             }
                         } else {
-                            Tab(selected = selectedTab == id, onClick = { selectedTab = id }, text = { Text(tabLabel(id)) })
+                            Tab(selected = selectedTab == id, onClick = { selectedTab = id }, modifier = tabModifier, text = { Text(tabLabel(id)) })
                         }
                     }
                 }
@@ -831,7 +922,11 @@ fun CreateStudySessionDialog(
                     horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) {
                         Text(getText(R.string.cancel))
                     }
 
@@ -857,7 +952,9 @@ fun CreateStudySessionDialog(
                     if (currentTabIndex in 0 until tabs.lastIndex) {
                         FilledTonalButton(
                             onClick = { selectedTab = tabs[currentTabIndex + 1] },
-                            modifier = Modifier.defaultMinSize(minHeight = 56.dp),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 56.dp)
+                                .withShortcut(Key.N, "N") { selectedTab = tabs[currentTabIndex + 1] },
                             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                         ) {
                             Text(getText(R.string.next))
@@ -920,11 +1017,17 @@ private data class PresetSnapshot(
 @Composable
 private fun PresetPinSaveButtons(hasLoadedPreset: Boolean, isDirty: Boolean, onPin: () -> Unit, onSave: () -> Unit) {
     if (hasLoadedPreset && isDirty) {
-        IconButton(onClick = onSave) {
+        IconButton(
+            onClick = onSave,
+            modifier = Modifier.withCtrlShortcut(Key.S, "Ctrl+S", aliasKeys = listOf(Key.Enter, Key.NumPadEnter)) { onSave() }
+        ) {
             Icon(Icons.Default.Save, contentDescription = getText(R.string.save_preset))
         }
     }
-    IconButton(onClick = onPin) {
+    IconButton(
+        onClick = onPin,
+        modifier = Modifier.withShortcut(Key.P, "P") { onPin() }
+    ) {
         Icon(
             imageVector = if (hasLoadedPreset && !isDirty) Icons.Default.FilledPushPin else Icons.Outlined.PushPin,
             contentDescription = getText(R.string.pin_preset)
@@ -940,7 +1043,8 @@ private fun StartSessionButton(onStart: () -> Unit, enabled: Boolean, dimensions
         onClick = onStart,
         modifier = Modifier
             .defaultMinSize(minHeight = 56.dp)
-            .pressSquish(startInteractionSource, 0.95f),
+            .pressSquish(startInteractionSource, 0.95f)
+            .let { m -> if (enabled) m.withCtrlShortcut(Key.Enter, "Ctrl+↵", aliasKeys = listOf(Key.NumPadEnter)) { onStart() } else m },
         shape = RoundedCornerShape(dimensions.cornerRadiusButton),
         enabled = enabled,
         interactionSource = startInteractionSource

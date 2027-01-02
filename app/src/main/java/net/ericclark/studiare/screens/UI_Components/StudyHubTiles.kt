@@ -6,6 +6,16 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.input.ImeAction
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
@@ -42,8 +52,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.layout.onGloballyPositioned
+import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import net.ericclark.studiare.screens.Screens.StudyModeSelectionScreen
@@ -77,12 +89,31 @@ internal fun SessionTileCarousel(
     onUnpin: (ActiveSession) -> Unit,
     onRename: (ActiveSession, String?) -> Unit,
     selection: SelectionController,
+    focusedSessionId: String? = null,
+    openMenuSessionId: String? = null,
+    onSessionMenuExpandedChange: ((String, Boolean) -> Unit)? = null,
+    onShowSessionInfoRequest: ((ActiveSession) -> Unit)? = null,
+    onRenameSessionRequest: ((ActiveSession) -> Unit)? = null,
+    onPinSessionRequest: ((ActiveSession) -> Unit)? = null,
     coachTipController: CoachTipController? = null,
     anchorSessionId: String? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
+    val reducedMotion = LocalReducedMotion.current
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = dimensions.paddingSmall)) {
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+        LaunchedEffect(focusedSessionId, sessions) {
+            val targetId = focusedSessionId ?: return@LaunchedEffect
+            val idx = sessions.indexOfFirst { it.id == targetId }
+            if (idx >= 0) {
+                val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+                if (!visible) {
+                    if (reducedMotion) listState.scrollToItem(idx)
+                    else listState.animateScrollToItem(idx)
+                }
+            }
+        }
 
         androidx.compose.foundation.lazy.LazyRow(
             state = listState,
@@ -114,6 +145,12 @@ internal fun SessionTileCarousel(
                         selectionMode = selection.inSelectionMode,
                         onToggleSelect = { selection.toggle("session-${session.id}") },
                         onLongClick = { selection.enterWith("session-${session.id}") },
+                        isKeyboardFocused = focusedSessionId == session.id,
+                        menuExpanded = if (onSessionMenuExpandedChange != null) openMenuSessionId == session.id else null,
+                        onMenuExpandedChange = onSessionMenuExpandedChange?.let { cb -> { open -> cb(session.id, open) } },
+                        onShowInfoRequest = onShowSessionInfoRequest?.let { cb -> { cb(session) } },
+                        onRenameRequest = onRenameSessionRequest?.let { cb -> { cb(session) } },
+                        onPinRequest = onPinSessionRequest?.let { cb -> { cb(session) } },
                         coachTipController = if (anchorSessionId != null && session.id == anchorSessionId) coachTipController else null
                     )
                 }
@@ -148,41 +185,59 @@ internal fun SessionTileGrid(
     onUnpin: (ActiveSession) -> Unit,
     onRename: (ActiveSession, String?) -> Unit,
     selection: SelectionController,
+    focusedSessionId: String? = null,
+    openMenuSessionId: String? = null,
+    onSessionMenuExpandedChange: ((String, Boolean) -> Unit)? = null,
+    onShowSessionInfoRequest: ((ActiveSession) -> Unit)? = null,
+    onRenameSessionRequest: ((ActiveSession) -> Unit)? = null,
+    onPinSessionRequest: ((ActiveSession) -> Unit)? = null,
+    onColumnsChanged: ((Int) -> Unit)? = null,
     coachTipController: CoachTipController? = null,
     anchorSessionId: String? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(bottom = dimensions.paddingSmall),
-        horizontalArrangement = Arrangement.spacedBy(dimensions.spacingMedium),
-        verticalArrangement = Arrangement.spacedBy(dimensions.spacingMedium)
-    ) {
-        sessions.forEach { session ->
-            Box(modifier = Modifier.width(360.dp)) {
-                val cardIdToShow = if (session.mode == SessionMode.MATCHING && session.matchedPairs.isNotEmpty()) session.matchedPairs.last() else session.shuffledCardIds.getOrNull(session.currentCardIndex)
-                val card = deck.cards.find { it.id == cardIdToShow }
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val spacing = dimensions.spacingMedium
+        val cols = ((maxWidth + spacing) / (360.dp + spacing)).toInt().coerceAtLeast(1)
+        SideEffect { onColumnsChanged?.invoke(cols) }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(bottom = dimensions.paddingSmall),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            verticalArrangement = Arrangement.spacedBy(spacing)
+        ) {
+            sessions.forEach { session ->
+                Box(modifier = Modifier.width(360.dp)) {
+                    val cardIdToShow = if (session.mode == SessionMode.MATCHING && session.matchedPairs.isNotEmpty()) session.matchedPairs.last() else session.shuffledCardIds.getOrNull(session.currentCardIndex)
+                    val card = deck.cards.find { it.id == cardIdToShow }
 
-                SessionTile(
-                    session = session,
-                    card = card,
-                    deckName = deckName,
-                    setName = setName,
-                    onResume = { onResume(session) },
-                    onCopy = { onCopy(session) },
-                    onRestart = { onRestart(session) },
-                    onDelete = { onDelete(session) },
-                    onPin = { name -> onPin(session, name) },
-                    onUnpin = { onUnpin(session) },
-                    onRename = { newName -> onRename(session, newName) },
-                    showModeName = showModeName,
-                    showCategoryNameIcon = showCategoryNameIcon,
-                    enableSharedTransition = true,
-                    selected = selection.isSelected("session-${session.id}"),
-                    selectionMode = selection.inSelectionMode,
-                    onToggleSelect = { selection.toggle("session-${session.id}") },
-                    onLongClick = { selection.enterWith("session-${session.id}") },
-                    coachTipController = if (anchorSessionId != null && session.id == anchorSessionId) coachTipController else null
-                )
+                    SessionTile(
+                        session = session,
+                        card = card,
+                        deckName = deckName,
+                        setName = setName,
+                        onResume = { onResume(session) },
+                        onCopy = { onCopy(session) },
+                        onRestart = { onRestart(session) },
+                        onDelete = { onDelete(session) },
+                        onPin = { name -> onPin(session, name) },
+                        onUnpin = { onUnpin(session) },
+                        onRename = { newName -> onRename(session, newName) },
+                        showModeName = showModeName,
+                        showCategoryNameIcon = showCategoryNameIcon,
+                        enableSharedTransition = true,
+                        selected = selection.isSelected("session-${session.id}"),
+                        selectionMode = selection.inSelectionMode,
+                        onToggleSelect = { selection.toggle("session-${session.id}") },
+                        onLongClick = { selection.enterWith("session-${session.id}") },
+                        isKeyboardFocused = focusedSessionId == session.id,
+                        menuExpanded = if (onSessionMenuExpandedChange != null) openMenuSessionId == session.id else null,
+                        onMenuExpandedChange = onSessionMenuExpandedChange?.let { cb -> { open -> cb(session.id, open) } },
+                        onShowInfoRequest = onShowSessionInfoRequest?.let { cb -> { cb(session) } },
+                        onRenameRequest = onRenameSessionRequest?.let { cb -> { cb(session) } },
+                        onPinRequest = onPinSessionRequest?.let { cb -> { cb(session) } },
+                        coachTipController = if (anchorSessionId != null && session.id == anchorSessionId) coachTipController else null
+                    )
+                }
             }
         }
     }
@@ -211,12 +266,30 @@ internal fun PresetCarousel(
     onChangeDeckPinAsNew: (SessionPreset, String, String?) -> Unit,
     modifier: Modifier = Modifier,
     selection: SelectionController,
+    focusedPresetId: String? = null,
+    openMenuPresetId: String? = null,
+    onPresetMenuExpandedChange: ((String, Boolean) -> Unit)? = null,
+    onRenamePresetRequest: ((SessionPreset) -> Unit)? = null,
+    onChangeDeckPresetRequest: ((SessionPreset) -> Unit)? = null,
     coachTipController: CoachTipController? = null
 ) {
     if (presets.isEmpty()) return
     val dimensions = LocalStudiareDimensions.current
+    val reducedMotion = LocalReducedMotion.current
     Column(modifier = modifier.fillMaxWidth().padding(bottom = dimensions.paddingSmall)) {
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+        LaunchedEffect(focusedPresetId, presets) {
+            val targetId = focusedPresetId ?: return@LaunchedEffect
+            val idx = presets.indexOfFirst { it.id == targetId }
+            if (idx >= 0) {
+                val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+                if (!visible) {
+                    if (reducedMotion) listState.scrollToItem(idx)
+                    else listState.animateScrollToItem(idx)
+                }
+            }
+        }
 
         androidx.compose.foundation.lazy.LazyRow(
             state = listState,
@@ -242,6 +315,11 @@ internal fun PresetCarousel(
                         selectionMode = selection.inSelectionMode,
                         onToggleSelect = { selection.toggle("preset-${preset.id}") },
                         onLongClick = { selection.enterWith("preset-${preset.id}") },
+                        isKeyboardFocused = focusedPresetId == preset.id,
+                        menuExpanded = if (onPresetMenuExpandedChange != null) openMenuPresetId == preset.id else null,
+                        onMenuExpandedChange = onPresetMenuExpandedChange?.let { cb -> { open -> cb(preset.id, open) } },
+                        onRenameRequest = onRenamePresetRequest?.let { cb -> { cb(preset) } },
+                        onChangeDeckRequest = onChangeDeckPresetRequest?.let { cb -> { cb(preset) } },
                         coachTipController = if (index == 0) coachTipController else null
                     )
                 }
@@ -319,14 +397,38 @@ fun SessionTile(
     selectionMode: Boolean = false,
     onToggleSelect: () -> Unit = {},
     onLongClick: () -> Unit = {},
+    isKeyboardFocused: Boolean = false,
+    menuExpanded: Boolean? = null,
+    onMenuExpandedChange: ((Boolean) -> Unit)? = null,
+    onShowInfoRequest: (() -> Unit)? = null,
+    onRenameRequest: (() -> Unit)? = null,
+    onPinRequest: (() -> Unit)? = null,
     coachTipController: CoachTipController? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
-    var showMenu by remember { mutableStateOf(false) }
+    var localShowMenu by remember { mutableStateOf(false) }
+    val showMenu = menuExpanded ?: localShowMenu
+    val setShowMenu: (Boolean) -> Unit = { open ->
+        if (onMenuExpandedChange != null) onMenuExpandedChange(open) else localShowMenu = open
+    }
     var showInfoDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
+
+    val triggerInfo: () -> Unit = {
+        if (onShowInfoRequest != null) onShowInfoRequest() else showInfoDialog = true
+    }
+    val triggerRename: () -> Unit = {
+        if (onRenameRequest != null) onRenameRequest() else showRenameDialog = true
+    }
+    val triggerPinToggle: () -> Unit = {
+        when {
+            onPinRequest != null -> onPinRequest()
+            session.isPinned -> onUnpin()
+            else -> showPinDialog = true
+        }
+    }
 
     if (showPinDialog) {
         PinNamingDialog(
@@ -338,7 +440,8 @@ fun SessionTile(
 
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val borderColor = if (isFocused) MaterialTheme.colorScheme.primary else Color.Transparent
+    val showFocusRing = isKeyboardFocused || isFocused
+    val borderColor = if (showFocusRing) MaterialTheme.colorScheme.primary else Color.Transparent
 
     if (showInfoDialog) {
         SessionInfoDialog(session = session, onDismiss = { showInfoDialog = false })
@@ -353,21 +456,32 @@ fun SessionTile(
         )
     }
 
-    SelectableTileOverlay(selected = selected, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(dimensions.cornerRadiusMedium)) {
+    val tileShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+    SelectableTileOverlay(selected = selected, modifier = modifier.fillMaxWidth(), shape = tileShape) {
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
             .pressSquish(interactionSource)
-            .border(if (isFocused) 6.dp else 0.dp, borderColor, RoundedCornerShape(dimensions.cornerRadiusMedium))
-            .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
-            .onRightClick { showMenu = true }
+            .let { m ->
+                if (isKeyboardFocused) {
+                    m.withShortcut(Key.Enter, "↵") { onResume() }
+                        .withShortcut(Key.C, "C", showBadge = false) { onCopy() }
+                        .withShortcut(Key.R, "R", showBadge = false) { onRestart() }
+                        .withShortcut(Key.E, "E", showBadge = false) { triggerRename() }
+                        .withShortcut(Key.P, "P", showBadge = false) { triggerPinToggle() }
+                        .withShortcut(Key.D, "D", showBadge = false) { onDelete() }
+                } else m
+            }
+            .border(if (isKeyboardFocused) 3.dp else if (isFocused) 6.dp else 0.dp, borderColor, tileShape)
+            .clip(tileShape)
+            .onRightClick { setShowMenu(true) }
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.foundation.LocalIndication.current,
                 onLongClick = onLongClick
             ) { if (selectionMode) onToggleSelect() else onResume() },
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = dimensions.cardElevation, pressedElevation = 8.dp),
-        shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+        shape = tileShape,
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         Column(modifier = Modifier.padding(dimensions.paddingMedium)) {
@@ -443,7 +557,13 @@ fun SessionTile(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TooltipIconButton(description = getText(R.string.session_info), onClick = { showInfoDialog = true }, modifier = Modifier.size(36.dp)) {
+                    TooltipIconButton(
+                        description = getText(R.string.session_info),
+                        onClick = triggerInfo,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .let { m -> if (isKeyboardFocused) m.withShortcut(Key.I, "I") { triggerInfo() } else m }
+                    ) {
                         Icon(Icons.Default.Info, contentDescription = getText(R.string.session_info), tint = MaterialTheme.colorScheme.secondary)
                     }
                     Box {
@@ -454,29 +574,35 @@ fun SessionTile(
                             highlightShape = androidx.compose.foundation.shape.CircleShape,
                             highlightContainerAlpha = 0.4f
                         ) {
-                            TooltipIconButton(description = getText(R.string.session_options), onClick = { showMenu = true }, modifier = Modifier.size(36.dp)) {
+                            TooltipIconButton(
+                                description = getText(R.string.session_options),
+                                onClick = { setShowMenu(true) },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .let { m -> if (isKeyboardFocused) m.withShortcut(Key.M, "M") { setShowMenu(true) } else m }
+                            ) {
                                 Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.session_options))
                             }
                         }
-                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                            DropdownMenuItem(text = { Text(getText(R.string.copy)) }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) }, onClick = { onCopy(); showMenu = false }, modifier = Modifier.defaultMinSize(minHeight = 56.dp))
-                            DropdownMenuItem(text = { Text(getText(R.string.restart)) }, leadingIcon = { Icon(Icons.Default.RestartAlt, null) }, onClick = { onRestart(); showMenu = false }, modifier = Modifier.defaultMinSize(minHeight = 56.dp))
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { setShowMenu(false) }) {
+                            DropdownMenuItem(text = { Text(getText(R.string.copy)) }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) }, onClick = { onCopy(); setShowMenu(false) }, modifier = Modifier.defaultMinSize(minHeight = 56.dp))
+                            DropdownMenuItem(text = { Text(getText(R.string.restart)) }, leadingIcon = { Icon(Icons.Default.RestartAlt, null) }, onClick = { onRestart(); setShowMenu(false) }, modifier = Modifier.defaultMinSize(minHeight = 56.dp))
                             DropdownMenuItem(
                                 text = { Text(getText(R.string.rename)) },
                                 leadingIcon = { Icon(Icons.Default.Edit, null) },
-                                onClick = { showMenu = false; showRenameDialog = true },
+                                onClick = { setShowMenu(false); triggerRename() },
                                 modifier = Modifier.defaultMinSize(minHeight = 56.dp)
                             )
                             DropdownMenuItem(
                                 text = { Text(if (session.isPinned) getText(R.string.unpin) else getText(R.string.pin)) },
                                 leadingIcon = { Icon(if (session.isPinned) Icons.Default.PushPin else Icons.Outlined.PushPin, null) },
                                 onClick = {
-                                    showMenu = false
-                                    if (session.isPinned) onUnpin() else showPinDialog = true
+                                    setShowMenu(false)
+                                    triggerPinToggle()
                                 },
                                 modifier = Modifier.defaultMinSize(minHeight = 56.dp)
                             )
-                            DropdownMenuItem(text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) }, leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) }, onClick = { onDelete(); showMenu = false }, modifier = Modifier.defaultMinSize(minHeight = 56.dp))
+                            DropdownMenuItem(text = { Text(getText(R.string.delete), color = MaterialTheme.colorScheme.error) }, leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) }, onClick = { onDelete(); setShowMenu(false) }, modifier = Modifier.defaultMinSize(minHeight = 56.dp))
                         }
                     }
                 }
@@ -676,6 +802,11 @@ fun SessionPresetCard(
     selectionMode: Boolean = false,
     onToggleSelect: () -> Unit = {},
     onLongClick: () -> Unit = {},
+    isKeyboardFocused: Boolean = false,
+    menuExpanded: Boolean? = null,
+    onMenuExpandedChange: ((Boolean) -> Unit)? = null,
+    onRenameRequest: (() -> Unit)? = null,
+    onChangeDeckRequest: (() -> Unit)? = null,
     coachTipController: CoachTipController? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
@@ -712,9 +843,19 @@ fun SessionPresetCard(
         addAll(fill.sortedBy { it.text.length })
     }
 
-    var showMenu by remember { mutableStateOf(false) }
+    var localShowMenu by remember { mutableStateOf(false) }
+    val showMenu = menuExpanded ?: localShowMenu
+    val setShowMenu: (Boolean) -> Unit = { open ->
+        if (onMenuExpandedChange != null) onMenuExpandedChange(open) else localShowMenu = open
+    }
     var showRenameDialog by remember { mutableStateOf(false) }
     var showChangeDeckDialog by remember { mutableStateOf(false) }
+    val triggerRename: () -> Unit = {
+        if (onRenameRequest != null) onRenameRequest() else showRenameDialog = true
+    }
+    val triggerChangeDeck: () -> Unit = {
+        if (onChangeDeckRequest != null) onChangeDeckRequest() else showChangeDeckDialog = true
+    }
     // The overflow menu (the card's actions — change-deck, edit-settings, rename, unpin) always
     // shares a row with whichever line is on top: when the title's shown, that's the title row,
     // and the subtitle gets its own line below; when the title's hidden, the subtitle IS the top
@@ -728,33 +869,39 @@ fun SessionPresetCard(
                 highlightShape = androidx.compose.foundation.shape.CircleShape,
                 highlightContainerAlpha = 0.4f
             ) {
-                TooltipIconButton(description = getText(R.string.session_options), onClick = { showMenu = true }, modifier = Modifier.size(36.dp)) {
+                TooltipIconButton(
+                    description = getText(R.string.session_options),
+                    onClick = { setShowMenu(true) },
+                    modifier = Modifier
+                        .size(36.dp)
+                        .let { m -> if (isKeyboardFocused) m.withShortcut(Key.M, "M") { setShowMenu(true) } else m }
+                ) {
                     Icon(Icons.Default.MoreVert, contentDescription = getText(R.string.session_options))
                 }
             }
-            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+            DropdownMenu(expanded = showMenu, onDismissRequest = { setShowMenu(false) }) {
                 DropdownMenuItem(
                     text = { Text(getText(R.string.change_preset_deck)) },
                     leadingIcon = { Icon(Icons.Default.AutoAwesomeMotion, null) },
-                    onClick = { showMenu = false; showChangeDeckDialog = true },
+                    onClick = { setShowMenu(false); triggerChangeDeck() },
                     modifier = Modifier.defaultMinSize(minHeight = 56.dp)
                 )
                 DropdownMenuItem(
                     text = { Text(getText(R.string.edit_preset_settings)) },
                     leadingIcon = { Icon(Icons.Default.Settings, null) },
-                    onClick = { showMenu = false; onEditSettings() },
+                    onClick = { setShowMenu(false); onEditSettings() },
                     modifier = Modifier.defaultMinSize(minHeight = 56.dp)
                 )
                 DropdownMenuItem(
                     text = { Text(getText(R.string.rename)) },
                     leadingIcon = { Icon(Icons.Default.Edit, null) },
-                    onClick = { showMenu = false; showRenameDialog = true },
+                    onClick = { setShowMenu(false); triggerRename() },
                     modifier = Modifier.defaultMinSize(minHeight = 56.dp)
                 )
                 DropdownMenuItem(
                     text = { Text(getText(R.string.unpin), color = MaterialTheme.colorScheme.error) },
                     leadingIcon = { Icon(Icons.Outlined.PushPin, null, tint = MaterialTheme.colorScheme.error) },
-                    onClick = { showMenu = false; onUnpin() },
+                    onClick = { setShowMenu(false); onUnpin() },
                     modifier = Modifier.defaultMinSize(minHeight = 56.dp)
                 )
             }
@@ -780,15 +927,27 @@ fun SessionPresetCard(
             onUnpin = { showChangeDeckDialog = false; onUnpin() }
         )
     }
-    SelectableTileOverlay(selected = selected, modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(dimensions.cornerRadiusMedium)) {
+    val cardShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
+    SelectableTileOverlay(selected = selected, modifier = modifier.fillMaxWidth(), shape = cardShape) {
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(dimensions.cornerRadiusMedium))
-            .onRightClick { showMenu = true }
+            .let { m ->
+                if (isKeyboardFocused) {
+                    m.border(3.dp, MaterialTheme.colorScheme.primary, cardShape)
+                        .withShortcut(Key.Enter, "↵") { onCreateSession() }
+                        .withShortcut(Key.E, "E", showBadge = false) { onEditSettings() }
+                        .withShortcut(Key.R, "R", showBadge = false) { triggerRename() }
+                        .withShortcut(Key.C, "C", showBadge = false) { triggerChangeDeck() }
+                        .withShortcut(Key.P, "P", showBadge = false) { onUnpin() }
+                        .withShortcut(Key.D, "D", showBadge = false) { onUnpin() }
+                } else m
+            }
+            .clip(cardShape)
+            .onRightClick { setShowMenu(true) }
             .combinedClickable(onLongClick = onLongClick) { if (selectionMode) onToggleSelect() else onCreateSession() },
         elevation = CardDefaults.elevatedCardElevation(defaultElevation = dimensions.cardElevation),
-        shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
+        shape = cardShape,
         colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     ) {
         Column(modifier = Modifier.padding(dimensions.paddingMedium)) {
@@ -848,22 +1007,47 @@ fun SessionPresetCard(
 fun RenameDialog(title: String, currentName: String?, onDismiss: () -> Unit, onConfirm: (String?) -> Unit) {
     val dimensions = LocalStudiareDimensions.current
     var typed by remember { mutableStateOf(currentName ?: "") }
+    val fieldFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { fieldFocusRequester.requestFocus() } }
 
     AnimatedDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp
+            tonalElevation = 6.dp,
+            modifier = Modifier.directionalFormKeyboardNav(
+                autoFocusOnMount = false,
+                onPreviewKey = { event ->
+                    if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                        EscapeKeyGuard.suppressNextKeyUp = true
+                        onDismiss()
+                        true
+                    } else false
+                }
+            )
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(dimensions.spacingMedium))
+                val fieldShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                 OutlinedTextField(
                     value = typed,
                     onValueChange = { typed = it },
                     label = { Text(getText(R.string.name)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onConfirm(typed.trim().ifBlank { null }) }),
+                    shape = fieldShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(fieldFocusRequester)
+                        .singleLineKeyboardField(fieldShape)
+                        .onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
+                                onConfirm(typed.trim().ifBlank { null })
+                                true
+                            } else false
+                        }
                 )
                 Spacer(Modifier.height(dimensions.spacingLarge))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -1132,17 +1316,43 @@ fun SessionInfoDialog(
 ) {
     val dimensions = LocalStudiareDimensions.current
     val dateFormat = remember { SimpleDateFormat("MM/dd/yy 'at' h:mm a", Locale.getDefault()) }
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val dialogFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { dialogFocusRequester.requestFocus() } }
 
     AnimatedDialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .focusRequester(dialogFocusRequester)
+                .focusable()
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Escape, Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                            if (event.key == Key.Escape) EscapeKeyGuard.suppressNextKeyUp = true
+                            onDismiss()
+                            true
+                        }
+                        Key.DirectionDown -> {
+                            scope.launch { scrollState.animateScrollTo((scrollState.value + 120).coerceAtMost(scrollState.maxValue)) }
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            scope.launch { scrollState.animateScrollTo((scrollState.value - 120).coerceAtLeast(0)) }
+                            true
+                        }
+                        else -> false
+                    }
+                }
         ) {
             Column(
                 modifier = Modifier
                     .padding(dimensions.paddingLarge)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
             ) {
                 Text(
                     text = "Session Details",
@@ -1220,7 +1430,8 @@ fun SessionInfoDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 56.dp)
-                        .pressSquish(dismissInteractionSource),
+                        .pressSquish(dismissInteractionSource)
+                        .withShortcut(Key.Escape, "Esc") { onDismiss() },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                 ) {
                     Text(getText(R.string.close_capitalized))

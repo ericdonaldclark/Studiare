@@ -72,21 +72,31 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.windowsizeclass.WindowHeightSizeClass
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import net.ericclark.studiare.EscapeKeyGuard
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.autoFocusable
+import net.ericclark.studiare.hintBadge
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.ShortcutScreen
 import net.ericclark.studiare.LocalWindowHeightSizeClass
 import net.ericclark.studiare.LocalWindowWidthSizeClass
 import net.ericclark.studiare.screens.Screens.EditCardDialog
 import net.ericclark.studiare.screens.Screens.StudyCompletionScreen
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.clearKeyboardFocusOnPointerDown
+import net.ericclark.studiare.screens.UI_Components.stepVerticalListIndex
 
 @Composable
 fun MultipleChoiceScreen(
@@ -166,7 +176,10 @@ fun MultipleChoiceScreen(
                     TooltipIconButton(
                         description = getText(R.string.edit_card),
                         onClick = { showEditDialog = true },
-                        enabled = state.correctAnswerFound
+                        enabled = state.correctAnswerFound,
+                        modifier = if (state.correctAnswerFound) {
+                            Modifier.withShortcut(Key.E, "E") { showEditDialog = true }
+                        } else Modifier
                     ) {
                         Icon(Icons.Default.Edit, contentDescription = getText(R.string.edit_card))
                     }
@@ -185,6 +198,7 @@ fun MultipleChoiceScreen(
             padding = padding
         ) { padding ->
         val focusRequester = remember { FocusRequester() }
+        var focusedOptionIndex by remember(state.currentCardIndex) { mutableStateOf<Int?>(null) }
 
         // Gated on mainContentReady so this screen's first composition happens after, not during,
         // the NavHost transition into it. DEBUG-only; see rememberMainContentReady's doc comment.
@@ -198,10 +212,32 @@ fun MultipleChoiceScreen(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
+                .clearKeyboardFocusOnPointerDown { focusedOptionIndex = null }
                 .autoFocusable(focusRequester)
                 .onPreviewKeyEvent { event ->
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
                     val currentCard = state.shuffledCards.getOrNull(state.currentCardIndex) ?: return@onPreviewKeyEvent false
                     val isRevealed = state.correctAnswerFound
+
+                    if (event.type == KeyEventType.KeyDown && !isRevealed) {
+                        when (event.key) {
+                            Key.DirectionDown -> {
+                                focusedOptionIndex = stepVerticalListIndex(focusedOptionIndex, TileNavDirection.DOWN, displayOptions.size)
+                                return@onPreviewKeyEvent focusedOptionIndex != null
+                            }
+                            Key.DirectionUp -> {
+                                focusedOptionIndex = stepVerticalListIndex(focusedOptionIndex, TileNavDirection.UP, displayOptions.size)
+                                return@onPreviewKeyEvent focusedOptionIndex != null
+                            }
+                            Key.Escape -> {
+                                if (focusedOptionIndex != null) {
+                                    EscapeKeyGuard.suppressNextKeyUp = true
+                                    focusedOptionIndex = null
+                                    return@onPreviewKeyEvent true
+                                }
+                            }
+                        }
+                    }
 
                     val numberKeyMap = mapOf(
                         Key.One to 0, Key.NumPad1 to 0, Key.Two to 1, Key.NumPad2 to 1,
@@ -213,7 +249,7 @@ fun MultipleChoiceScreen(
 
                     val isHandledKey = event.key in listOf(
                         Key.Spacebar, Key.Enter, Key.NumPadEnter,
-                        Key.DirectionLeft, Key.DirectionRight, Key.K, Key.U
+                        Key.DirectionLeft, Key.DirectionRight, Key.K, Key.U, Key.E
                     ) || numberKeyMap.containsKey(event.key)
 
                     if (!isHandledKey) return@onPreviewKeyEvent false
@@ -224,6 +260,7 @@ fun MultipleChoiceScreen(
                                 Key.Spacebar, Key.Enter, Key.NumPadEnter, Key.DirectionRight -> viewModel.nextCard()
                                 Key.DirectionLeft -> viewModel.previousCard()
                                 Key.K, Key.U -> viewModel.toggleCardKnownStatus(currentCard)
+                                Key.E -> showEditDialog = true
                                 Key.One, Key.NumPad1 -> if (state.schedulingMode == SchedulingMode.FSRS) viewModel.submitFsrsGrade(1) else viewModel.updateCardDifficulty(currentCard, DifficultySetting.ONE)
                                 Key.Two, Key.NumPad2 -> if (state.schedulingMode == SchedulingMode.FSRS) viewModel.submitFsrsGrade(2) else viewModel.updateCardDifficulty(currentCard, DifficultySetting.TWO)
                                 Key.Three, Key.NumPad3 -> if (state.schedulingMode == SchedulingMode.FSRS) viewModel.submitFsrsGrade(3) else viewModel.updateCardDifficulty(currentCard, DifficultySetting.THREE)
@@ -236,6 +273,12 @@ fun MultipleChoiceScreen(
                                 viewModel.submitFlashcardQuizAnswer(displayOptions[optionIndex])
                             } else {
                                 when (event.key) {
+                                    Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                                        val idx = focusedOptionIndex
+                                        if (idx != null && idx in displayOptions.indices) {
+                                            viewModel.submitFlashcardQuizAnswer(displayOptions[idx])
+                                        }
+                                    }
                                     Key.DirectionLeft -> viewModel.previousCard()
                                     Key.K, Key.U -> viewModel.toggleCardKnownStatus(currentCard)
                                 }
@@ -245,10 +288,11 @@ fun MultipleChoiceScreen(
                     true // Consume handled keys
                 }
         ) {
+            val visibleFocusedOptionIndex = if (net.ericclark.studiare.LocalDockedSheetHasFocus.current) null else focusedOptionIndex
             if (windowWidthSizeClass != WindowWidthSizeClass.Compact) {
-                LandscapeMCLayout(state, viewModel, displayOptions)
+                LandscapeMCLayout(state, viewModel, displayOptions, visibleFocusedOptionIndex)
             } else {
-                PortraitMCLayout(state, viewModel, displayOptions)
+                PortraitMCLayout(state, viewModel, displayOptions, visibleFocusedOptionIndex)
             }
         }
         }
@@ -260,9 +304,13 @@ fun MultipleChoiceScreen(
 fun PortraitMCLayout(
     state: StudyState,
     viewModel:FlashcardViewModel,
-    options: List<String>
+    options: List<String>,
+    focusedOptionIndex: Int? = null
 ) {
     var pendingOption by remember(state.currentCardIndex) { mutableStateOf<String?>(null) }
+    val optionKeys = remember {
+        listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
+    }
     val dimensions = LocalStudiareDimensions.current
     val card = state.shuffledCards[state.currentCardIndex]
     val allTags by viewModel.tags.collectAsState()
@@ -321,6 +369,8 @@ fun PortraitMCLayout(
                             index = index,
                             state = state,
                             isPending = pendingOption == option,
+                            isKeyboardFocused = !state.correctAnswerFound && focusedOptionIndex == index,
+                            shortcutKey = if (!state.correctAnswerFound) optionKeys.getOrNull(index) else null,
                             onClick = { if (state.requireConfirmTap) pendingOption = option else viewModel.submitFlashcardQuizAnswer(option) }
                         )
                     }
@@ -348,7 +398,11 @@ fun PortraitMCLayout(
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(dimensions.spacingMedium))
-                    Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall)) {
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = dimensions.paddingSmall)
+                            .hintBadge("K")
+                    ) {
                         MarkKnownButton(
                             isKnown = currentCard.isKnown,
                             onClick = { viewModel.toggleCardKnownStatus(currentCard) }
@@ -368,9 +422,13 @@ fun PortraitMCLayout(
 fun LandscapeMCLayout(
     state: StudyState,
     viewModel:FlashcardViewModel,
-    options: List<String>
+    options: List<String>,
+    focusedOptionIndex: Int? = null
 ) {
     var pendingOption by remember(state.currentCardIndex) { mutableStateOf<String?>(null) }
+    val optionKeys = remember {
+        listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
+    }
     val dimensions = LocalStudiareDimensions.current
     val card = state.shuffledCards[state.currentCardIndex]
 
@@ -429,11 +487,14 @@ fun LandscapeMCLayout(
                 itemsIndexed(visibleOptions) { _, option ->
                     // We need the original index from the full 'options' list so the number matches the hotkey
                     val originalIndex = options.indexOf(option)
+                    val resolvedIdx = if (originalIndex != -1) originalIndex else 0
                     MCChoiceButton(
                         text = option,
-                        index = if (originalIndex != -1) originalIndex else 0,
+                        index = resolvedIdx,
                         state = state,
                         isPending = pendingOption == option,
+                        isKeyboardFocused = !state.correctAnswerFound && focusedOptionIndex == resolvedIdx,
+                        shortcutKey = if (!state.correctAnswerFound) optionKeys.getOrNull(resolvedIdx) else null,
                         onClick = { if (state.requireConfirmTap) pendingOption = option else viewModel.submitFlashcardQuizAnswer(option) }
                     )
                 }
@@ -460,7 +521,11 @@ fun LandscapeMCLayout(
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(dimensions.spacingMedium))
-                    Box(modifier = Modifier.padding(bottom = dimensions.paddingSmall)) {
+                    Box(
+                        modifier = Modifier
+                            .padding(bottom = dimensions.paddingSmall)
+                            .hintBadge("K")
+                    ) {
                         MarkKnownButton(
                             isKnown = currentCard.isKnown,
                             onClick = { viewModel.toggleCardKnownStatus(currentCard) }
@@ -481,7 +546,9 @@ fun MCChoiceButton(
     index: Int,
     state: StudyState,
     onClick: () -> Unit,
-    isPending: Boolean = false
+    isPending: Boolean = false,
+    isKeyboardFocused: Boolean = false,
+    shortcutKey: Key? = null
 ) {
     val dimensions = LocalStudiareDimensions.current
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
@@ -530,12 +597,24 @@ fun MCChoiceButton(
 
     val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
 
+    val buttonShape = RoundedCornerShape(dimensions.cornerRadiusButton)
     // M3 Expressive: Filled Button with no borders for a cleaner, bolder look
     Button(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 64.dp).pressSquish(interactionSource, 0.95f), // Chunkier touch target
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
+            .pressSquish(interactionSource, 0.95f) // Chunkier touch target
+            .then(
+                if (isKeyboardFocused) {
+                    Modifier.border(3.dp, MaterialTheme.colorScheme.primary, buttonShape)
+                } else Modifier
+            )
+            .let { m ->
+                if (shortcutKey != null) m.withShortcut(shortcutKey, "${index + 1}", centerOnTarget = true) { onClick() } else m
+            },
         enabled = !state.correctAnswerFound,
-        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+        shape = buttonShape,
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
             contentColor = contentColor,
@@ -604,7 +683,16 @@ fun MCFeedbackArea(state: StudyState, viewModel: FlashcardViewModel) {
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xfffcba03), contentColor = Color.Black),
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 56.dp).pressSquish(hardInteractionSource, 0.95f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 56.dp)
+                            .pressSquish(hardInteractionSource, 0.95f)
+                            .withShortcut(Key.Two, "2") {
+                                if (!processingClick) {
+                                    processingClick = true
+                                    scope.launch { delay(150); viewModel.submitFsrsGrade(2) }
+                                }
+                            },
                         enabled = !processingClick,
                         interactionSource = hardInteractionSource,
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
@@ -625,7 +713,16 @@ fun MCFeedbackArea(state: StudyState, viewModel: FlashcardViewModel) {
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xff488c4b), contentColor = Color.White),
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 56.dp).pressSquish(goodInteractionSource, 0.95f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 56.dp)
+                            .pressSquish(goodInteractionSource, 0.95f)
+                            .withShortcut(Key.Three, "3") {
+                                if (!processingClick) {
+                                    processingClick = true
+                                    scope.launch { delay(150); viewModel.submitFsrsGrade(3) }
+                                }
+                            },
                         enabled = !processingClick,
                         interactionSource = goodInteractionSource,
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
@@ -646,7 +743,16 @@ fun MCFeedbackArea(state: StudyState, viewModel: FlashcardViewModel) {
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xff4287f5), contentColor = Color.White),
-                        modifier = Modifier.weight(1f).defaultMinSize(minHeight = 56.dp).pressSquish(easyInteractionSource, 0.95f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 56.dp)
+                            .pressSquish(easyInteractionSource, 0.95f)
+                            .withShortcut(Key.Four, "4") {
+                                if (!processingClick) {
+                                    processingClick = true
+                                    scope.launch { delay(150); viewModel.submitFsrsGrade(4) }
+                                }
+                            },
                         enabled = !processingClick,
                         interactionSource = easyInteractionSource,
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
@@ -666,7 +772,8 @@ fun MCFeedbackArea(state: StudyState, viewModel: FlashcardViewModel) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 56.dp)
-                        .pressSquish(nextInteractionSource, 0.95f),
+                        .pressSquish(nextInteractionSource, 0.95f)
+                        .withShortcut(Key.Enter, "↵") { viewModel.nextCard() },
                     shape = RoundedCornerShape(dimensions.cornerRadiusButton),
                     interactionSource = nextInteractionSource
                 ) {
@@ -684,7 +791,10 @@ fun MCConfirmButton(state: StudyState, pending: String?, onConfirm: (String) -> 
     if (state.requireConfirmTap && pending != null && !state.correctAnswerFound) {
         Button(
             onClick = { onConfirm(pending) },
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 56.dp)
+                .withShortcut(Key.Enter, "↵") { onConfirm(pending) },
             shape = RoundedCornerShape(dimensions.cornerRadiusButton)
         ) { Text(getText(R.string.check_answer)) }
     }

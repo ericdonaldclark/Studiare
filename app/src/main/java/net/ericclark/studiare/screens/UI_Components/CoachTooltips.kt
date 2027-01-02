@@ -1,6 +1,7 @@
 package net.ericclark.studiare.screens.UI_Components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,12 +29,14 @@ import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +47,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.sp
+import net.ericclark.studiare.ActiveCoachTipKeyBridge
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.EscapeKeyGuard
+import net.ericclark.studiare.LocalHintMode
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.R
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.rememberDesktopSafeDialogTopPadding
@@ -130,6 +145,57 @@ fun CoachTooltipAnchor(
         }
     }
 
+    val latestController by rememberUpdatedState(controller)
+    val latestStepIndex by rememberUpdatedState(stepIndex)
+    val latestTotalSteps by rememberUpdatedState(totalSteps)
+    val bridgeOwner = remember { Any() }
+    DisposableEffect(bridgeOwner, stepId, isActive, tooltipState.isVisible) {
+        if (isActive && tooltipState.isVisible) {
+            ActiveCoachTipKeyBridge.register(bridgeOwner) { event, isHintMode ->
+                if (isHintMode && event.type == KeyEventType.KeyDown && event.key == Key.D) {
+                    hasShown = false
+                    tooltipState.dismiss()
+                    latestController.onDismissAll()
+                    return@register true
+                }
+                if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) {
+                    return@register false
+                }
+                val isHandledNavKey = event.key in listOf(
+                    Key.Escape, Key.Enter, Key.NumPadEnter, Key.Spacebar,
+                    Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown, Key.Tab
+                )
+                if (!isHandledNavKey) return@register false
+                if (event.type == KeyEventType.KeyDown) {
+                    when (event.key) {
+                        Key.Escape -> {
+                            EscapeKeyGuard.suppressNextKeyUp = true
+                            hasShown = false
+                            tooltipState.dismiss()
+                            latestController.onDismissOutside()
+                        }
+                        Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionRight -> {
+                            hasShown = false
+                            if (latestStepIndex >= latestTotalSteps - 1) tooltipState.dismiss()
+                            latestController.onNext()
+                        }
+                        Key.DirectionLeft -> {
+                            if (latestTotalSteps > 1 && latestStepIndex > 0) {
+                                hasShown = false
+                                latestController.onPrevious()
+                            }
+                        }
+                        // Consume Up/Down/Tab so keyboard focus never leaks behind the tooltip.
+                        Key.DirectionUp, Key.DirectionDown, Key.Tab -> Unit
+                    }
+                }
+                true
+            }
+        }
+        onDispose { ActiveCoachTipKeyBridge.unregister(bridgeOwner) }
+    }
+
+    val hintMode = LocalHintMode.current
     val tooltipShape = TooltipDefaults.richTooltipContainerShape
     val tooltipColors = TooltipDefaults.richTooltipColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -175,6 +241,10 @@ fun CoachTooltipAnchor(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        if (hintMode) {
+                            Spacer(Modifier.width(8.dp))
+                            InlineCoachHintPill("Esc")
+                        }
                     }
                 },
                 action = {
@@ -191,6 +261,10 @@ fun CoachTooltipAnchor(
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(getText(R.string.tip_dismiss_all))
+                            if (hintMode) {
+                                Spacer(Modifier.width(4.dp))
+                                InlineCoachHintPill("D")
+                            }
                         }
                         Spacer(Modifier.weight(1f))
                         if (totalSteps > 1) {
@@ -203,6 +277,10 @@ fun CoachTooltipAnchor(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 Text(getText(R.string.tip_previous))
+                                if (hintMode && stepIndex > 0) {
+                                    Spacer(Modifier.width(4.dp))
+                                    InlineCoachHintPill("←")
+                                }
                             }
                             TextButton(
                                 onClick = {
@@ -215,6 +293,10 @@ fun CoachTooltipAnchor(
                                 Text(
                                     getText(if (stepIndex == totalSteps - 1) R.string.done else R.string.next)
                                 )
+                                if (hintMode) {
+                                    Spacer(Modifier.width(4.dp))
+                                    InlineCoachHintPill("↵")
+                                }
                             }
                         } else {
                             TextButton(
@@ -226,6 +308,10 @@ fun CoachTooltipAnchor(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 Text(getText(R.string.tip_got_it))
+                                if (hintMode) {
+                                    Spacer(Modifier.width(4.dp))
+                                    InlineCoachHintPill("↵")
+                                }
                             }
                         }
                     }
@@ -253,6 +339,24 @@ fun CoachTooltipAnchor(
         } else {
             content()
         }
+    }
+}
+
+@Composable
+private fun InlineCoachHintPill(label: String) {
+    Box(
+        modifier = Modifier
+            .background(Color.Black, RoundedCornerShape(6.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
     }
 }
 
@@ -296,6 +400,7 @@ fun CoachCenteredTipDialog(
                 modifier = Modifier
                     .widthIn(min = 260.dp, max = 380.dp)
                     .fillMaxWidth()
+                    .dialogKeyboardNav(onDismiss = onDismissRequest)
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
@@ -332,14 +437,16 @@ fun CoachCenteredTipDialog(
                     ) {
                         TextButton(
                             onClick = onDismissAll,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.withShortcut(Key.D, "D") { onDismissAll() }
                         ) {
                             Text(getText(R.string.tip_dismiss_all))
                         }
                         Spacer(Modifier.weight(1f))
                         TextButton(
                             onClick = onGotIt,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.withShortcut(Key.Escape, "Esc") { onGotIt() }
                         ) {
                             Text(getText(R.string.tip_got_it))
                         }

@@ -2,6 +2,7 @@ package net.ericclark.studiare.screens.Screens
 
 import android.widget.Toast
 import kotlinx.coroutines.launch
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -107,7 +108,11 @@ fun SetManagerScreen(
     onNavigateHomeInPane: () -> Unit = {},
     onNavigateToDeckInPane: (String) -> Unit = {},
     onChromeChanged: (PaneChrome) -> Unit = {},
-    availableWidth: androidx.compose.ui.unit.Dp? = null
+    availableWidth: androidx.compose.ui.unit.Dp? = null,
+    externalKeyDispatcher: net.ericclark.studiare.screens.UI_Components.TileGridKeyDispatcher? = null,
+    isKeyboardPaneActive: Boolean = true,
+    onMoveFocusLeftOut: (() -> Unit)? = null,
+    autoFocusOnMount: Boolean = false
 ) {
     val windowWidthSizeClass = LocalWindowWidthSizeClass.current
     val context = LocalContext.current
@@ -322,51 +327,31 @@ fun SetManagerScreen(
             }
 
             val focusRequester = remember { FocusRequester() }
+            val localKeyDispatcher = remember { net.ericclark.studiare.screens.UI_Components.TileGridKeyDispatcher() }
+            val effectiveKeyDispatcher = externalKeyDispatcher ?: localKeyDispatcher
             var fabMenuExpanded by remember { mutableStateOf(false) }
             DisposableEffect(Unit) { onDispose { fabMenuExpanded = false } }
-            val openCreateMenuKey = resolveShortcutKey(LocalShortcutRemaps.current, "sets.open_create_menu", Key.N)
+            val dockedSheetHasFocus = net.ericclark.studiare.LocalDockedSheetHasFocus.current
 
             Box(
                 modifier = Modifier
                     .padding(padding)
                     .fillMaxSize()
-                    .autoFocusable(focusRequester)
+                    .let { if (!isPane) it.autoFocusable(focusRequester, enabled = !fabMenuExpanded) else it }
                     .onPreviewKeyEvent { event ->
+                        if (!isPane && !fabMenuExpanded && !dockedSheetHasFocus && DialogTracker.openCount.intValue == 0) {
+                            if (localKeyDispatcher.dispatch(event)) {
+                                if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                                    EscapeKeyGuard.suppressNextKeyUp = true
+                                }
+                                return@onPreviewKeyEvent true
+                            }
+                        }
                         if (event.type == KeyEventType.KeyUp) {
                             when {
                                 event.key == Key.Backspace -> {
                                     navigateUp()
                                     return@onPreviewKeyEvent true
-                                }
-
-                                event.key == openCreateMenuKey -> {
-                                    fabMenuExpanded = !fabMenuExpanded
-                                    return@onPreviewKeyEvent true
-                                }
-
-                                (event.isCtrlPressed && event.key == Key.F) || event.key == Key.Slash -> {
-                                    // Focus search bar when implemented in the future
-                                    return@onPreviewKeyEvent true
-                                }
-
-                                event.isAltPressed -> {
-                                    val num = when (event.key) {
-                                        Key.One, Key.NumPad1 -> 0
-                                        Key.Two, Key.NumPad2 -> 1
-                                        Key.Three, Key.NumPad3 -> 2
-                                        Key.Four, Key.NumPad4 -> 3
-                                        Key.Five, Key.NumPad5 -> 4
-                                        Key.Six, Key.NumPad6 -> 5
-                                        Key.Seven, Key.NumPad7 -> 6
-                                        Key.Eight, Key.NumPad8 -> 7
-                                        Key.Nine, Key.NumPad9 -> 8
-                                        else -> -1
-                                    }
-                                    if (num in sortedSets.indices) {
-                                        val deckId = sortedSets[num].deck.id
-                                        navController.navigate("studyModeSelection/$deckId")
-                                        return@onPreviewKeyEvent true
-                                    }
                                 }
                             }
                         }
@@ -550,7 +535,11 @@ fun SetManagerScreen(
                                     navController.navigate("setManager/${set.deck.id}")
                                 }
                             },
-                            highlightScreenId = "set:${parentDeck.deck.id}"
+                            highlightScreenId = "set:${parentDeck.deck.id}",
+                            keyDispatcher = effectiveKeyDispatcher,
+                            isKeyboardPaneActive = isKeyboardPaneActive,
+                            onMoveFocusLeftOut = onMoveFocusLeftOut,
+                            autoFocusOnMount = autoFocusOnMount
                         )
                     }
                 }
@@ -736,7 +725,7 @@ fun SetManagerScreen(
                                     fabMenuExpanded = false
                                     creationAction = SetCreationAction.CLONE
                                 },
-                                modifier = Modifier.withShortcut(Key.C, "C", id = "sets.clone") {
+                                modifier = Modifier.withShortcut(Key.C, "C", id = "sets.clone", centerOnTarget = true) {
                                     fabMenuExpanded = false
                                     creationAction = SetCreationAction.CLONE
                                 },
@@ -752,7 +741,7 @@ fun SetManagerScreen(
                                     fabMenuExpanded = false
                                     creationAction = SetCreationAction.PICK_AND_CHOOSE
                                 },
-                                modifier = Modifier.withShortcut(Key.M, "M", id = "sets.manual") {
+                                modifier = Modifier.withShortcut(Key.M, "M", id = "sets.manual", centerOnTarget = true) {
                                     fabMenuExpanded = false
                                     creationAction = SetCreationAction.PICK_AND_CHOOSE
                                 },
@@ -768,7 +757,7 @@ fun SetManagerScreen(
                                     fabMenuExpanded = false
                                     creationAction = SetCreationAction.FILTER_AND_SORT
                                 },
-                                modifier = Modifier.withShortcut(Key.A, "A", id = "sets.automatic") {
+                                modifier = Modifier.withShortcut(Key.A, "A", id = "sets.automatic", centerOnTarget = true) {
                                     fabMenuExpanded = false
                                     creationAction = SetCreationAction.FILTER_AND_SORT
                                 },
@@ -790,7 +779,10 @@ fun SetManagerScreen(
                                 onCheckedChange = { fabMenuExpanded = it },
                                 containerSize = ToggleFloatingActionButtonDefaults.containerSizeMedium(),
                                 containerCornerRadius = ToggleFloatingActionButtonDefaults.containerCornerRadiusMedium(),
-                                contentAlignment = Alignment.BottomEnd
+                                contentAlignment = Alignment.BottomEnd,
+                                modifier = Modifier.withShortcut(Key.N, "N", id = "sets.open_create_menu") {
+                                    fabMenuExpanded = !fabMenuExpanded
+                                }
                             ) {
                                 val isExpandedIcon by remember { derivedStateOf { checkedProgress > 0.5f } }
                                 if (isExpandedIcon) {
@@ -898,6 +890,7 @@ fun CreateSetDialog(
     val dimensions = LocalStudiareDimensions.current
     AnimatedDialog(onDismissRequest = onDismiss) {
         Card(
+            modifier = Modifier.dialogKeyboardNav(onDismiss = onDismiss),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
         ) {
@@ -910,14 +903,30 @@ fun CreateSetDialog(
                 Spacer(Modifier.height(dimensions.spacingMedium))
 
                 val autoInteractionSource = remember { MutableInteractionSource() }
-                Button(onClick = onAutomatic, interactionSource = autoInteractionSource, modifier = Modifier.fillMaxWidth().pressSquish(autoInteractionSource), shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                Button(
+                    onClick = onAutomatic,
+                    interactionSource = autoInteractionSource,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressSquish(autoInteractionSource)
+                        .withShortcut(Key.A, "A", centerOnTarget = true) { onAutomatic() },
+                    shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                ) {
                     Text(getText(R.string.automatic))
                 }
 
                 Spacer(Modifier.height(dimensions.spacingSmall))
 
                 val manualInteractionSource = remember { MutableInteractionSource() }
-                Button(onClick = onManual, interactionSource = manualInteractionSource, modifier = Modifier.fillMaxWidth().pressSquish(manualInteractionSource), shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                Button(
+                    onClick = onManual,
+                    interactionSource = manualInteractionSource,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pressSquish(manualInteractionSource)
+                        .withShortcut(Key.M, "M", centerOnTarget = true) { onManual() },
+                    shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                ) {
                     Text(getText(R.string.manual))
                 }
             }

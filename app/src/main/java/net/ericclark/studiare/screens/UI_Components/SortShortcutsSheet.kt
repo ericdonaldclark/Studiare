@@ -25,6 +25,7 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.KeyboardShortcutsContent
@@ -32,6 +33,9 @@ import net.ericclark.studiare.LocalIsDesktopWidth
 import net.ericclark.studiare.R
 import net.ericclark.studiare.ShortcutScreen
 import net.ericclark.studiare.TooltipIconButton
+import net.ericclark.studiare.hintBadge
+import net.ericclark.studiare.withCtrlShortcut
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.components.MaterialSymbol
 import net.ericclark.studiare.components.MaterialSymbols
 import net.ericclark.studiare.components.getText
@@ -53,8 +57,20 @@ enum class SortShortcutsSheetTab { SORT, SHORTCUTS }
  * tab.
  */
 @Composable
-fun SortShortcutsSheetButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TooltipIconButton(description = getText(R.string.sort_shortcuts_sheet_title), onClick = onClick, modifier = modifier) {
+fun SortShortcutsSheetButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enableOptionsShortcut: Boolean = true
+) {
+    TooltipIconButton(
+        description = getText(R.string.sort_shortcuts_sheet_title),
+        onClick = onClick,
+        modifier = modifier.let { m ->
+            if (enableOptionsShortcut) {
+                m.withCtrlShortcut(Key.O, "Ctrl+O", aliasKeys = listOf(Key.Backslash)) { onClick() }
+            } else m
+        }
+    ) {
         MaterialSymbol(codepoint = MaterialSymbols.SIDE_NAVIGATION, contentDescription = getText(R.string.sort_shortcuts_sheet_title))
     }
 }
@@ -87,6 +103,21 @@ fun SortShortcutsSheetHost(
 ) {
     val isWideLayout = LocalIsDesktopWidth.current
     val sheetOnLeft = net.ericclark.studiare.LocalSideSheetOnLeft.current
+    val outerFocusSuppressed = net.ericclark.studiare.LocalDockedSheetHasFocus.current
+    val focusState = rememberDockedSideSheetFocusState(
+        isWideLayout = isWideLayout,
+        isOpen = sheetTab != null,
+        sheetOnLeft = sheetOnLeft
+    )
+
+    net.ericclark.studiare.RegisterGlobalShortcutsKey {
+        if (sheetTab == SortShortcutsSheetTab.SHORTCUTS) {
+            onDismiss()
+        } else {
+            onTabChange(SortShortcutsSheetTab.SHORTCUTS)
+            if (isWideLayout) focusState.requestFocus()
+        }
+    }
 
     if (isWideLayout) {
         // AnimatedVisibility's exit transition keeps composing its content for the duration of the
@@ -118,20 +149,46 @@ fun SortShortcutsSheetHost(
             ) {
                 Row {
                     if (!sheetOnLeft) VerticalDivider()
-                    SortShortcutsSheetPanel(viewModel, screenId, lastSheetTab, onTabChange, onDismiss, sortContent, title, sheetOnLeft)
+                    SortShortcutsSheetPanel(
+                        viewModel = viewModel,
+                        screenId = screenId,
+                        sheetTab = lastSheetTab,
+                        onTabChange = onTabChange,
+                        onDismiss = onDismiss,
+                        sortContent = sortContent,
+                        title = title,
+                        autoFocusOnMount = focusState.autoFocusOnMount,
+                        focusRequestTrigger = focusState.focusRequestTrigger,
+                        onHasFocusChange = focusState.onPanelHasFocusChange,
+                        focusHintLabel = focusState.focusSheetHintLabel,
+                        showFocusHint = focusState.showFocusSheetHint
+                    )
                     if (sheetOnLeft) VerticalDivider()
                 }
             }
         }
         Row(modifier = Modifier.padding(padding).fillMaxSize()) {
             if (sheetOnLeft) panel()
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                content(PaddingValues(0.dp))
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .hintBadge(
+                        label = focusState.focusMainHintLabel,
+                        showBadge = focusState.showFocusMainHint,
+                        centerOnTarget = true
+                    )
+            ) {
+                CompositionLocalProvider(net.ericclark.studiare.LocalDockedSheetHasFocus provides (outerFocusSuppressed || focusState.panelHasFocus)) {
+                    content(PaddingValues(0.dp))
+                }
             }
             if (!sheetOnLeft) panel()
         }
     } else {
-        content(padding)
+        CompositionLocalProvider(net.ericclark.studiare.LocalDockedSheetHasFocus provides (outerFocusSuppressed || sheetTab != null)) {
+            content(padding)
+        }
         if (sheetTab != null) {
             SortShortcutsSheetModal(viewModel, screenId, sheetTab, onTabChange, onDismiss, sortContent, title, sheetOnLeft)
         }
@@ -177,6 +234,8 @@ private fun SortShortcutsSheetModal(
                 onClose = onDismiss,
                 sortContent = sortContent,
                 title = title,
+                autoFocusOnMount = true,
+                showSheetHints = true,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = sheetTopPadding)
@@ -196,11 +255,19 @@ private fun SortShortcutsSheetPanel(
     onDismiss: () -> Unit,
     sortContent: @Composable () -> Unit,
     title: String,
-    sheetOnLeft: Boolean
+    autoFocusOnMount: Boolean,
+    focusRequestTrigger: Int,
+    onHasFocusChange: (Boolean) -> Unit,
+    focusHintLabel: String,
+    showFocusHint: Boolean
 ) {
     val dimensions = LocalStudiareDimensions.current
+    var bodyHasFocus by remember { mutableStateOf(false) }
     Surface(
-        modifier = Modifier.fillMaxHeight().width(380.dp),
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(380.dp)
+            .hintBadge(label = focusHintLabel, showBadge = showFocusHint, centerOnTarget = true),
         color = MaterialTheme.colorScheme.surface
     ) {
         SortShortcutsSheetBody(
@@ -211,6 +278,13 @@ private fun SortShortcutsSheetPanel(
             onClose = onDismiss,
             sortContent = sortContent,
             title = title,
+            autoFocusOnMount = autoFocusOnMount,
+            showSheetHints = bodyHasFocus,
+            focusRequestTrigger = focusRequestTrigger,
+            onHasFocusChange = { focused ->
+                bodyHasFocus = focused
+                onHasFocusChange(focused)
+            },
             modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
         )
     }
@@ -226,6 +300,10 @@ private fun SortShortcutsSheetBody(
     onClose: () -> Unit,
     sortContent: @Composable () -> Unit,
     title: String,
+    autoFocusOnMount: Boolean = true,
+    showSheetHints: Boolean = true,
+    focusRequestTrigger: Int = 0,
+    onHasFocusChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val dimensions = LocalStudiareDimensions.current
@@ -242,10 +320,26 @@ private fun SortShortcutsSheetBody(
         if (!hasHardwareKeyboard && sheetTab == SortShortcutsSheetTab.SHORTCUTS) onTabChange(SortShortcutsSheetTab.SORT)
     }
 
-    Column(modifier = modifier) {
+    val selectedTabIndex = visibleTabs.indexOf(sheetTab).coerceAtLeast(0)
+    KeyboardFocusRingScope {
+    Column(
+        modifier = modifier.sideSheetKeyboardNav(
+            tabCount = visibleTabs.size,
+            selectedTabIndex = selectedTabIndex,
+            onSelectTabIndex = { idx -> visibleTabs.getOrNull(idx)?.let(onTabChange) },
+            onClose = onClose,
+            autoFocusOnMount = autoFocusOnMount,
+            focusRequestTrigger = focusRequestTrigger,
+            onHasFocusChange = onHasFocusChange
+        )
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            IconButton(onClick = onClose) {
+            TooltipIconButton(
+                description = getText(R.string.close_capitalized),
+                onClick = onClose,
+                modifier = if (showSheetHints) Modifier.withShortcut(Key.Escape, "Esc") { onClose() } else Modifier
+            ) {
                 Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized))
             }
         }
@@ -257,24 +351,28 @@ private fun SortShortcutsSheetBody(
         // actually scrolls once a tab's content needs more room than that even split provides.
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val tabMinWidth = with(LocalDensity.current) { (constraints.maxWidth / visibleTabs.size).toDp() }
+            val tabKeyMap = listOf(Key.One, Key.Two, Key.Three, Key.Four)
             ScrollableTabRow(
                 selectedTabIndex = visibleTabs.indexOf(sheetTab).coerceAtLeast(0),
                 edgePadding = 0.dp
             ) {
-                Tab(
-                    selected = sheetTab == SortShortcutsSheetTab.SORT,
-                    onClick = { onTabChange(SortShortcutsSheetTab.SORT) },
-                    modifier = Modifier.widthIn(min = tabMinWidth)
-                ) {
-                    SideSheetTabLabel(Icons.Default.Sort, getText(R.string.sort_shortcuts_sheet_tab_sort))
-                }
-                if (hasHardwareKeyboard) {
+                visibleTabs.forEachIndexed { tabIdx, tab ->
+                    val (icon, label) = when (tab) {
+                        SortShortcutsSheetTab.SORT -> Icons.Default.Sort to getText(R.string.sort_shortcuts_sheet_tab_sort)
+                        SortShortcutsSheetTab.SHORTCUTS -> Icons.Default.Keyboard to getText(R.string.session_sheet_tab_keyboard)
+                    }
                     Tab(
-                        selected = sheetTab == SortShortcutsSheetTab.SHORTCUTS,
-                        onClick = { onTabChange(SortShortcutsSheetTab.SHORTCUTS) },
-                        modifier = Modifier.widthIn(min = tabMinWidth)
+                        selected = sheetTab == tab,
+                        onClick = { onTabChange(tab) },
+                        modifier = Modifier
+                            .widthIn(min = tabMinWidth)
+                            .let { m ->
+                                if (showSheetHints && tabIdx in tabKeyMap.indices) {
+                                    m.withShortcut(tabKeyMap[tabIdx], "${tabIdx + 1}") { onTabChange(tab) }
+                                } else m
+                            }
                     ) {
-                        SideSheetTabLabel(Icons.Default.Keyboard, getText(R.string.session_sheet_tab_keyboard))
+                        SideSheetTabLabel(icon, label)
                     }
                 }
             }
@@ -311,6 +409,7 @@ private fun SortShortcutsSheetBody(
                 )
             }
         }
+    }
     }
 }
 
@@ -382,10 +481,21 @@ fun ModalOptionsSheet(
     isOpen: Boolean,
     onDismiss: () -> Unit,
     tabs: List<SideSheetTabSpec>,
-    title: String = getText(R.string.options)
+    title: String = getText(R.string.options),
+    initialTabId: String? = null
 ) {
     if (!isOpen || tabs.isEmpty()) return
-    var selectedTabId by remember { mutableStateOf(tabs.first().id) }
+    var selectedTabId by remember {
+        mutableStateOf(
+            if (initialTabId != null && tabs.any { it.id == initialTabId }) initialTabId
+            else tabs.first().id
+        )
+    }
+    LaunchedEffect(isOpen, initialTabId) {
+        if (isOpen && initialTabId != null && tabs.any { it.id == initialTabId }) {
+            selectedTabId = initialTabId
+        }
+    }
     // The tab list changes shape as panes open/close (e.g. a "Sets Sort" tab appears/disappears) -
     // fall back to the first tab if the previously selected one is no longer present.
     LaunchedEffect(tabs) {
@@ -418,15 +528,27 @@ fun ModalOptionsSheet(
             // freeform/desktop fallback (staying active even when a desktop window is shrunk to
             // Compact width) with the Dialog window's own safeDrawing inset.
             val sheetTopPadding = net.ericclark.studiare.rememberDesktopSafeDialogTopPadding()
+            val selectedTabIndex = tabs.indexOfFirst { it.id == selectedTabId }.coerceAtLeast(0)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .sideSheetKeyboardNav(
+                        tabCount = tabs.size,
+                        selectedTabIndex = selectedTabIndex,
+                        onSelectTabIndex = { idx -> tabs.getOrNull(idx)?.let { selectedTabId = it.id } },
+                        onClose = onDismiss,
+                        autoFocusOnMount = true
+                    )
                     .padding(top = sheetTopPadding)
                     .padding(dimensions.paddingLarge)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onDismiss) {
+                    TooltipIconButton(
+                        description = getText(R.string.close_capitalized),
+                        onClick = onDismiss,
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) {
                         Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized))
                     }
                 }
@@ -434,15 +556,20 @@ fun ModalOptionsSheet(
 
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val tabMinWidth = with(LocalDensity.current) { (constraints.maxWidth / tabs.size).toDp() }
+                    val tabKeyMap = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five)
                     ScrollableTabRow(
                         selectedTabIndex = tabs.indexOfFirst { it.id == selectedTabId }.coerceAtLeast(0),
                         edgePadding = 0.dp
                     ) {
-                        tabs.forEach { tab ->
+                        tabs.forEachIndexed { tabIdx, tab ->
                             Tab(
                                 selected = tab.id == selectedTabId,
                                 onClick = { selectedTabId = tab.id },
-                                modifier = Modifier.widthIn(min = tabMinWidth)
+                                modifier = Modifier
+                                    .widthIn(min = tabMinWidth)
+                                    .let { m ->
+                                        if (tabIdx in tabKeyMap.indices) m.withShortcut(tabKeyMap[tabIdx], "${tabIdx + 1}") { selectedTabId = tab.id } else m
+                                    }
                             ) {
                                 SideSheetTabLabel(tab.icon, tab.label)
                             }

@@ -9,7 +9,8 @@
     <string name="exit">Exit</string>
     <string name="clear">Clear</string>
     <string name="universal_search">Search</string>
-    <string name="universal_search_scope">Search Everything</string>
+    <string name="universal_search_scope">Search or type \'.\' for commands…</string>
+    <string name="universal_search_commands_scope">Run a command…</string>
     <string name="settings_search_scope">Search Settings and Help</string>
     <string name="recent_searches">Recent searches</string>
     <string name="recent_items">Recent items</string>
@@ -20,13 +21,23 @@
     <string name="search_field_topic">Topic</string>
     <string name="search_field_tag">Tag</string>
     <string name="search_field_template">Template</string>
+    <string name="search_type_command">Command</string>
     <string name="search_type_deck">Deck</string>
     <string name="search_type_set">Set</string>
     <string name="search_type_card">Card</string>
+    <string name="search_type_session">Session</string>
+    <string name="search_type_preset">Preset</string>
     <string name="search_type_tag">Tag</string>
     <string name="search_type_template">Template</string>
     <string name="search_type_setting">Setting</string>
     <string name="search_type_help">Help</string>
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_commands">Commands</string>
+    <string name="search_filter_decks_sets">Decks &amp; Sets</string>
+    <string name="search_filter_cards">Cards</string>
+    <string name="search_filter_sessions">Sessions</string>
+    <string name="search_filter_settings">Settings</string>
+    <string name="search_filter_help">Help</string>
     <string name="automatic">Automatic</string>
     <string name="manual">Manual</string>
     <string name="none">None</string>
@@ -57,7 +68,11 @@
     <string name="press_a_key">Press a key…</string>
     <string name="also_used_by">Also used by %1$s</string>
     <string name="keyboard_settings_title">Keyboard</string>
-    <string name="keyboard_settings_subtitle">Remap keyboard shortcuts</string>
+    <string name="keyboard_settings_subtitle">Shortcut hints &amp; keybindings</string>
+    <string name="keyboard_hint_keys_title">Keyboard Shortcut Hints</string>
+    <string name="keyboard_hint_keys_desc">Hold an enabled Alt key to show keyboard shortcut hints and navigate with the arrow keys. Enabled Alt keys are intercepted while typing so on-screen keyboards like Gboard won\'t open their emoji or symbol picker when Alt is pressed. Right Alt (AltGr) is off by default to preserve international characters and default keyboard behavior.</string>
+    <string name="left_alt">Left Alt</string>
+    <string name="right_alt">Right Alt</string>
     <string name="mode_defaults_title">Mode Defaults</string>
     <string name="mode_defaults_subtitle">Change default session settings</string>
     <string name="mode_defaults_desc">Set what each mode\'s options default to the next time you create a session of that kind.</string>
@@ -1314,6 +1329,8 @@
     <string name="debug_mode_enabled_snackbar">Debug mode enabled</string>
     <string name="debug_mode_enabled_snackbar_action">Open</string>
     <string name="show_size_overlay_desc">Shows the window size in dp and its size classes over every screen</string>
+    <string name="force_show_keyboard_settings">Always show Keyboard settings</string>
+    <string name="force_show_keyboard_settings_desc">Shows the Keyboard category in Settings even when no hardware keyboard is detected</string>
     <string name="developer_tools">Developer Tools</string>
     <string name="about">About</string>
     <string name="help">Help</string>
@@ -1414,6 +1431,7 @@
     <string name="unknown_theme_mode">Unknown</string>
     <string name="force_crash">Force Crash</string>
     <string name="field_mapper">Open Anki Field Mapper</string>
+    <string name="open_quick_setup">Open Quick Setup</string>
     <string name="ui_playground">UI Playground</string>
     <string name="pending_changes_upload">Pending changes to upload</string>
     <string name="all_data_backed_up">All data is up-to-date</string>
@@ -1840,4 +1858,8 @@
     <string name="change_preset_deck">Change deck</string>
     <string name="change_preset_deck_title">Change Deck or Set</string>
     <string name="change_preset_deck_subtitle">Change what this preset is applied to for this or future sessions</string>
+    <string name="hint_alt_left_to_focus">Alt + ← to focus</string>
+    <string name="hint_alt_right_to_focus">Alt + → to focus</string>
+    <string name="hint_ctrl_left_to_focus">Ctrl + ← to focus</string>
+    <string name="hint_ctrl_right_to_focus">Ctrl + → to focus</string>
 </resources>

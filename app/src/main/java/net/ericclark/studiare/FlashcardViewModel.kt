@@ -1145,10 +1145,16 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
     val showSizeOverlay: StateFlow<Boolean> = preferenceManager.showSizeOverlayFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val forceShowKeyboardSettings: StateFlow<Boolean> = preferenceManager.forceShowKeyboardSettingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val isDebug: StateFlow<Boolean> = preferenceManager.isDebugFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val shortcutRemaps: StateFlow<Map<String, Long>> = preferenceManager.shortcutRemapsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+    val altHintUseLeft: StateFlow<Boolean> = preferenceManager.altHintUseLeftFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val altHintUseRight: StateFlow<Boolean> = preferenceManager.altHintUseRightFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val deckSetCountsSnapshotMap: StateFlow<Map<String, List<Int>>?> = preferenceManager.deckSetCountsSnapshotFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -2258,6 +2264,10 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
         studySessionManager.selectMatchingItem(cardId, side)
     }
 
+    fun clearMatchingSelection() {
+        studySessionManager.clearMatchingSelection()
+    }
+
     fun revealMatchingAnswer() {
         studySessionManager.revealMatchingAnswer()
     }
@@ -2342,10 +2352,13 @@ class FlashcardViewModel(application: Application) : AndroidViewModel(applicatio
     fun deckEditRoute(deckId: String): String = if (alwaysOpenBulkEditor.value) "deckEditor?deckId=$deckId" else "simpleEditor?deckId=$deckId"
     fun setShortcutsCurrentScreenOnly(enabled: Boolean) { viewModelScope.launch { preferenceManager.setShortcutsCurrentScreenOnly(enabled) } }
     fun setShowSizeOverlay(enabled: Boolean) { viewModelScope.launch { preferenceManager.setShowSizeOverlay(enabled) } }
+    fun setForceShowKeyboardSettings(enabled: Boolean) { viewModelScope.launch { preferenceManager.setForceShowKeyboardSettings(enabled) } }
     fun enableDebugMode() { viewModelScope.launch { preferenceManager.setIsDebug(true) } }
     fun setShortcutRemap(id: String, key: androidx.compose.ui.input.key.Key?) {
         viewModelScope.launch { preferenceManager.setShortcutRemap(id, key?.keyCode) }
     }
+    fun setAltHintUseLeft(enabled: Boolean) { viewModelScope.launch { preferenceManager.setAltHintUseLeft(enabled) } }
+    fun setAltHintUseRight(enabled: Boolean) { viewModelScope.launch { preferenceManager.setAltHintUseRight(enabled) } }
 
     // --- Editor & CRUD Helpers ---
 

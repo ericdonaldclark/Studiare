@@ -6,7 +6,28 @@ package net.ericclark.studiare.search
  * the [SearchCandidate] list (it needs to call `getText`/`stringResource`, which this file can't),
  * this file only matches a query against it.
  */
-enum class SearchResultType { DECK, SET, CARD, TAG, TEMPLATE, SETTING, TUTORIAL }
+enum class SearchResultType { COMMAND, DECK, SET, CARD, SESSION, PRESET, TAG, TEMPLATE, SETTING, TUTORIAL }
+
+/** Top-level category filter chips shown below the Universal Search input. */
+enum class SearchFilterCategory {
+    ALL,
+    COMMANDS,
+    DECKS_SETS,
+    CARDS,
+    SESSIONS,
+    SETTINGS,
+    HELP
+}
+
+fun SearchResultType.matchesFilter(filter: SearchFilterCategory): Boolean = when (filter) {
+    SearchFilterCategory.ALL -> true
+    SearchFilterCategory.COMMANDS -> this == SearchResultType.COMMAND
+    SearchFilterCategory.DECKS_SETS -> this == SearchResultType.DECK || this == SearchResultType.SET
+    SearchFilterCategory.CARDS -> this == SearchResultType.CARD
+    SearchFilterCategory.SESSIONS -> this == SearchResultType.SESSION || this == SearchResultType.PRESET
+    SearchFilterCategory.SETTINGS -> this == SearchResultType.SETTING || this == SearchResultType.TAG || this == SearchResultType.TEMPLATE
+    SearchFilterCategory.HELP -> this == SearchResultType.TUTORIAL
+}
 
 /** One field of a [SearchCandidate] that the query can match against — e.g. a card's "Back" text
  * or a deck's "Description". Checked in list order; the first field that matches wins, so one
@@ -22,7 +43,11 @@ data class SearchCandidate(
     val fields: List<SearchField>,
     /** How a user would get here by hand, e.g. ["Home", "Japanese Vocab", "Set 2"] — shown under
      * the result so it also doubles as "this is where tapping it will take you". */
-    val navigationPath: List<String>
+    val navigationPath: List<String>,
+    /** Optional secondary summary line (e.g. "4 Sets · 198 Cards" or command description). */
+    val subtitle: String = "",
+    /** True when the underlying deck, set, card, session, or preset is pinned. */
+    val isPinned: Boolean = false
 )
 
 data class SearchResult(
@@ -32,7 +57,10 @@ data class SearchResult(
     val matchedField: String,
     val matchedText: String,
     val matchRange: IntRange,
-    val navigationPath: List<String>
+    val navigationPath: List<String>,
+    val subtitle: String = "",
+    val isPinned: Boolean = false,
+    val score: Int = 0
 )
 
 /**
@@ -80,29 +108,84 @@ private fun foldForSearch(input: String): Pair<String, IntArray> {
     return out.toString() to origIndices.copyOf(outLen)
 }
 
-/** Case- and diacritic-insensitive substring match of [query] against every candidate's fields, in
- * field order, stopping at the first field that matches. Blank query returns no results (no
- * "recent searches" / browse-everything mode). */
-fun searchCandidates(query: String, candidates: List<SearchCandidate>): List<SearchResult> {
-    if (query.isBlank()) return emptyList()
-    val results = mutableListOf<SearchResult>()
-    for (candidate in candidates) {
-        for (field in candidate.fields) {
-            val matchRange = findAccentInsensitiveMatch(field.value, query)
-            if (matchRange != null) {
-                results += SearchResult(
-                    type = candidate.type,
-                    id = candidate.id,
-                    name = candidate.name,
-                    matchedField = field.label,
-                    matchedText = field.value,
-                    matchRange = matchRange,
-                    navigationPath = candidate.navigationPath
-                )
-                break
-            }
+private fun searchTypePriorityBonus(type: SearchResultType): Int = when (type) {
+    SearchResultType.DECK -> 45
+    SearchResultType.SET -> 40
+    SearchResultType.COMMAND -> 35
+    SearchResultType.SESSION -> 30
+    SearchResultType.PRESET -> 25
+    SearchResultType.SETTING -> 20
+    SearchResultType.CARD -> 15
+    SearchResultType.TAG, SearchResultType.TEMPLATE -> 10
+    SearchResultType.TUTORIAL -> 5
+}
+
+/**
+ * Case- and diacritic-insensitive search across [candidates] filtered by [filter], ranked by
+ * match quality (exact name > prefix > word-boundary > substring > secondary field) and type
+ * priority.
+ *
+ * When [query] is blank:
+ * - For [SearchFilterCategory.ALL], returns an empty list so the overlay shows Recent Items / Searches.
+ * - For any specific [filter] (such as [SearchFilterCategory.COMMANDS]), returns all candidates
+ *   in that category in browse order so typing `.` or selecting a filter chip lists them immediately.
+ */
+fun searchCandidates(
+    query: String,
+    candidates: List<SearchCandidate>,
+    filter: SearchFilterCategory = SearchFilterCategory.ALL
+): List<SearchResult> {
+    val scoped = if (filter == SearchFilterCategory.ALL) candidates else candidates.filter { it.type.matchesFilter(filter) }
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) {
+        return if (filter == SearchFilterCategory.ALL) {
+            emptyList()
+        } else {
+            scoped.map { it.toDirectSearchResult() }
         }
     }
+    val results = mutableListOf<SearchResult>()
+    for (candidate in scoped) {
+        val typeBonus = searchTypePriorityBonus(candidate.type)
+        var bestResult: SearchResult? = null
+        candidate.fields.forEachIndexed { fieldIdx, field ->
+            val matchRange = findAccentInsensitiveMatch(field.value, trimmed)
+            if (matchRange != null) {
+                val isPrimaryField = fieldIdx == 0
+                val baseScore = if (isPrimaryField) {
+                    when {
+                        matchRange.first == 0 && matchRange.last == field.value.lastIndex -> 1000
+                        matchRange.first == 0 -> 800
+                        matchRange.first > 0 && !field.value[matchRange.first - 1].isLetterOrDigit() -> 650
+                        else -> 500
+                    }
+                } else {
+                    when {
+                        matchRange.first == 0 -> 340
+                        matchRange.first > 0 && !field.value[matchRange.first - 1].isLetterOrDigit() -> 280
+                        else -> 220
+                    }
+                }
+                val totalScore = baseScore + typeBonus
+                if (bestResult == null || totalScore > bestResult!!.score) {
+                    bestResult = SearchResult(
+                        type = candidate.type,
+                        id = candidate.id,
+                        name = candidate.name,
+                        matchedField = field.label,
+                        matchedText = field.value,
+                        matchRange = matchRange,
+                        navigationPath = candidate.navigationPath,
+                        subtitle = candidate.subtitle,
+                        isPinned = candidate.isPinned,
+                        score = totalScore
+                    )
+                }
+            }
+        }
+        bestResult?.let { results += it }
+    }
+    results.sortWith(compareByDescending<SearchResult> { it.score }.thenBy { it.name.lowercase() })
     return results
 }
 
@@ -200,5 +283,7 @@ fun SearchCandidate.toDirectSearchResult(): SearchResult = SearchResult(
     matchedField = "",
     matchedText = name,
     matchRange = 0..0,
-    navigationPath = navigationPath
+    navigationPath = navigationPath,
+    subtitle = subtitle,
+    isPinned = isPinned
 )

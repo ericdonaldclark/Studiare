@@ -22,7 +22,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.R
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.DeckWithCards
 import net.ericclark.studiare.data.naturalOrderComparator
@@ -127,7 +129,9 @@ fun DeckSetPickerGrid(
             TextButton(
                 onClick = onToggleSelectAll,
                 interactionSource = selectAllInteractionSource,
-                modifier = Modifier.pressSquish(selectAllInteractionSource, 0.95f),
+                modifier = Modifier
+                    .pressSquish(selectAllInteractionSource, 0.95f)
+                    .withShortcut(Key.A, "A") { onToggleSelectAll() },
                 contentPadding = PaddingValues(horizontal = dimensions.paddingSmall, vertical = 4.dp),
                 shape = RoundedCornerShape(dimensions.cornerRadiusButton)
             ) {

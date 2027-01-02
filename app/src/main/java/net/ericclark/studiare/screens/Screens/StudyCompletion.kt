@@ -47,14 +47,39 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.livedata.observeAsState
 import net.ericclark.studiare.screens.Dialogs.RichTextEditorDialog
 import net.ericclark.studiare.screens.UI_Components.CardSideEditor
+import net.ericclark.studiare.screens.UI_Components.CompletionFocusButton
 import net.ericclark.studiare.screens.UI_Components.DynamicNoteEditor
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.clearKeyboardFocusOnPointerDown
+import net.ericclark.studiare.screens.UI_Components.stepCompletionFocus
 
 /**
  * Layout variants for [StudyCompletionBody]'s top section. Only [FULL] and [COMPACT] are used
@@ -141,6 +166,10 @@ fun StudyCompletionScreen(navController: NavController, viewModel: FlashcardView
     var reshuffle by remember { mutableStateOf(false) }
     var missedOnly by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    var nameFieldHasFocus by remember { mutableStateOf(false) }
+    var focusedButton by remember { mutableStateOf<CompletionFocusButton?>(null) }
+    val screenFocusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val defaultName = remember(state.sessionId, state.deckWithCards) {
         net.ericclark.studiare.screens.UI_Components.defaultSessionPinName(
             context, state.studyMode, state.deckWithCards?.deck?.name ?: ""
@@ -208,6 +237,23 @@ fun StudyCompletionScreen(navController: NavController, viewModel: FlashcardView
         }
     }
 
+    val onRestartSameAction: () -> Unit = { viewModel.restartSameSession(pin, name.trim().ifBlank { null }) }
+    val onRestartReshuffledAction: () -> Unit = { viewModel.restartStudySession(pin, name.trim().ifBlank { null }) {} }
+    val onRestartMissedOnlyAction: () -> Unit = { viewModel.restartWithMissedCardsOnly(pin, name.trim().ifBlank { null }) {} }
+    val onRestartActive: () -> Unit = {
+        if (!keep) keep = true
+        when {
+            missedOnly -> onRestartMissedOnlyAction()
+            reshuffle -> onRestartReshuffledAction()
+            else -> onRestartSameAction()
+        }
+    }
+    val onReviewMissedAction: () -> Unit = {
+        keep = true
+        missedOnly = true
+        onRestartMissedOnlyAction()
+    }
+
     BackHandler(onBack = navigateUp)
 
     // Was a hard `if (state.isComplete) { StudyCompletionScreen(...); return }` swap in every
@@ -237,7 +283,7 @@ fun StudyCompletionScreen(navController: NavController, viewModel: FlashcardView
             Column {
                 CustomTopAppBar(
                     viewModel = viewModel,
-                    screenId = ShortcutScreen.OTHER,
+                    screenId = ShortcutScreen.STUDY_COMPLETION,
                     title = { Text(state.studyMode.asString(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = {
                         TooltipIconButton(description = getText(R.string.back), onClick = navigateUp) {
@@ -265,6 +311,58 @@ fun StudyCompletionScreen(navController: NavController, viewModel: FlashcardView
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .autoFocusable(focusRequester = screenFocusRequester, enabled = !nameFieldHasFocus)
+                .clearKeyboardFocusOnPointerDown { focusedButton = null }
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (event.key == Key.Escape) {
+                        EscapeKeyGuard.suppressNextKeyUp = true
+                        when {
+                            nameFieldHasFocus -> focusManager.clearFocus()
+                            focusedButton != null -> focusedButton = null
+                            else -> navigateUp()
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (nameFieldHasFocus) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.DirectionDown -> {
+                            focusedButton = stepCompletionFocus(focusedButton, TileNavDirection.DOWN, showMissedCardsButton, twoColumn = true)
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            focusedButton = stepCompletionFocus(focusedButton, TileNavDirection.UP, showMissedCardsButton, twoColumn = true)
+                            true
+                        }
+                        Key.DirectionLeft -> {
+                            focusedButton = stepCompletionFocus(focusedButton, TileNavDirection.LEFT, showMissedCardsButton, twoColumn = true)
+                            true
+                        }
+                        Key.DirectionRight -> {
+                            focusedButton = stepCompletionFocus(focusedButton, TileNavDirection.RIGHT, showMissedCardsButton, twoColumn = true)
+                            true
+                        }
+                        Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                            when (focusedButton) {
+                                CompletionFocusButton.REVIEW_MISSED -> { onReviewMissedAction(); true }
+                                CompletionFocusButton.NEW_SESSION -> { onNewSession(); true }
+                                CompletionFocusButton.RESTART -> { onRestartActive(); true }
+                                CompletionFocusButton.BACK_SESSIONS -> { navigateUp(); true }
+                                CompletionFocusButton.BACK_HOME -> { navigateHome(); true }
+                                null -> false
+                            }
+                        }
+                        Key.R -> { onRestartActive(); true }
+                        Key.M -> if (showMissedCardsButton) { onReviewMissedAction(); true } else false
+                        Key.N -> { onNewSession(); true }
+                        Key.B -> { navigateUp(); true }
+                        Key.H -> { navigateHome(); true }
+                        Key.K -> { if (!pin) keep = !keep; true }
+                        Key.P -> { val next = !pin; pin = next; if (next) keep = true; true }
+                        else -> false
+                    }
+                }
         ) {
             val score = remember(state.firstTryCorrectCount, state.shuffledCards) {
                 if (state.shuffledCards.isEmpty()) 0 else (state.firstTryCorrectCount.toFloat() / state.shuffledCards.size * 100).roundToInt()
@@ -290,12 +388,15 @@ fun StudyCompletionScreen(navController: NavController, viewModel: FlashcardView
                 name = name,
                 onNameChange = { name = it },
                 defaultName = defaultName,
-                onRestartSame = { viewModel.restartSameSession(pin, name.trim().ifBlank { null }) },
-                onRestartReshuffled = { viewModel.restartStudySession(pin, name.trim().ifBlank { null }) {} },
-                onRestartMissedOnly = { viewModel.restartWithMissedCardsOnly(pin, name.trim().ifBlank { null }) {} },
+                onRestartSame = onRestartSameAction,
+                onRestartReshuffled = onRestartReshuffledAction,
+                onRestartMissedOnly = onRestartMissedOnlyAction,
                 onNewSession = onNewSession,
-                onBackToSessions = { exitAndNavigate { navController.popBackStack() } },
+                onBackToSessions = navigateUp,
                 onBackToHome = { navigateHome() },
+                focusedButton = focusedButton,
+                onNameFieldFocusChange = { nameFieldHasFocus = it },
+                enableShortcutBadges = true,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(dimensions.paddingMedium)
@@ -343,6 +444,9 @@ fun StudyCompletionBody(
     onNewSession: () -> Unit,
     onBackToSessions: () -> Unit,
     onBackToHome: () -> Unit,
+    focusedButton: CompletionFocusButton? = null,
+    onNameFieldFocusChange: (Boolean) -> Unit = {},
+    enableShortcutBadges: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val dimensions = LocalStudiareDimensions.current
@@ -370,6 +474,7 @@ fun StudyCompletionBody(
             name = name,
             onNameChange = onNameChange,
             defaultName = defaultName,
+            onNameFieldFocusChange = onNameFieldFocusChange,
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
 
@@ -424,6 +529,12 @@ fun StudyCompletionBody(
             // A labeled divider rather than a plain Spacer now marks off both ends of this button
             // stack's "start something" group (Review Missed/New Session/Restart) - one above it,
             // one between it and the "leave" group (Back to Sessions/Back to Home) below.
+            val reviewMissedBadgeMod = if (enableShortcutBadges) Modifier.withShortcut(Key.M, "M") { onReviewMissed() } else Modifier
+            val newSessionBadgeMod = if (enableShortcutBadges) Modifier.withShortcut(Key.N, "N") { onNewSession() } else Modifier
+            val restartBadgeMod = if (enableShortcutBadges) Modifier.withShortcut(Key.R, "R") { onRestart() } else Modifier
+            val backSessionsBadgeMod = if (enableShortcutBadges) Modifier.withShortcut(Key.B, "B") { onBackToSessions() } else Modifier
+            val backHomeBadgeMod = if (enableShortcutBadges) Modifier.withShortcut(Key.H, "H") { onBackToHome() } else Modifier
+
             LabeledDivider(getText(R.string.completion_divider_start_restart), Modifier.fillMaxWidth(0.92f))
             when (buttonLayout) {
                 CompletionButtonLayout.SINGLE_COLUMN -> {
@@ -432,31 +543,31 @@ fun StudyCompletionBody(
                     // instead (see TWO_COLUMN below for the side-by-side version of this same
                     // reshuffle).
                     if (showMissedCardsButton) {
-                        CompletionReviewMissedButton(reviewMissedLabel, onReviewMissed, Modifier.fillMaxWidth(0.92f), anyButtonWraps, onButtonTextLayout)
+                        CompletionReviewMissedButton(reviewMissedLabel, onReviewMissed, Modifier.fillMaxWidth(0.92f).then(reviewMissedBadgeMod), anyButtonWraps, onButtonTextLayout, isKeyboardFocused = focusedButton == CompletionFocusButton.REVIEW_MISSED)
                     }
-                    CompletionNewSessionButton(newSessionLabel, onNewSession, Modifier.fillMaxWidth(0.92f), anyButtonWraps, onButtonTextLayout)
-                    CompletionRestartButton(restartLabel, onRestart, Modifier.fillMaxWidth(0.92f), anyButtonWraps, onButtonTextLayout)
+                    CompletionNewSessionButton(newSessionLabel, onNewSession, Modifier.fillMaxWidth(0.92f).then(newSessionBadgeMod), anyButtonWraps, onButtonTextLayout, isKeyboardFocused = focusedButton == CompletionFocusButton.NEW_SESSION)
+                    CompletionRestartButton(restartLabel, onRestart, Modifier.fillMaxWidth(0.92f).then(restartBadgeMod), anyButtonWraps, onButtonTextLayout, isKeyboardFocused = focusedButton == CompletionFocusButton.RESTART)
                 }
                 CompletionButtonLayout.TWO_COLUMN -> {
                     if (showMissedCardsButton) {
-                        CompletionReviewMissedButton(reviewMissedLabel, onReviewMissed, Modifier.fillMaxWidth(0.92f), anyButtonWraps, onButtonTextLayout)
+                        CompletionReviewMissedButton(reviewMissedLabel, onReviewMissed, Modifier.fillMaxWidth(0.92f).then(reviewMissedBadgeMod), anyButtonWraps, onButtonTextLayout, isKeyboardFocused = focusedButton == CompletionFocusButton.REVIEW_MISSED)
                     }
                     Row(modifier = Modifier.fillMaxWidth(0.92f), horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                        CompletionNewSessionButton(newSessionLabel, onNewSession, Modifier.weight(1f), anyButtonWraps, onButtonTextLayout)
-                        CompletionRestartButton(restartLabel, onRestart, Modifier.weight(1f), anyButtonWraps, onButtonTextLayout)
+                        CompletionNewSessionButton(newSessionLabel, onNewSession, Modifier.weight(1f).then(newSessionBadgeMod), anyButtonWraps, onButtonTextLayout, isKeyboardFocused = focusedButton == CompletionFocusButton.NEW_SESSION)
+                        CompletionRestartButton(restartLabel, onRestart, Modifier.weight(1f).then(restartBadgeMod), anyButtonWraps, onButtonTextLayout, isKeyboardFocused = focusedButton == CompletionFocusButton.RESTART)
                     }
                 }
             }
             LabeledDivider(getText(R.string.completion_divider_leave_session), Modifier.fillMaxWidth(0.92f))
             when (buttonLayout) {
                 CompletionButtonLayout.SINGLE_COLUMN -> {
-                    CompletionBackButton(backSessionsLabel, onBackToSessions, Modifier.fillMaxWidth(0.92f), anyButtonWraps, onButtonTextLayout)
-                    CompletionBackButton(backHomeLabel, onBackToHome, Modifier.fillMaxWidth(0.92f), anyButtonWraps, onButtonTextLayout)
+                    CompletionBackButton(backSessionsLabel, onBackToSessions, Modifier.fillMaxWidth(0.92f).then(backSessionsBadgeMod), anyButtonWraps, onButtonTextLayout, isKeyboardFocused = focusedButton == CompletionFocusButton.BACK_SESSIONS)
+                    CompletionBackButton(backHomeLabel, onBackToHome, Modifier.fillMaxWidth(0.92f).then(backHomeBadgeMod), anyButtonWraps, onButtonTextLayout, isKeyboardFocused = focusedButton == CompletionFocusButton.BACK_HOME)
                 }
                 CompletionButtonLayout.TWO_COLUMN -> {
                     Row(modifier = Modifier.fillMaxWidth(0.92f), horizontalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
-                        CompletionBackButton(backSessionsLabel, onBackToSessions, Modifier.weight(1f), anyButtonWraps, onButtonTextLayout)
-                        CompletionBackButton(backHomeLabel, onBackToHome, Modifier.weight(1f), anyButtonWraps, onButtonTextLayout)
+                        CompletionBackButton(backSessionsLabel, onBackToSessions, Modifier.weight(1f).then(backSessionsBadgeMod), anyButtonWraps, onButtonTextLayout, isKeyboardFocused = focusedButton == CompletionFocusButton.BACK_SESSIONS)
+                        CompletionBackButton(backHomeLabel, onBackToHome, Modifier.weight(1f).then(backHomeBadgeMod), anyButtonWraps, onButtonTextLayout, isKeyboardFocused = focusedButton == CompletionFocusButton.BACK_HOME)
                     }
                 }
             }
@@ -495,6 +606,7 @@ private fun AdaptiveCompletionTop(
     name: String,
     onNameChange: (String) -> Unit,
     defaultName: String,
+    onNameFieldFocusChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     SubcomposeLayout(modifier = modifier) { constraints ->
@@ -504,11 +616,20 @@ private fun AdaptiveCompletionTop(
         // height, so the probe uses the same content without that modifier to get its true natural
         // height instead.
         val probeHeight = subcompose("probe-full") {
-            CompletionTopContent(
-                CompletionHeaderStyle.FULL, showAccuracy, accuracyPercent, elapsedSeconds, endedByTimeout, attemptedCount, totalCount, showMissedCardsButton, missedCardsCount,
-                keep, onKeepChange, pin, onPinChange, reshuffle, onReshuffleChange, missedOnly, onMissedOnlyChange,
-                name, onNameChange, defaultName, scrollable = false
-            )
+            Box(
+                modifier = Modifier
+                    .focusGroup()
+                    .focusProperties {
+                        canFocus = false
+                        onEnter = { cancelFocusChange() }
+                    }
+            ) {
+                CompletionTopContent(
+                    CompletionHeaderStyle.FULL, showAccuracy, accuracyPercent, elapsedSeconds, endedByTimeout, attemptedCount, totalCount, showMissedCardsButton, missedCardsCount,
+                    keep, onKeepChange, pin, onPinChange, reshuffle, onReshuffleChange, missedOnly, onMissedOnlyChange,
+                    name, onNameChange, defaultName, scrollable = false
+                )
+            }
         }.map { it.measure(looseConstraints) }.maxOfOrNull { it.height } ?: 0
 
         val chosenStyle = if (probeHeight <= constraints.maxHeight) CompletionHeaderStyle.FULL else CompletionHeaderStyle.COMPACT
@@ -517,7 +638,7 @@ private fun AdaptiveCompletionTop(
             CompletionTopContent(
                 chosenStyle, showAccuracy, accuracyPercent, elapsedSeconds, endedByTimeout, attemptedCount, totalCount, showMissedCardsButton, missedCardsCount,
                 keep, onKeepChange, pin, onPinChange, reshuffle, onReshuffleChange, missedOnly, onMissedOnlyChange,
-                name, onNameChange, defaultName, scrollable = true
+                name, onNameChange, defaultName, scrollable = true, onNameFieldFocusChange = onNameFieldFocusChange
             )
         }.map { it.measure(constraints) }
 
@@ -553,9 +674,11 @@ private fun CompletionTopContent(
     name: String,
     onNameChange: (String) -> Unit,
     defaultName: String,
-    scrollable: Boolean = true
+    scrollable: Boolean = true,
+    onNameFieldFocusChange: (Boolean) -> Unit = {}
 ) {
     val dimensions = LocalStudiareDimensions.current
+    val focusManager = LocalFocusManager.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -627,7 +750,11 @@ private fun CompletionTopContent(
                             label = { Text(getText(R.string.name)) },
                             placeholder = { Text(defaultName) },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onFocusChanged { onNameFieldFocusChange(it.isFocused) }
                         )
 
                         // Same gating as the Review Missed Cards button below.
@@ -901,19 +1028,42 @@ private fun LabeledDivider(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
+private fun Modifier.completionButtonFocusRing(isKeyboardFocused: Boolean): Modifier {
+    if (!isKeyboardFocused) return this
+    val dimensions = LocalStudiareDimensions.current
+    val ringColor = MaterialTheme.colorScheme.primary
+    return this.drawBehind {
+        val strokePx = 3.dp.toPx()
+        val inset = 3.dp.toPx()
+        val radius = (dimensions.cornerRadiusButton + 3.dp).toPx()
+        drawRoundRect(
+            color = ringColor,
+            topLeft = Offset(-inset, -inset),
+            size = Size(size.width + inset * 2, size.height + inset * 2),
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(width = strokePx)
+        )
+    }
+}
+
+@Composable
 private fun CompletionRestartButton(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     forceTwoLines: Boolean = false,
-    onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = {}
+    onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = {},
+    isKeyboardFocused: Boolean = false
 ) {
     val dimensions = LocalStudiareDimensions.current
     val interactionSource = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         interactionSource = interactionSource,
-        modifier = modifier.defaultMinSize(minHeight = 56.dp).pressSquish(interactionSource),
+        modifier = modifier
+            .completionButtonFocusRing(isKeyboardFocused)
+            .defaultMinSize(minHeight = 56.dp)
+            .pressSquish(interactionSource),
         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
     ) {
         CompletionButtonContent(Icons.Default.RestartAlt, label, forceTwoLines, onTextLayout)
@@ -926,14 +1076,18 @@ private fun CompletionReviewMissedButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     forceTwoLines: Boolean = false,
-    onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = {}
+    onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = {},
+    isKeyboardFocused: Boolean = false
 ) {
     val dimensions = LocalStudiareDimensions.current
     val interactionSource = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         interactionSource = interactionSource,
-        modifier = modifier.defaultMinSize(minHeight = 56.dp).pressSquish(interactionSource),
+        modifier = modifier
+            .completionButtonFocusRing(isKeyboardFocused)
+            .defaultMinSize(minHeight = 56.dp)
+            .pressSquish(interactionSource),
         shape = RoundedCornerShape(dimensions.cornerRadiusButton),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -950,14 +1104,18 @@ private fun CompletionNewSessionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     forceTwoLines: Boolean = false,
-    onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = {}
+    onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = {},
+    isKeyboardFocused: Boolean = false
 ) {
     val dimensions = LocalStudiareDimensions.current
     val interactionSource = remember { MutableInteractionSource() }
     FilledTonalButton(
         onClick = onClick,
         interactionSource = interactionSource,
-        modifier = modifier.defaultMinSize(minHeight = 56.dp).pressSquish(interactionSource),
+        modifier = modifier
+            .completionButtonFocusRing(isKeyboardFocused)
+            .defaultMinSize(minHeight = 56.dp)
+            .pressSquish(interactionSource),
         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
     ) {
         CompletionButtonContent(Icons.Default.Add, label, forceTwoLines, onTextLayout)
@@ -970,14 +1128,18 @@ private fun CompletionBackButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     forceTwoLines: Boolean = false,
-    onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = {}
+    onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = {},
+    isKeyboardFocused: Boolean = false
 ) {
     val dimensions = LocalStudiareDimensions.current
     val interactionSource = remember { MutableInteractionSource() }
     FilledTonalButton(
         onClick = onClick,
         interactionSource = interactionSource,
-        modifier = modifier.defaultMinSize(minHeight = 56.dp).pressSquish(interactionSource),
+        modifier = modifier
+            .completionButtonFocusRing(isKeyboardFocused)
+            .defaultMinSize(minHeight = 56.dp)
+            .pressSquish(interactionSource),
         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
     ) {
         CompletionButtonContent(Icons.AutoMirrored.Filled.ArrowBack, label, forceTwoLines, onTextLayout)

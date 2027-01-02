@@ -15,6 +15,8 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -32,7 +34,19 @@ import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -47,8 +61,11 @@ import androidx.compose.ui.window.Dialog
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.R
 import net.ericclark.studiare.FlashcardViewModel
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.naturalOrderComparator
+import net.ericclark.studiare.screens.UI_Components.LocalKeyboardFocusVisible
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import net.ericclark.studiare.ui.theme.pressSquish
 import java.text.SimpleDateFormat
@@ -126,7 +143,10 @@ fun ExportDecksDialog(
         // which is also when the inner Column's own verticalScroll (below) takes over.
         val maxDialogHeight = LocalConfiguration.current.screenHeightDp.dp * 0.9f
         Card(
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = maxDialogHeight),
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .heightIn(max = maxDialogHeight)
+                .dialogKeyboardNav(onDismiss = onDismiss),
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium), // Dynamic corner radius
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             elevation = CardDefaults.cardElevation(defaultElevation = dimensions.cardElevation)
@@ -204,31 +224,56 @@ fun ExportDecksDialog(
                     getText(R.string.export_category_anki) to listOf("ANKI_APKG", "ANKI_COLPKG")
                 )
                 val exportFormatDescription = getText(R.string.export_format)
-                // The anchor itself: an M3 "exposed dropdown menu" field — one of the Menus
-                // spec's own named anchor patterns (button / split button / text field), and
-                // the one actually meant for "pick one value from a labeled list," unlike a
-                // split button's two-distinct-actions shape. A read-only OutlinedTextField
-                // keeps the "Export Format" label visible at rest, not just while expanded,
-                // and ExposedDropdownMenuDefaults.TrailingIcon is the library's own rotating
-                // chevron, so there's no hand-rolled animation to keep in sync with it.
+                val dropdownFocusManager = LocalFocusManager.current
+                var formatAnchorFocused by remember { mutableStateOf(false) }
+                val keyboardFocusVisible = LocalKeyboardFocusVisible.current
+                val fieldShape = OutlinedTextFieldDefaults.shape
                 ExposedDropdownMenuBox(
                     expanded = formatMenuExpanded,
                     onExpandedChange = { formatMenuExpanded = it },
                     modifier = Modifier.fillMaxWidth(2f / 3f)
                 ) {
-                    OutlinedTextField(
-                        value = labelForFormat(format),
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text(exportFormatDescription) },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = formatMenuExpanded) },
-                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                        textStyle = MaterialTheme.typography.bodyLarge,
-                        singleLine = true,
+                    Box(
                         modifier = Modifier
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
                             .fillMaxWidth()
-                    )
+                            .onFocusChanged { formatAnchorFocused = it.isFocused }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown || formatMenuExpanded) return@onPreviewKeyEvent false
+                                if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+                                when (event.key) {
+                                    Key.DirectionDown -> { dropdownFocusManager.moveFocus(FocusDirection.Down); true }
+                                    Key.DirectionUp -> { dropdownFocusManager.moveFocus(FocusDirection.Up); true }
+                                    Key.DirectionLeft -> { dropdownFocusManager.moveFocus(FocusDirection.Left); true }
+                                    Key.DirectionRight -> { dropdownFocusManager.moveFocus(FocusDirection.Right); true }
+                                    else -> false
+                                }
+                            }
+                            .focusable()
+                            .then(
+                                if (formatAnchorFocused && keyboardFocusVisible) {
+                                    Modifier.border(3.dp, MaterialTheme.colorScheme.primary, fieldShape)
+                                } else Modifier
+                            )
+                    ) {
+                        OutlinedTextField(
+                            value = labelForFormat(format),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text(exportFormatDescription) },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = formatMenuExpanded) },
+                            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                            textStyle = MaterialTheme.typography.bodyLarge,
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusGroup()
+                                .focusProperties {
+                                    canFocus = false
+                                    onEnter = { cancelFocusChange() }
+                                }
+                        )
+                    }
                     DropdownMenu(
                         expanded = formatMenuExpanded,
                         onDismissRequest = { formatMenuExpanded = false },
@@ -278,7 +323,11 @@ fun ExportDecksDialog(
                 Spacer(Modifier.height(dimensions.spacingSmall))
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
+                    TextButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) { Text(getText(R.string.cancel)) }
                     Spacer(Modifier.width(dimensions.spacingSmall))
 
                     val exportInteractionSource = remember { MutableInteractionSource() }
@@ -287,7 +336,12 @@ fun ExportDecksDialog(
                         interactionSource = exportInteractionSource,
                         modifier = Modifier
                             .defaultMinSize(minHeight = 56.dp)
-                            .pressSquish(exportInteractionSource, 0.95f),
+                            .pressSquish(exportInteractionSource, 0.95f)
+                            .let { m ->
+                                if (selectedDecks.isNotEmpty()) {
+                                    m.withShortcut(Key.E, "E") { onExport(selectedDecks.toList(), format, includeMetadata) }
+                                } else m
+                            },
                         enabled = selectedDecks.isNotEmpty(),
                         shape = RoundedCornerShape(dimensions.cornerRadiusButton)
                     ) {

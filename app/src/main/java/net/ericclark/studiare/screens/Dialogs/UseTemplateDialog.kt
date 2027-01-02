@@ -17,12 +17,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
 import net.ericclark.studiare.R
+import net.ericclark.studiare.withShortcut
+import net.ericclark.studiare.screens.UI_Components.dialogKeyboardNav
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.TemplateMatchStatus
 import net.ericclark.studiare.data.TemplateSet
@@ -56,7 +60,10 @@ fun UseTemplateDialog(
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-            modifier = Modifier.widthIn(min = 280.dp, max = 560.dp).heightIn(max = 560.dp)
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 560.dp)
+                .heightIn(max = 560.dp)
+                .dialogKeyboardNav(onDismiss = onDismiss)
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge)) {
                 Text(
@@ -123,7 +130,8 @@ fun UseTemplateDialog(
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                     AssistChip(
                                         onClick = {},
-                                        label = { Text(matchStatus.asString()) }
+                                        label = { Text(matchStatus.asString()) },
+                                        modifier = Modifier.focusProperties { canFocus = false }
                                     )
                                     Spacer(Modifier.weight(1f))
                                     Button(
@@ -144,12 +152,20 @@ fun UseTemplateDialog(
 
                 Spacer(Modifier.height(dimensions.spacingMedium))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    OutlinedButton(onClick = onOpenTemplateEditor, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                    OutlinedButton(
+                        onClick = onOpenTemplateEditor,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.E, "E") { onOpenTemplateEditor() }
+                    ) {
                         Text(getText(R.string.open_template_editor))
                         Spacer(Modifier.width(8.dp))
                         Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
                     }
-                    FilledTonalButton(onClick = onDismiss, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) {
+                    FilledTonalButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier.withShortcut(Key.Escape, "Esc") { onDismiss() }
+                    ) {
                         Text(getText(R.string.close))
                     }
                 }

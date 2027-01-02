@@ -1,7 +1,11 @@
 package net.ericclark.studiare.screens.Dialogs
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChecklistRtl
 import androidx.compose.material.icons.filled.ContentCopy
@@ -11,13 +15,28 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import net.ericclark.studiare.*
 import net.ericclark.studiare.R
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.*
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.directionalFormKeyboardNav
+import net.ericclark.studiare.screens.UI_Components.singleLineKeyboardField
+import net.ericclark.studiare.screens.UI_Components.stepVerticalListIndex
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 import kotlinx.coroutines.launch
 
@@ -36,20 +55,63 @@ fun CreateSetOptionsDialog(
     onDismiss: () -> Unit
 ) {
     val dimensions = LocalStudiareDimensions.current
+    val options = remember {
+        listOf(
+            SetCreationAction.CLONE,
+            SetCreationAction.PICK_AND_CHOOSE,
+            SetCreationAction.FILTER_AND_SORT
+        )
+    }
+    var focusedIndex by remember { mutableStateOf<Int?>(null) }
+    val dialogFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { dialogFocusRequester.requestFocus() } }
+    val buttonShape = RoundedCornerShape(dimensions.cornerRadiusButton)
+
     AnimatedDialog(onDismissRequest = onDismiss) {
         Card(
             shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+            modifier = Modifier
+                .focusRequester(dialogFocusRequester)
+                .focusable()
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+                    when (event.key) {
+                        Key.Escape -> { EscapeKeyGuard.suppressNextKeyUp = true; onDismiss(); true }
+                        Key.DirectionDown -> {
+                            focusedIndex = stepVerticalListIndex(focusedIndex, TileNavDirection.DOWN, options.size)
+                            true
+                        }
+                        Key.DirectionUp -> {
+                            focusedIndex = stepVerticalListIndex(focusedIndex, TileNavDirection.UP, options.size)
+                            true
+                        }
+                        Key.One, Key.NumPad1 -> { onSelect(SetCreationAction.CLONE); true }
+                        Key.Two, Key.NumPad2 -> { onSelect(SetCreationAction.PICK_AND_CHOOSE); true }
+                        Key.Three, Key.NumPad3 -> { onSelect(SetCreationAction.FILTER_AND_SORT); true }
+                        Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                            val idx = focusedIndex ?: 0
+                            options.getOrNull(idx)?.let(onSelect)
+                            true
+                        }
+                        else -> false
+                    }
+                }
         ) {
             Column(modifier = Modifier.padding(dimensions.paddingLarge), verticalArrangement = Arrangement.spacedBy(dimensions.spacingSmall)) {
                 Text(getText(R.string.set_create), style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(dimensions.spacingSmall))
                 @Composable
-                fun Option(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, action: SetCreationAction) {
+                fun Option(index: Int, key: Key, icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, action: SetCreationAction) {
                     FilledTonalButton(
                         onClick = { onSelect(action) },
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
-                        shape = RoundedCornerShape(dimensions.cornerRadiusButton),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .let { m -> if (focusedIndex == index) m.border(3.dp, MaterialTheme.colorScheme.primary, buttonShape) else m }
+                            .withShortcut(key, "${index + 1}") { onSelect(action) },
+                        shape = buttonShape,
                         colors = ButtonDefaults.filledTonalButtonColors()
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
@@ -58,13 +120,15 @@ fun CreateSetOptionsDialog(
                         }
                     }
                 }
-                Option(Icons.Default.ContentCopy, "Clone Parent", action = SetCreationAction.CLONE)
-                Option(Icons.Default.ChecklistRtl, getText(R.string.pick_and_choose), action = SetCreationAction.PICK_AND_CHOOSE)
-                Option(Icons.Default.FilterList, "Filter & Sort", action = SetCreationAction.FILTER_AND_SORT)
+                Option(0, Key.One, Icons.Default.ContentCopy, "Clone Parent", action = SetCreationAction.CLONE)
+                Option(1, Key.Two, Icons.Default.ChecklistRtl, getText(R.string.pick_and_choose), action = SetCreationAction.PICK_AND_CHOOSE)
+                Option(2, Key.Three, Icons.Default.FilterList, "Filter & Sort", action = SetCreationAction.FILTER_AND_SORT)
                 TextButton(
                     onClick = onDismiss,
-                    modifier = Modifier.align(Alignment.End),
-                    shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .withShortcut(Key.Escape, "Esc") { onDismiss() },
+                    shape = buttonShape
                 ) { Text(getText(R.string.cancel)) }
             }
         }
@@ -100,31 +164,59 @@ fun SetCreationDialogHost(
 
         if (action == SetCreationAction.CLONE) {
             var cloneName by remember { mutableStateOf("${parentDeck.deck.name} (Clone)") }
+            val cloneFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { cloneFocusRequester.requestFocus() } }
+            val confirmClone = {
+                viewModel.cloneDeckAsSet(parentDeck, cloneName)
+                onDismiss()
+            }
             AnimatedDialog(onDismissRequest = { onDismiss() }) {
                 Surface(
                     shape = RoundedCornerShape(dimensions.cornerRadiusMedium),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 6.dp
+                    tonalElevation = 6.dp,
+                    modifier = Modifier.directionalFormKeyboardNav(
+                        autoFocusOnMount = false,
+                        onPreviewKey = { event ->
+                            if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                                EscapeKeyGuard.suppressNextKeyUp = true
+                                onDismiss()
+                                true
+                            } else false
+                        }
+                    )
                 ) {
                     Column(modifier = Modifier.padding(dimensions.paddingLarge).widthIn(min = 280.dp, max = 560.dp)) {
                         Text(getText(R.string.set_create), style = MaterialTheme.typography.headlineSmall)
                         Spacer(Modifier.height(dimensions.spacingMedium))
+                        val cloneFieldShape = RoundedCornerShape(dimensions.cornerRadiusMedium)
                         OutlinedTextField(
                             value = cloneName,
                             onValueChange = { cloneName = it },
                             label = { Text(getText(R.string.deck_name)) },
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { confirmClone() }),
+                            shape = cloneFieldShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(cloneFocusRequester)
+                                .singleLineKeyboardField(cloneFieldShape)
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type == KeyEventType.KeyDown && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
+                                        confirmClone()
+                                        true
+                                    } else false
+                                }
                         )
                         Spacer(Modifier.height(dimensions.spacingLarge))
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             TextButton(onClick = { onDismiss() }, shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.cancel)) }
                             Spacer(Modifier.width(dimensions.spacingSmall))
-                            Button(onClick = {
-                                viewModel.cloneDeckAsSet(parentDeck, cloneName)
-                                onDismiss()
-                            },
-                                shape = RoundedCornerShape(dimensions.cornerRadiusButton)) { Text(getText(R.string.save)) }
+                            Button(
+                                onClick = confirmClone,
+                                shape = RoundedCornerShape(dimensions.cornerRadiusButton)
+                            ) { Text(getText(R.string.save)) }
                         }
                     }
                 }

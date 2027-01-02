@@ -56,6 +56,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -68,11 +77,18 @@ import net.ericclark.studiare.screens.Dialogs.CardEditDialogMode
 import net.ericclark.studiare.screens.Dialogs.ClearCardDataConfirmDialog
 import net.ericclark.studiare.screens.Dialogs.studyRouteFor
 import net.ericclark.studiare.screens.UI_Components.DeckListItem
+import net.ericclark.studiare.screens.UI_Components.PinnedFocusTarget
+import net.ericclark.studiare.screens.UI_Components.RenameDialog
+import net.ericclark.studiare.screens.UI_Components.SessionInfoDialog
 import net.ericclark.studiare.screens.UI_Components.SessionPresetCard
 import net.ericclark.studiare.screens.UI_Components.SessionTile
+import net.ericclark.studiare.screens.UI_Components.TileNavDirection
+import net.ericclark.studiare.screens.UI_Components.clearKeyboardFocusOnPointerDown
 import net.ericclark.studiare.screens.UI_Components.rememberDeckSessionActions
 import net.ericclark.studiare.screens.UI_Components.sortedPinnedDecks
 import net.ericclark.studiare.screens.UI_Components.sortedTiles
+import net.ericclark.studiare.screens.UI_Components.stepPinnedFocus
+import net.ericclark.studiare.ui.theme.LocalReducedMotion
 import net.ericclark.studiare.ui.theme.LocalStudiareDimensions
 
 /**
@@ -158,6 +174,16 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
     var showRestartDialog by remember { mutableStateOf<ActiveSession?>(null) }
     var showDeleteSessionDialog by remember { mutableStateOf<ActiveSession?>(null) }
     var showDeleteDeckDialog by remember { mutableStateOf<DeckSummary?>(null) }
+    var sessionForInfo by remember { mutableStateOf<ActiveSession?>(null) }
+    var sessionToRename by remember { mutableStateOf<ActiveSession?>(null) }
+    var presetToRename by remember { mutableStateOf<SessionPreset?>(null) }
+    var presetForChangeDeck by remember { mutableStateOf<SessionPreset?>(null) }
+    var focusTarget by remember { mutableStateOf<PinnedFocusTarget?>(null) }
+    var openMenuSessionId by remember { mutableStateOf<String?>(null) }
+    var openMenuPresetId by remember { mutableStateOf<String?>(null) }
+    val focusRequester = remember { FocusRequester() }
+    val lazyListState = rememberLazyListState()
+    val reducedMotion = LocalReducedMotion.current
 
     // Same helper DecksScreen/SetsScreen use for a deck tile's own embedded "resume/restart/
     // create session" actions — separate from the Saved Sessions section's own SessionTiles below.
@@ -257,6 +283,79 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
 
     val hasAnyPinnedContent = pinnedDeckSummaries.isNotEmpty() || sortedPinnedCards.isNotEmpty() || pinnedSessions.isNotEmpty() || presets.isNotEmpty()
 
+    // Visible carousel rows + LazyColumn item index per row so arrow navigation and scrolling
+    // stay in lockstep with the user's custom sectionOrder.
+    val pinnedRowsAndIndices = remember(sectionOrder, presets, pinnedSessions, pinnedDecksOnly, pinnedSetsOnly, sortedPinnedCards) {
+        val rows = mutableListOf<List<PinnedFocusTarget>>()
+        val lazyIdxByTarget = mutableMapOf<PinnedFocusTarget, Int>()
+        sectionOrder.forEachIndexed { lazyIdx, sectionType ->
+            val row = when (sectionType) {
+                PinnedSectionType.PRESETS -> presets.map { PinnedFocusTarget.Preset(it.id) }
+                PinnedSectionType.SAVED_SESSIONS -> pinnedSessions.map { PinnedFocusTarget.Session(it.id) }
+                PinnedSectionType.DECKS -> pinnedDecksOnly.map { PinnedFocusTarget.Deck(it.deck.id) }
+                PinnedSectionType.SETS -> pinnedSetsOnly.map { PinnedFocusTarget.Set(it.deck.id) }
+            }
+            if (row.isNotEmpty()) {
+                rows.add(row)
+                row.forEach { lazyIdxByTarget[it] = lazyIdx }
+            }
+        }
+        val cardsIdx = sectionOrder.size
+        if (sortedPinnedCards.isNotEmpty()) {
+            val row = sortedPinnedCards.map { PinnedFocusTarget.Card(it.id) }
+            rows.add(row)
+            row.forEach { lazyIdxByTarget[it] = cardsIdx }
+        }
+        rows to lazyIdxByTarget
+    }
+    val pinnedRows = pinnedRowsAndIndices.first
+    val pinnedLazyIdxByTarget = pinnedRowsAndIndices.second
+    val flatPinnedTargets = remember(pinnedRows) { pinnedRows.flatten() }
+
+    LaunchedEffect(flatPinnedTargets) {
+        val cur = focusTarget ?: return@LaunchedEffect
+        if (cur !in flatPinnedTargets) focusTarget = null
+    }
+    LaunchedEffect(focusTarget, pinnedLazyIdxByTarget) {
+        val target = focusTarget ?: return@LaunchedEffect
+        val idx = pinnedLazyIdxByTarget[target] ?: return@LaunchedEffect
+        val isVisible = lazyListState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+        if (!isVisible) {
+            if (reducedMotion) lazyListState.scrollToItem(idx)
+            else lazyListState.animateScrollToItem(idx)
+        }
+    }
+
+    fun activatePinnedTarget(target: PinnedFocusTarget) {
+        when (target) {
+            is PinnedFocusTarget.Preset -> {
+                val preset = presets.find { it.id == target.presetId } ?: return
+                val deck = allDecks.find { it.deck.id == preset.deckId } ?: return
+                viewModel.startSessionFromPreset(preset, deck) {
+                    navController.navigate(studyRouteFor(preset.sessionMode))
+                }
+            }
+            is PinnedFocusTarget.Session -> {
+                val session = pinnedSessions.find { it.id == target.sessionId } ?: return
+                pendingSessionId = session.id
+                pendingRoute = studyRouteFor(session.mode)
+                viewModel.resumeStudySession(session)
+            }
+            is PinnedFocusTarget.Deck -> {
+                val summary = pinnedDecksOnly.find { it.deck.id == target.deckId } ?: return
+                if (summary.totalCards > 0) navController.navigate("studyModeSelection/${summary.deck.id}")
+            }
+            is PinnedFocusTarget.Set -> {
+                val summary = pinnedSetsOnly.find { it.deck.id == target.setId } ?: return
+                if (summary.totalCards > 0) navController.navigate("studyModeSelection/${summary.deck.id}")
+            }
+            is PinnedFocusTarget.Card -> {
+                val card = sortedPinnedCards.find { it.id == target.cardId } ?: return
+                viewingCard = card
+            }
+        }
+    }
+
     // The Sort tab's content for the Sort + Shortcuts side sheet below.
     val pinnedSortContent: @Composable () -> Unit = {
         net.ericclark.studiare.screens.UI_Components.PinnedSortContent(
@@ -281,6 +380,7 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
         topBar = {
             CustomTopAppBar(
                 viewModel = viewModel,
+                screenId = ShortcutScreen.PINNED,
                 title = { Text(getText(R.string.pinned), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold) },
                 sheetButton = {
                     net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetButton(
@@ -343,7 +443,7 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
     ) { padding ->
         net.ericclark.studiare.screens.UI_Components.SortShortcutsSheetHost(
             viewModel = viewModel,
-            screenId = ShortcutScreen.OTHER,
+            screenId = ShortcutScreen.PINNED,
             sheetTab = sortShortcutsSheetTab,
             onTabChange = { sortShortcutsSheetTab = it },
             onDismiss = { sortShortcutsSheetTab = null },
@@ -351,13 +451,144 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
             sortContent = pinnedSortContent,
             title = getText(R.string.pinned)
         ) { padding ->
+        val dockedSheetHasFocus = net.ericclark.studiare.LocalDockedSheetHasFocus.current
+        val visibleFocusTarget = if (dockedSheetHasFocus) null else focusTarget
         // Gated on mainContentReady (DEBUG-only; see rememberMainContentReady's doc comment) so
         // the five carousels' first composition happens after, not during, the NavHost transition.
         AnimatedVisibility(
             visible = mainContentReady,
             enter = fadeIn(),
             exit = ExitTransition.None,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .clearKeyboardFocusOnPointerDown {
+                    focusTarget = null
+                    openMenuSessionId = null
+                    openMenuPresetId = null
+                }
+                .autoFocusable(focusRequester)
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (dockedSheetHasFocus || DialogTracker.openCount.intValue > 0) return@onPreviewKeyEvent false
+                    if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return@onPreviewKeyEvent false
+
+                    if (event.key == Key.Escape) {
+                        val handled = when {
+                            openMenuSessionId != null -> { openMenuSessionId = null; true }
+                            openMenuPresetId != null -> { openMenuPresetId = null; true }
+                            focusTarget != null -> { focusTarget = null; true }
+                            else -> false
+                        }
+                        if (handled) {
+                            EscapeKeyGuard.suppressNextKeyUp = true
+                            return@onPreviewKeyEvent true
+                        }
+                        return@onPreviewKeyEvent false
+                    }
+                    if (openMenuSessionId != null || openMenuPresetId != null) return@onPreviewKeyEvent false
+
+                    val navDir = when (event.key) {
+                        Key.DirectionLeft -> TileNavDirection.LEFT
+                        Key.DirectionRight -> TileNavDirection.RIGHT
+                        Key.DirectionUp -> TileNavDirection.UP
+                        Key.DirectionDown -> TileNavDirection.DOWN
+                        else -> null
+                    }
+                    if (navDir != null) {
+                        stepPinnedFocus(focusTarget, navDir, pinnedRows)?.let { focusTarget = it }
+                        return@onPreviewKeyEvent true
+                    }
+
+                    val digitIndex = when (event.key) {
+                        Key.One, Key.NumPad1 -> 0
+                        Key.Two, Key.NumPad2 -> 1
+                        Key.Three, Key.NumPad3 -> 2
+                        Key.Four, Key.NumPad4 -> 3
+                        Key.Five, Key.NumPad5 -> 4
+                        Key.Six, Key.NumPad6 -> 5
+                        Key.Seven, Key.NumPad7 -> 6
+                        Key.Eight, Key.NumPad8 -> 7
+                        Key.Nine, Key.NumPad9 -> 8
+                        else -> -1
+                    }
+                    if (digitIndex in flatPinnedTargets.indices) {
+                        val picked = flatPinnedTargets[digitIndex]
+                        if (focusTarget == picked) activatePinnedTarget(picked) else focusTarget = picked
+                        return@onPreviewKeyEvent true
+                    }
+
+                    val active = focusTarget ?: return@onPreviewKeyEvent false
+                    when (active) {
+                        is PinnedFocusTarget.Preset -> {
+                            val preset = presets.find { it.id == active.presetId } ?: return@onPreviewKeyEvent false
+                            val deck = allDecks.find { it.deck.id == preset.deckId }
+                            val key = "preset-${preset.id}"
+                            when (event.key) {
+                                Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                                    if (selection.inSelectionMode) selection.toggle(key) else activatePinnedTarget(active)
+                                    true
+                                }
+                                Key.E -> { presetToRename = preset; true }
+                                Key.R -> { if (deck != null) viewModel.requestCreateSession(deck, preset.displayCategory(), preset.id); true }
+                                Key.C -> { presetForChangeDeck = preset; true }
+                                Key.P, Key.D, Key.Delete -> { unpinPresetWithUndo(preset); true }
+                                Key.M -> { openMenuPresetId = preset.id; true }
+                                Key.X -> { if (selection.inSelectionMode) selection.toggle(key) else selection.enterWith(key); true }
+                                else -> false
+                            }
+                        }
+                        is PinnedFocusTarget.Session -> {
+                            val session = pinnedSessions.find { it.id == active.sessionId } ?: return@onPreviewKeyEvent false
+                            val key = "session-${session.id}"
+                            when (event.key) {
+                                Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                                    if (selection.inSelectionMode) selection.toggle(key) else activatePinnedTarget(active)
+                                    true
+                                }
+                                Key.I -> { sessionForInfo = session; true }
+                                Key.C -> { viewModel.copySession(session); true }
+                                Key.R -> { showRestartDialog = session; true }
+                                Key.E -> { sessionToRename = session; true }
+                                Key.P -> { unpinSessionWithUndo(session); true }
+                                Key.D, Key.Delete -> { showDeleteSessionDialog = session; true }
+                                Key.M -> { openMenuSessionId = session.id; true }
+                                Key.X -> { if (selection.inSelectionMode) selection.toggle(key) else selection.enterWith(key); true }
+                                else -> false
+                            }
+                        }
+                        is PinnedFocusTarget.Deck, is PinnedFocusTarget.Set -> {
+                            val targetId = if (active is PinnedFocusTarget.Deck) active.deckId else (active as PinnedFocusTarget.Set).setId
+                            val summary = pinnedDeckSummaries.find { it.deck.id == targetId } ?: return@onPreviewKeyEvent false
+                            val key = "deck-${summary.deck.id}"
+                            when (event.key) {
+                                Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                                    if (selection.inSelectionMode) selection.toggle(key) else activatePinnedTarget(active)
+                                    true
+                                }
+                                Key.S -> { navController.navigate("setManager/${summary.deck.id}"); true }
+                                Key.E -> { navController.navigate(viewModel.deckEditRoute(summary.deck.id)); true }
+                                Key.P -> { unpinDeckWithUndo(summary.deck); true }
+                                Key.D, Key.Delete -> { showDeleteDeckDialog = summary; true }
+                                Key.X -> { if (selection.inSelectionMode) selection.toggle(key) else selection.enterWith(key); true }
+                                else -> false
+                            }
+                        }
+                        is PinnedFocusTarget.Card -> {
+                            val card = sortedPinnedCards.find { it.id == active.cardId } ?: return@onPreviewKeyEvent false
+                            val key = "card-${card.id}"
+                            when (event.key) {
+                                Key.Enter, Key.NumPadEnter, Key.Spacebar -> {
+                                    if (selection.inSelectionMode) selection.toggle(key) else viewingCard = card
+                                    true
+                                }
+                                Key.E -> { editingCard = card; true }
+                                Key.P -> { unpinCardWithUndo(card); true }
+                                Key.X -> { if (selection.inSelectionMode) selection.toggle(key) else selection.enterWith(key); true }
+                                else -> false
+                            }
+                        }
+                    }
+                }
         ) {
         if (!hasAnyPinnedContent) {
             Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
@@ -373,6 +604,7 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
             }
         } else {
             LazyColumn(
+                state = lazyListState,
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(
                     start = dimensions.paddingLarge, end = dimensions.paddingLarge,
@@ -392,11 +624,13 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                         // ordering for now, matching PresetCarousel's own lack of one on the Study
                         // Hub.
                         PinnedSectionType.PRESETS -> item {
+                            val focusedPresetKey = (focusTarget as? PinnedFocusTarget.Preset)?.let { "preset-${it.presetId}" }
                             PinnedCarouselSection(
                                 title = getText(R.string.pinned_presets),
                                 items = presets,
                                 key = { "preset-${it.id}" },
-                                itemWidth = 360.dp
+                                itemWidth = 360.dp,
+                                focusedKey = focusedPresetKey
                             ) { preset ->
                                 val deck = allDecks.find { it.deck.id == preset.deckId }
                                 // `deck` is a set (child deck) when it has a parentDeckId — its
@@ -438,16 +672,23 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                                     selected = selection.isSelected("preset-${preset.id}"),
                                     selectionMode = selection.inSelectionMode,
                                     onToggleSelect = { selection.toggle("preset-${preset.id}") },
-                                    onLongClick = { selection.enterWith("preset-${preset.id}") }
+                                    onLongClick = { selection.enterWith("preset-${preset.id}") },
+                                    isKeyboardFocused = visibleFocusTarget == PinnedFocusTarget.Preset(preset.id),
+                                    menuExpanded = openMenuPresetId == preset.id,
+                                    onMenuExpandedChange = { open -> openMenuPresetId = if (open) preset.id else null },
+                                    onRenameRequest = { presetToRename = preset },
+                                    onChangeDeckRequest = { presetForChangeDeck = preset }
                                 )
                             }
                         }
                         PinnedSectionType.SAVED_SESSIONS -> item {
+                            val focusedSessionKey = (focusTarget as? PinnedFocusTarget.Session)?.let { "session-${it.sessionId}" }
                             PinnedCarouselSection(
                                 title = getText(R.string.pinned_saved_sessions),
                                 items = pinnedSessions,
                                 key = { "session-${it.id}" },
-                                itemWidth = 360.dp
+                                itemWidth = 360.dp,
+                                focusedKey = focusedSessionKey
                             ) { session ->
                                 val deck = allDecks.find { it.deck.id == session.deckId }
                                 val card = deck?.cards?.find {
@@ -484,16 +725,23 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                                     selected = selection.isSelected("session-${session.id}"),
                                     selectionMode = selection.inSelectionMode,
                                     onToggleSelect = { selection.toggle("session-${session.id}") },
-                                    onLongClick = { selection.enterWith("session-${session.id}") }
+                                    onLongClick = { selection.enterWith("session-${session.id}") },
+                                    isKeyboardFocused = visibleFocusTarget == PinnedFocusTarget.Session(session.id),
+                                    menuExpanded = openMenuSessionId == session.id,
+                                    onMenuExpandedChange = { open -> openMenuSessionId = if (open) session.id else null },
+                                    onShowInfoRequest = { sessionForInfo = session },
+                                    onRenameRequest = { sessionToRename = session }
                                 )
                             }
                         }
                         PinnedSectionType.DECKS -> item {
+                            val focusedDeckKey = (focusTarget as? PinnedFocusTarget.Deck)?.let { "deck-${it.deckId}" }
                             PinnedCarouselSection(
                                 title = getText(R.string.pinned_decks),
                                 items = pinnedDecksOnly,
                                 key = { "deck-${it.deck.id}" },
-                                itemWidth = 360.dp
+                                itemWidth = 360.dp,
+                                focusedKey = focusedDeckKey
                             ) { summary ->
                                 DeckListItem(
                                     deck = summary,
@@ -514,7 +762,8 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                                     selected = selection.isSelected("deck-${summary.deck.id}"),
                                     selectionMode = selection.inSelectionMode,
                                     onToggleSelect = { selection.toggle("deck-${summary.deck.id}") },
-                                    onLongClick = { selection.enterWith("deck-${summary.deck.id}") }
+                                    onLongClick = { selection.enterWith("deck-${summary.deck.id}") },
+                                    isKeyboardFocused = visibleFocusTarget == PinnedFocusTarget.Deck(summary.deck.id)
                                 )
                             }
                         }
@@ -523,11 +772,13 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                             // renders sets via DeckListItem (tapOpensStudy = false,
                             // showManageSetsButton = true), not the smaller SetListItem the Decks
                             // screen's grid uses.
+                            val focusedSetKey = (focusTarget as? PinnedFocusTarget.Set)?.let { "deck-${it.setId}" }
                             PinnedCarouselSection(
                                 title = getText(R.string.pinned_sets),
                                 items = pinnedSetsOnly,
                                 key = { "deck-${it.deck.id}" },
-                                itemWidth = 360.dp
+                                itemWidth = 360.dp,
+                                focusedKey = focusedSetKey
                             ) { summary ->
                                 // Root deck first, this set last — a set's parentDeckId can point
                                 // at another set (nested sets), not just a root deck, confirmed by
@@ -562,18 +813,21 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                                     selected = selection.isSelected("deck-${summary.deck.id}"),
                                     selectionMode = selection.inSelectionMode,
                                     onToggleSelect = { selection.toggle("deck-${summary.deck.id}") },
-                                    onLongClick = { selection.enterWith("deck-${summary.deck.id}") }
+                                    onLongClick = { selection.enterWith("deck-${summary.deck.id}") },
+                                    isKeyboardFocused = visibleFocusTarget == PinnedFocusTarget.Set(summary.deck.id)
                                 )
                             }
                         }
                     }
                 }
                 item {
+                    val focusedCardKey = (focusTarget as? PinnedFocusTarget.Card)?.let { "card-${it.cardId}" }
                     PinnedCarouselSection(
                         title = getText(R.string.pinned_cards),
                         items = sortedPinnedCards,
                         key = { "card-${it.id}" },
-                        itemWidth = 320.dp
+                        itemWidth = 320.dp,
+                        focusedKey = focusedCardKey
                     ) { card ->
                         val cardDeckName = allDecks.find { it.cards.any { c -> c.id == card.id } }?.deck?.name ?: ""
                         Column {
@@ -594,7 +848,8 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                                 onClick = { if (selection.inSelectionMode) selection.toggle("card-${card.id}") else viewingCard = card },
                                 onEdit = { editingCard = card },
                                 selected = selection.isSelected("card-${card.id}"),
-                                onLongClick = { selection.enterWith("card-${card.id}") }
+                                onLongClick = { selection.enterWith("card-${card.id}") },
+                                isKeyboardFocused = visibleFocusTarget == PinnedFocusTarget.Card(card.id)
                             )
                         }
                     }
@@ -617,6 +872,62 @@ fun PinnedScreen(navController: NavController, viewModel: FlashcardViewModel) {
                 viewModel.resumeStudySession(reset)
             },
             onDismiss = { showRestartDialog = null }
+        )
+    }
+
+    sessionForInfo?.let { session ->
+        SessionInfoDialog(session = session, onDismiss = { sessionForInfo = null })
+    }
+
+    sessionToRename?.let { session ->
+        RenameDialog(
+            title = getText(R.string.rename_session_title),
+            currentName = session.name,
+            onDismiss = { sessionToRename = null },
+            onConfirm = { newName -> sessionToRename = null; viewModel.renameSession(session, newName) }
+        )
+    }
+
+    presetToRename?.let { preset ->
+        RenameDialog(
+            title = getText(R.string.rename_preset_title),
+            currentName = preset.name,
+            onDismiss = { presetToRename = null },
+            onConfirm = { newName -> presetToRename = null; viewModel.renamePreset(preset, newName) }
+        )
+    }
+
+    presetForChangeDeck?.let { preset ->
+        val deck = allDecks.find { it.deck.id == preset.deckId }
+        val setName = if (deck?.deck?.parentDeckId != null) deck.deck.name else null
+        val deckName = if (deck?.deck?.parentDeckId != null) {
+            allDecks.find { it.deck.id == deck.deck.parentDeckId }?.deck?.name ?: ""
+        } else {
+            deck?.deck?.name ?: ""
+        }
+        val titleText = preset.name?.takeIf { it.isNotBlank() } ?: run {
+            if (!setName.isNullOrBlank()) {
+                if (deckName.isNotBlank()) "$deckName · $setName" else setName
+            } else {
+                deckName
+            }
+        }
+        net.ericclark.studiare.screens.Dialogs.ChangePresetDeckDialog(
+            decks = allDecks,
+            initialSelectedDeckId = preset.deckId,
+            defaultPinName = titleText,
+            onDismiss = { presetForChangeDeck = null },
+            onStartSession = { newDeckId ->
+                presetForChangeDeck = null
+                allDecks.find { it.deck.id == newDeckId }?.let { newDeck ->
+                    viewModel.startSessionFromPreset(preset, newDeck) {
+                        navController.navigate(studyRouteFor(preset.sessionMode))
+                    }
+                }
+            },
+            onSave = { newDeckId -> presetForChangeDeck = null; viewModel.updatePresetDeck(preset, newDeckId) },
+            onPinAsNew = { newDeckId, name -> presetForChangeDeck = null; viewModel.pinPresetWithNewDeck(preset, newDeckId, name) },
+            onUnpin = { presetForChangeDeck = null; unpinPresetWithUndo(preset) }
         )
     }
 
@@ -865,13 +1176,26 @@ private fun <T> PinnedCarouselSection(
     items: List<T>,
     key: (T) -> Any,
     itemWidth: Dp? = null,
+    focusedKey: Any? = null,
     itemContent: @Composable (T) -> Unit
 ) {
     if (items.isEmpty()) return
     val dimensions = LocalStudiareDimensions.current
+    val reducedMotion = LocalReducedMotion.current
 
     SectionHeader(title)
     val listState = rememberLazyListState()
+    LaunchedEffect(focusedKey, items) {
+        val target = focusedKey ?: return@LaunchedEffect
+        val idx = items.indexOfFirst { key(it) == target }
+        if (idx >= 0) {
+            val isVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == idx }
+            if (!isVisible) {
+                if (reducedMotion) listState.scrollToItem(idx)
+                else listState.animateScrollToItem(idx)
+            }
+        }
+    }
     LazyRow(
         state = listState,
         modifier = Modifier.fillMaxWidth(),

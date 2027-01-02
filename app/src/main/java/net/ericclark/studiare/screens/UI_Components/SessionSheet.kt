@@ -40,7 +40,10 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.ui.input.key.Key
 import net.ericclark.studiare.AnimatedDialog
+import net.ericclark.studiare.hintBadge
+import net.ericclark.studiare.withShortcut
 import net.ericclark.studiare.CarouselDotsIndicator
 import net.ericclark.studiare.FlashcardViewModel
 import net.ericclark.studiare.KeyboardShortcutsContent
@@ -48,6 +51,7 @@ import net.ericclark.studiare.LocalIsDesktopWidth
 import net.ericclark.studiare.DetailedTimedSessionCard
 import net.ericclark.studiare.R
 import net.ericclark.studiare.ShortcutScreen
+import net.ericclark.studiare.TooltipIconButton
 import net.ericclark.studiare.rememberMainContentReady
 import net.ericclark.studiare.components.getText
 import net.ericclark.studiare.data.*
@@ -87,6 +91,21 @@ fun SessionSheetHost(
 ) {
     val isWideLayout = LocalIsDesktopWidth.current
     val sheetOnLeft = net.ericclark.studiare.LocalSideSheetOnLeft.current
+    val outerFocusSuppressed = net.ericclark.studiare.LocalDockedSheetHasFocus.current
+    val focusState = rememberDockedSideSheetFocusState(
+        isWideLayout = isWideLayout,
+        isOpen = sheetTab != null,
+        sheetOnLeft = sheetOnLeft
+    )
+
+    net.ericclark.studiare.RegisterGlobalShortcutsKey {
+        if (sheetTab == SessionSheetTab.SHORTCUTS) {
+            onDismiss()
+        } else {
+            onTabChange(SessionSheetTab.SHORTCUTS)
+            if (isWideLayout) focusState.requestFocus()
+        }
+    }
 
     // Persist docked (desktop-width) open/closed toggles across study sessions; modal overlays on
     // narrower widths stay ephemeral and never overwrite the docked preference.
@@ -130,15 +149,39 @@ fun SessionSheetHost(
             ) {
                 Row {
                     if (!sheetOnLeft) VerticalDivider()
-                    SessionSheetPanel(state, viewModel, screenId, lastSheetTab, onTabChange, onDismiss, mainContentReady)
+                    SessionSheetPanel(
+                        state = state,
+                        viewModel = viewModel,
+                        screenId = screenId,
+                        sheetTab = lastSheetTab,
+                        onTabChange = onTabChange,
+                        onDismiss = onDismiss,
+                        mainContentReady = mainContentReady,
+                        autoFocusOnMount = focusState.autoFocusOnMount,
+                        focusRequestTrigger = focusState.focusRequestTrigger,
+                        onHasFocusChange = focusState.onPanelHasFocusChange,
+                        focusHintLabel = focusState.focusSheetHintLabel,
+                        showFocusHint = focusState.showFocusSheetHint
+                    )
                     if (sheetOnLeft) VerticalDivider()
                 }
             }
         }
         Row(modifier = Modifier.padding(padding).fillMaxSize()) {
             if (sheetOnLeft) panel()
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                content(PaddingValues(0.dp))
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .hintBadge(
+                        label = focusState.focusMainHintLabel,
+                        showBadge = focusState.showFocusMainHint,
+                        centerOnTarget = true
+                    )
+            ) {
+                CompositionLocalProvider(net.ericclark.studiare.LocalDockedSheetHasFocus provides (outerFocusSuppressed || focusState.panelHasFocus)) {
+                    content(PaddingValues(0.dp))
+                }
             }
             if (!sheetOnLeft) panel()
         }
@@ -162,7 +205,9 @@ fun SessionSheetHost(
             if (modalOpen && shouldPauseTimedCountdown) viewModel.pauseTimedSessionCountdown()
             onDispose { if (modalOpen && shouldPauseTimedCountdown) viewModel.resumeTimedSessionCountdown() }
         }
-        content(padding)
+        CompositionLocalProvider(net.ericclark.studiare.LocalDockedSheetHasFocus provides (outerFocusSuppressed || modalOpen)) {
+            content(padding)
+        }
         if (sheetTab != null) {
             SessionSheetModal(state, viewModel, screenId, sheetTab, onTabChange, onDismiss, sheetOnLeft)
         }
@@ -205,6 +250,8 @@ private fun SessionSheetModal(
                 sheetTab = sheetTab,
                 onTabChange = onTabChange,
                 onClose = onDismiss,
+                autoFocusOnMount = true,
+                showSheetHints = true,
                 // Same fix as ModalOptionsSheet/UniversalSearch: AnimatedDialog's own
                 // decorFitsSystemWindows(false) fix makes the real inset available, but some
                 // desktop/emulator environments still report captionBar as 0dp even then, so this
@@ -227,11 +274,20 @@ private fun SessionSheetPanel(
     sheetTab: SessionSheetTab,
     onTabChange: (SessionSheetTab) -> Unit,
     onDismiss: () -> Unit,
-    mainContentReady: Boolean
+    mainContentReady: Boolean,
+    autoFocusOnMount: Boolean,
+    focusRequestTrigger: Int,
+    onHasFocusChange: (Boolean) -> Unit,
+    focusHintLabel: String,
+    showFocusHint: Boolean
 ) {
     val dimensions = LocalStudiareDimensions.current
+    var bodyHasFocus by remember { mutableStateOf(false) }
     Surface(
-        modifier = Modifier.fillMaxHeight().width(380.dp),
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(380.dp)
+            .hintBadge(label = focusHintLabel, showBadge = showFocusHint, centerOnTarget = true),
         color = MaterialTheme.colorScheme.surface
     ) {
         // Keeps the 380.dp docked Surface bounds stable from frame 1 while deferring the heavy
@@ -249,6 +305,13 @@ private fun SessionSheetPanel(
                 sheetTab = sheetTab,
                 onTabChange = onTabChange,
                 onClose = onDismiss,
+                autoFocusOnMount = autoFocusOnMount,
+                showSheetHints = bodyHasFocus,
+                focusRequestTrigger = focusRequestTrigger,
+                onHasFocusChange = { focused ->
+                    bodyHasFocus = focused
+                    onHasFocusChange(focused)
+                },
                 modifier = Modifier.fillMaxSize().padding(dimensions.paddingLarge)
             )
         }
@@ -264,6 +327,10 @@ private fun SessionSheetBody(
     sheetTab: SessionSheetTab,
     onTabChange: (SessionSheetTab) -> Unit,
     onClose: () -> Unit,
+    autoFocusOnMount: Boolean,
+    showSheetHints: Boolean,
+    focusRequestTrigger: Int = 0,
+    onHasFocusChange: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val dimensions = LocalStudiareDimensions.current
@@ -281,12 +348,28 @@ private fun SessionSheetBody(
         if (!hasHardwareKeyboard && sheetTab == SessionSheetTab.SHORTCUTS) onTabChange(SessionSheetTab.PROGRESS)
     }
 
-    Column(modifier = modifier) {
+    val selectedTabIndex = visibleTabs.indexOf(sheetTab).coerceAtLeast(0)
+    KeyboardFocusRingScope {
+    Column(
+        modifier = modifier.sideSheetKeyboardNav(
+            tabCount = visibleTabs.size,
+            selectedTabIndex = selectedTabIndex,
+            onSelectTabIndex = { idx -> visibleTabs.getOrNull(idx)?.let(onTabChange) },
+            onClose = onClose,
+            autoFocusOnMount = autoFocusOnMount,
+            focusRequestTrigger = focusRequestTrigger,
+            onHasFocusChange = onHasFocusChange
+        )
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             // The mode's own name (e.g. "Flashcards", "Multiple Choice") rather than one generic
             // title shared across every study mode's sheet.
             Text(state.studyMode.asString(), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            IconButton(onClick = onClose) {
+            TooltipIconButton(
+                description = getText(R.string.close_capitalized),
+                onClick = onClose,
+                modifier = if (showSheetHints) Modifier.withShortcut(Key.Escape, "Esc") { onClose() } else Modifier
+            ) {
                 Icon(Icons.Default.Close, contentDescription = getText(R.string.close_capitalized))
             }
         }
@@ -298,31 +381,31 @@ private fun SessionSheetBody(
         // actually scrolls once a tab's content needs more room than that even split provides.
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val tabMinWidth = with(LocalDensity.current) { (constraints.maxWidth / visibleTabs.size).toDp() }
+            val tabKeyMap = listOf(Key.One, Key.Two, Key.Three)
             ScrollableTabRow(
                 selectedTabIndex = visibleTabs.indexOf(sheetTab).coerceAtLeast(0),
                 edgePadding = 0.dp
             ) {
-                Tab(
-                    selected = sheetTab == SessionSheetTab.PROGRESS,
-                    onClick = { onTabChange(SessionSheetTab.PROGRESS) },
-                    modifier = Modifier.widthIn(min = tabMinWidth)
-                ) {
-                    SideSheetTabLabel(Icons.Default.Insights, getText(R.string.session_sheet_tab_progress))
-                }
-                Tab(
-                    selected = sheetTab == SessionSheetTab.MODE_OPTIONS,
-                    onClick = { onTabChange(SessionSheetTab.MODE_OPTIONS) },
-                    modifier = Modifier.widthIn(min = tabMinWidth)
-                ) {
-                    SideSheetTabLabel(Icons.Default.Settings, getText(R.string.session_sheet_tab_options))
-                }
-                if (hasHardwareKeyboard) {
+                visibleTabs.forEachIndexed { tabIdx, tab ->
+                    val (icon, label) = when (tab) {
+                        SessionSheetTab.PROGRESS -> Icons.Default.Insights to getText(R.string.session_sheet_tab_progress)
+                        SessionSheetTab.MODE_OPTIONS -> Icons.Default.Settings to getText(R.string.session_sheet_tab_options)
+                        SessionSheetTab.SHORTCUTS -> Icons.Default.Keyboard to getText(R.string.session_sheet_tab_keyboard)
+                    }
                     Tab(
-                        selected = sheetTab == SessionSheetTab.SHORTCUTS,
-                        onClick = { onTabChange(SessionSheetTab.SHORTCUTS) },
-                        modifier = Modifier.widthIn(min = tabMinWidth)
+                        selected = sheetTab == tab,
+                        onClick = { onTabChange(tab) },
+                        modifier = Modifier
+                            .widthIn(min = tabMinWidth)
+                            .let { m ->
+                                // Only register 1-3 badges when the sheet is modal or holds focus so
+                                // unfocused docked panels never collide with card difficulty ratings.
+                                if (showSheetHints && tabIdx in tabKeyMap.indices) {
+                                    m.withShortcut(tabKeyMap[tabIdx], "${tabIdx + 1}") { onTabChange(tab) }
+                                } else m
+                            }
                     ) {
-                        SideSheetTabLabel(Icons.Default.Keyboard, getText(R.string.session_sheet_tab_keyboard))
+                        SideSheetTabLabel(icon, label)
                     }
                 }
             }
@@ -396,6 +479,7 @@ private fun SessionSheetBody(
                 }
             }
         }
+    }
     }
 }
 
